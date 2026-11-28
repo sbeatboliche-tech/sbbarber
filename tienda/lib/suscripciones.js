@@ -140,14 +140,19 @@ export async function consultarSuscripcion(body, caller) {
 export async function sincronizarBloqueo(ref, cfg, bloquear) {
     if (!!cfg?.suscripcion?.bloqueada === bloquear) return false;
     const auth = getAuth(barberApp());
-    const emails = [...new Set([...(cfg.admins || []), ...(cfg.barberos || []).map(b => b.email)].filter(Boolean).map(e => String(e).toLowerCase()))];
-    for (const email of emails) {
-        const u = await auth.getUserByEmail(email).catch(() => null);
-        // Solo cuentas de esta barbería (nunca una de SB ni de los dueños)
-        if (!u || u.customClaims?.barberia !== ref.id || OWNERS.includes(email)) continue;
-        const { bloqueada: _, ...resto } = u.customClaims;
-        await auth.setCustomUserClaims(u.uid, bloquear ? { ...resto, bloqueada: true } : resto);
-    }
+    // Se eligen por el claim y no por la lista de la config: así no se escapa una cuenta que tenga el claim de la
+    // barbería pero no figure en config (ej. un alta que falló a mitad). Listar Auth no gasta lecturas de Firestore.
+    let pagina;
+    do {
+        const r = await auth.listUsers(1000, pagina);
+        for (const u of r.users) {
+            if (u.customClaims?.barberia !== ref.id || OWNERS.includes(u.email)) continue;
+            const { bloqueada: _, ...resto } = u.customClaims;
+            if (!!u.customClaims.bloqueada === bloquear) continue;
+            await auth.setCustomUserClaims(u.uid, bloquear ? { ...resto, bloqueada: true } : resto);
+        }
+        pagina = r.pageToken;
+    } while (pagina);
     await ref.set({ suscripcion: { bloqueada: bloquear, bloqueadaCambio: new Date() } }, { merge: true });
     return true;
 }

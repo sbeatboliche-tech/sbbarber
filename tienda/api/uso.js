@@ -76,8 +76,11 @@ async function cronSuscripciones(req, res) {
         ? req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`
         : new Date().getUTCHours() === 10;
     if (!autorizado) return res.status(403).json({ error: 'No autorizado' });
-    try { return res.json({ ok: true, barberias: await revisarTodas() }); }
-    catch (e) { console.error('cron suscripciones:', e); return res.status(500).json({ error: e.message }); }
+    try {
+        const r = await revisarTodas();
+        console.log('cron suscripciones:', JSON.stringify(r));   // el detalle queda en los logs de Vercel, no en la respuesta
+        return res.json({ ok: true, revisadas: r.length, cambios: r.filter(x => x.cambio).length });
+    } catch (e) { console.error('cron suscripciones:', e); return res.status(500).json({ error: 'Error' }); }
 }
 
 // Medianoche de hoy en California (America/Los_Angeles) y la fecha de ese día (YYYY-MM-DD).
