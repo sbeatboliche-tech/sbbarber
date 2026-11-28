@@ -69,13 +69,17 @@ export function calcularEstado(cfg, ahora = Date.now()) {
     return { estado, pruebaHasta, vence, bloqueaEl, pagando, dias: Math.ceil((vence - ahora) / DIA) };
 }
 
+// Piso del monto: el precio del Corte lo pone la misma barbería, así que podría bajarlo a $1 justo antes de
+// suscribirse. Por debajo de esto se cobra el mínimo (los dueños pueden fijar cualquier monto con suscripcion.monto).
+export const MONTO_MINIMO = 20000;
+
 // 2 cortes de la barbería (o el monto que fijaron los dueños)
 async function montoDe(id, cfg) {
     const fijo = Number(cfg?.suscripcion?.monto);
     if (fijo > 0) return Math.round(fijo);
     const precios = (await barberDb().doc(`barberias/${id}/config_precios/servicios`).get()).data() || {};
     const corte = Number(precios['Corte']) || 0;
-    return corte > 0 ? Math.round(corte * 2) : 0;
+    return corte > 0 ? Math.max(MONTO_MINIMO, Math.round(corte * 2)) : 0;
 }
 
 // Le pregunta a MP cómo está la suscripción (como mucho cada 6 h, o forzado al volver de pagar)
@@ -85,8 +89,14 @@ async function refrescarMP(ref, cfg, forzar) {
     if (!forzar && Date.now() - (ms(s.chequeado) || 0) < RECHEQUEO) return cfg;
     try {
         const p = await mp(`/preapproval/${encodeURIComponent(s.preapprovalId)}`);
-        const ultimo = p.summarized?.last_charged_date ? new Date(p.summarized.last_charged_date) : null;
-        const nuevo = { mpEstado: p.status || null, chequeado: new Date(), ...(ultimo ? { ultimoCobro: ultimo } : {}) };
+        // Solo cuenta si es la suscripción que creamos para ESTA barbería (el id lo guarda solo el servidor,
+        // pero se verifica igual)
+        const propia = p.external_reference === `barberia:${ref.id}`;
+        const ultimo = propia && p.summarized?.last_charged_date ? new Date(p.summarized.last_charged_date) : null;
+        const nuevo = {
+            mpEstado: propia ? (p.status || null) : 'ajena', chequeado: new Date(),
+            montoMP: Number(p.auto_recurring?.transaction_amount) || null, ...(ultimo ? { ultimoCobro: ultimo } : {})
+        };
         await ref.set({ suscripcion: nuevo }, { merge: true });
         return { ...cfg, suscripcion: { ...s, ...nuevo } };
     } catch (e) {

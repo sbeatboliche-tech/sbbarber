@@ -120,7 +120,7 @@ function detalle(s) {
         s.pagando ? linea('Pago', 'Débito automático (MercadoPago)') : linea(s.estado === 'prueba' || s.estado === 'aviso' ? 'Gratis hasta' : 'Venció', esc(fecha(s.vence))),
         s.ultimoCobro ? linea('Último cobro', esc(fecha(s.ultimoCobro))) : ''
     ].join('');
-    const nota = '<p class="text-[11px] text-gray-500">Son 2 cortes por mes al precio de tu "Corte". Se cobra solo todos los meses con MercadoPago; lo cancelás cuando quieras desde tu cuenta de MercadoPago.</p>';
+    const nota = '<p class="text-[11px] text-gray-500">Son 2 cortes por mes al precio de tu "Corte" (mínimo $20.000). Se cobra solo todos los meses con MercadoPago; lo cancelás cuando quieras desde tu cuenta de MercadoPago.</p>';
     if (s.pagando) return `<div class="space-y-2.5">${filas}</div><div class="mt-4">${nota}</div>`;
     if (!ctx.esAdmin || ctx.esDueno) return `<div class="space-y-2.5">${filas}</div><p class="text-[11px] text-gray-500 mt-4">La activa el admin de la barbería.</p>`;
     const sinPrecio = !(s.monto > 0);
