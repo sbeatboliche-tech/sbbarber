@@ -1,5 +1,9 @@
 # Facturación automática en ARCA (ventas de MercadoLibre)
 
+> **Estado (2026-11-28):** activa en producción desde el 29/11/2026. Punto de venta **3** (Web Services; el 2 es el
+> de los cortes a mano). Certificado alias `sbbarber`, vence el 27/11/2028: clave y certificado en
+> `C:\Users\abalo\arca-sbbarber` (fuera del repo y de OneDrive). Todas las variables de abajo cargadas en Vercel.
+
 Cada venta pagada en ML → **Factura C** a tu CUIT (monotributo) por el total de los productos (sin el envío),
 al comprador (con su DNI/CUIT si lo cargó en ML; si no, Consumidor Final). El PDF se sube solo a la venta de ML.
 Si la venta se cancela → **Nota de Crédito C**. Todo queda en recepcionista → ⋮ → **Facturas ARCA**.
