@@ -12,6 +12,10 @@
 // en flex_despachos/{día de despacho} en la zona según la localidad (lib/flexZonas.js: CABA / Zona 1 / 2 / 3, con
 // prioridad para las localidades cargadas en flex_config/zonas; si no se reconoce, "Sin zona"). Idempotente con ml_flex/{envío}.
 //
+// Factura (lib/arca.js + lib/facturaPdf.js): venta pagada → Factura C en ARCA y el PDF subido a la venta;
+// cancelada → Nota de Crédito C. Cada notificación de la orden (ML manda varias: pago, envío, etc.) reintenta lo
+// que haya quedado pendiente. Sin las env vars ARCA_* no hace nada.
+//
 // ML pide responder 200 en menos de 500 ms: se responde enseguida y el trabajo sigue con waitUntil
 // (si no, Vercel congela la función apenas se manda la respuesta).
 import { waitUntil } from '@vercel/functions';
@@ -20,6 +24,7 @@ import { barberDb } from '../lib/barberAdmin.js';
 import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock } from '../lib/ml.js';
 import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
+import { facturarVentaML } from '../lib/facturaPdf.js';
 
 const PATH_VENTAS = 'ventas_productos';
 
@@ -52,6 +57,9 @@ async function procesarOrden(orderId, userId) {
         titulo: oi.item?.title || ''
     })).filter(l => l.itemId && l.cantidad > 0);
     if (!lineas.length) return;
+
+    // La factura va aparte del stock: si ARCA falla, la venta y el descuento quedan igual (y se reintenta en la próxima notificación)
+    const factura = facturarVentaML(order);
 
     // Productos de cada línea: todos los que tengan un enlace a esa publicación (y variante, si el enlace la fija).
     // Normalmente es uno; un kit armado (ej. Kit x3 = 1 celeste + 1 verde + 1 violeta) descuenta de varios.
@@ -146,6 +154,7 @@ async function procesarOrden(orderId, userId) {
         await enviarPush({ admins: true }, { titulo: '🛒 Venta en MercadoLibre', cuerpo, datos: { tipo: 'ml', orderId } })
             .catch(e => console.error('ML webhook push:', orderId, e));
     }
+    await factura;
 }
 
 // ---- Paquetes Flex ----

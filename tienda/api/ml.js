@@ -7,9 +7,14 @@
 //   POST /api/ml?action=sync {ids?: []}   → copia a ML el stock de la app (todos si no hay ids)
 //   POST /api/ml?action=precio {itemId, precio} → (solo dueños) cambia el precio de la publicación en ML
 //   POST /api/ml?action=flex            → anota en Paquetes Flex los envíos Flex despachados de los últimos días
+//   GET  /api/ml?action=facturas        → (solo dueños) facturas de ARCA de las ventas de ML + total por mes
+//   GET  /api/ml?action=factura-pdf&id=ml-{orden}[&nc=1] → (solo dueños) PDF de la factura o de su nota de crédito
+//   POST /api/ml?action=facturar {orderId} → (solo dueños) factura ya una venta (reintento, o una de antes de ARCA_DESDE)
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { revisarFlex } from '../lib/mlFlex.js';
+import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
+import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
 
 const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
@@ -68,6 +73,49 @@ export default async function handler(req, res) {
                     return res.status(403).json({ error: 'Solo recepción o los dueños' });
                 }
                 return res.json(await revisarFlex(historial ? dias : 10, { historial }));
+            case 'facturas': {
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const db = barberDb();
+                const [lista, tot] = await Promise.all([
+                    db.collection(FACTURAS).orderBy('creadoEn', 'desc').limit(Math.min(300, parseInt(req.query.limite) || 60)).get(),
+                    db.doc('arca_config/totales').get()
+                ]);
+                const ms = v => v?.toMillis?.() ?? null;
+                return res.json({
+                    configurada: arcaConfigurada(), produccion: produccion(), desde: process.env.ARCA_DESDE || null,
+                    meses: tot.data()?.meses || {},
+                    facturas: lista.docs.map(d => {
+                        const f = d.data();
+                        return {
+                            id: d.id, orderId: f.orderId, estado: f.estado, error: f.error || null, fecha: f.fecha || f.fechaVenta, total: f.total,
+                            ptoVta: f.ptoVta, nro: f.nro || null, receptor: f.receptor?.nombre || null, items: f.items || [],
+                            homologacion: !!f.homologacion, mlSubida: f.mlSubida || null,
+                            nc: f.nc ? { nro: f.nc.nro || null, error: f.nc.error || null } : null, creadoEn: ms(f.creadoEn)
+                        };
+                    })
+                });
+            }
+            case 'factura-pdf': {
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const id = String(req.query.id || '');
+                if (!/^ml-\d+$/.test(id)) return res.status(400).json({ error: 'Factura inválida' });
+                const f = (await barberDb().doc(`${FACTURAS}/${id}`).get()).data();
+                const nc = req.query.nc === '1';
+                if (!f?.cae || (nc && !f.nc?.cae)) return res.status(404).json({ error: 'Esa factura no está emitida' });
+                const pdf = await facturaPdf(f, { nc });
+                const nombre = `${nc ? 'NC' : 'Factura'}-C-${String(f.ptoVta).padStart(5, '0')}-${String(nc ? f.nc.nro : f.nro).padStart(8, '0')}.pdf`;
+                res.setHeader('Content-Type', 'application/pdf');
+                res.setHeader('Content-Disposition', `inline; filename="${nombre}"`);
+                return res.send(pdf);
+            }
+            case 'facturar': {
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const orderId = String(req.body?.orderId || '').replace(/\D/g, '').slice(0, 20);
+                if (!orderId) return res.status(400).json({ error: 'Falta el número de venta' });
+                const order = await mlFetch(`/orders/${orderId}`);
+                return res.json(await facturarVentaML(order, { forzar: true }));
+            }
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });
         }

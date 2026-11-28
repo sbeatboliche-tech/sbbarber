@@ -97,12 +97,14 @@ service cloud.firestore {
     // Las colecciones de MercadoLibre (ml_config: tokens cifrados de la cuenta; ml_ordenes: qué ventas de
     // ML ya se descontaron) las escribe solo el servidor (tienda/api, con cuenta de servicio). Si un cliente
     // pudiera tocarlas, podría saltear descuentos o "devolver" stock inventado.
+    // Lo mismo las de ARCA (arca_facturas: facturas emitidas; arca_config: ticket de acceso cifrado y totales):
+    // solo el servidor (tienda/lib/arca.js); la app las ve por /api/ml?action=facturas.
     // 'barberias' queda afuera: si no, este comodín (que también matchea barberias/x/retiros/...) le daría a
     // los barberos de SB acceso a los datos de otra barbería (las reglas se suman: alcanza con que una permita).
     match /{coleccion}/{document=**} {
-      allow read: if (esStaff() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias'])) || (esDueno() && coleccion == 'ml_config');
-      allow create, update: if esStaff() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias']);
-      allow delete: if esDueno() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias']);
+      allow read: if (esStaff() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias', 'arca_facturas', 'arca_config'])) || (esDueno() && coleccion == 'ml_config');
+      allow create, update: if esStaff() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias', 'arca_facturas', 'arca_config']);
+      allow delete: if esDueno() && !(coleccion in ['ml_config', 'ml_ordenes', 'barberias', 'arca_facturas', 'arca_config']);
     }
   }
 }

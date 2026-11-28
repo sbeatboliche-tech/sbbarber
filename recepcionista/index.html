@@ -267,6 +267,9 @@
                         <a id="btn-mayorista" href="../mayorista/" target="_blank" rel="noopener" data-solo-sb onclick="window.closeMasMenu()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-tags w-4 text-center text-gray-400"></i> Lista mayorista
                         </a>
+                        <button id="btn-facturas" type="button" data-solo-sb onclick="window.closeMasMenu(); window.abrirFacturas()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
+                            <i class="fas fa-file-invoice-dollar w-4 text-center text-gray-400"></i> Facturas ARCA
+                        </button>
                         <button id="btn-equipo" type="button" onclick="window.closeMasMenu(); window.abrirEquipo()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-users-gear w-4 text-center text-gray-400"></i> <span id="btn-equipo-txt">Equipo</span>
                         </button>
@@ -1766,6 +1769,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e5"; // equipo de cada barbería (alta de barberos/admins)
+import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f1"; // facturas de ARCA de las ventas de ML
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
 
@@ -1972,6 +1976,12 @@ async function init() {
                     window.abrirEquipo = abrirEquipo;
                     document.getElementById('btn-equipo-txt').textContent = esDuenoSB && ES_SB ? 'Barberías' : 'Equipo';
                     document.getElementById('btn-equipo').classList.remove('hidden'); document.getElementById('btn-equipo').classList.add('flex');
+                }
+                // Facturas de ARCA de las ventas de ML (assets/facturas.js): solo nosotros, en SB
+                if (esDuenoSB && ES_SB) {
+                    initFacturas({ auth });
+                    window.abrirFacturas = abrirFacturas;
+                    document.getElementById('btn-facturas').classList.remove('hidden'); document.getElementById('btn-facturas').classList.add('flex');
                 }
                 // "Eliminar mi cuenta" (lo pide Apple): solo cuentas de otras barberías, no nosotros ni el staff de SB
                 if (!ES_SB && !esDuenoSB) {

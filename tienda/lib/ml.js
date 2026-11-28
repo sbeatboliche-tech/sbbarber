@@ -225,3 +225,16 @@ export async function sincronizarStock(ids = null) {
     }
     return resultados;
 }
+
+// Sube la factura (PDF) a la venta para que el comprador la vea en ML. Va al pack: en un carrito con varias
+// órdenes ML lo agrupa ahí (si la orden no tiene pack, el pack es la orden misma).
+export async function subirDocumentoFiscal(packId, pdf, nombre = 'factura.pdf') {
+    if (!/^\d+$/.test(String(packId))) throw new Error('Pack inválido');
+    const { token } = await getAccessToken();
+    const form = new FormData();
+    form.append('fiscal_document', new Blob([pdf], { type: 'application/pdf' }), nombre);
+    const r = await fetch(`${ML_API}/packs/${packId}/fiscal_documents`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`ML factura: ${j.message || r.status}`);
+    return j;
+}
