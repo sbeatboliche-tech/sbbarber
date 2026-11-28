@@ -45,6 +45,7 @@ export function initEquipo(c) {
         else if (eq === 'clave') nuevaClave(email, rol, nombre);
         else if (eq === 'baja') darDeBaja(email);
         else if (eq === 'copiar') copiar(b);
+        else if (eq === 'susc') cambiarSuscripcion(b.dataset.accion, b.dataset.valor);
         // Compartir del celu (WhatsApp, etc.): la contraseña no viaja en un link
         else if (eq === 'compartir') navigator.share({ text: b.dataset.msj }).catch(() => {});
     });
@@ -191,7 +192,51 @@ async function verEquipo(id) {
         <input name="email" type="email" required placeholder="Mail" class="${input}" data-scan="nativo">
         <button class="${boton}">Agregar</button>
         <div data-resultado></div>
-      </form>`;
+      </form>
+      ${ctx.esDueno ? '<div id="eq-suscripcion" class="bg-black/20 border border-white/10 rounded-2xl p-4"></div>' : ''}`;
+    if (ctx.esDueno) verSuscripcion(id);
+}
+
+// ---- Suscripción de la barbería (solo dueños; servidor: tienda/lib/suscripciones.js) ----
+const ESTADOS_SUSC = { prueba: 'Prueba gratis', aviso: 'Prueba por terminar', activa: 'Activa', gracia: 'Vencida (en gracia)', bloqueada: 'Bloqueada', sinCargo: 'Sin cargo' };
+async function verSuscripcion(id, respuesta) {
+    const box = $('eq-suscripcion');
+    if (!box) return;
+    box.innerHTML = cargando('Cargando suscripción…');
+    let s = respuesta;
+    try { if (!s) s = await api('suscripcion', { barberia: id }); }
+    catch (e) { box.innerHTML = `<p class="text-sm text-red-400">${esc(e.message)}</p>`; return; }
+    const fecha = t => t ? new Date(t).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+    const plata = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+    box.innerHTML = `
+      <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-2">Suscripción</p>
+      <div class="text-sm text-white font-bold">${esc(ESTADOS_SUSC[s.estado] || s.estado)}</div>
+      ${s.estado === 'sinCargo' ? '' : `
+      <div class="text-[11px] text-gray-400 mt-1">${plata(s.monto)}/mes ${s.montoFijo ? '(monto fijo)' : '(2 cortes)'} · ${s.pagando ? 'débito automático activo' : `${s.estado === 'prueba' || s.estado === 'aviso' ? 'gratis hasta' : 'venció el'} ${fecha(s.vence)}`}${s.ultimoCobro ? ` · último cobro ${fecha(s.ultimoCobro)}` : ''}</div>`}
+      <div class="flex flex-wrap gap-2 mt-3">
+        <button type="button" class="${chico}" data-eq="susc" data-accion="sinCargo" data-valor="${s.estado === 'sinCargo' ? '0' : '1'}">${s.estado === 'sinCargo' ? 'Volver a cobrar' : 'Dejar sin cargo'}</button>
+        ${s.estado === 'sinCargo' ? '' : `
+        <button type="button" class="${chico}" data-eq="susc" data-accion="monto">Cambiar monto</button>
+        <button type="button" class="${chico}" data-eq="susc" data-accion="dias">+ días gratis</button>`}
+      </div>`;
+}
+
+async function cambiarSuscripcion(accion, valor) {
+    const body = { barberia: viendo };
+    if (accion === 'sinCargo') body.sinCargo = valor === '1';
+    if (accion === 'monto') {
+        const m = prompt('Monto por mes en pesos (0 = volver a "2 cortes" de su precio de Corte):');
+        if (m === null) return;
+        body.monto = Number(String(m).replace(/[^\d]/g, '')) || 0;
+    }
+    if (accion === 'dias') {
+        const d = prompt('¿Cuántos días gratis más le das?', '30');
+        if (d === null) return;
+        body.diasExtra = parseInt(d, 10) || 0;
+    }
+    const box = $('eq-suscripcion');
+    try { await verSuscripcion(viendo, await api('suscripcion-config', body)); }
+    catch (e) { box.insertAdjacentHTML('beforeend', `<p class="text-sm text-red-400 mt-2">${esc(e.message)}</p>`); }
 }
 
 async function agregarUsuario(form) {

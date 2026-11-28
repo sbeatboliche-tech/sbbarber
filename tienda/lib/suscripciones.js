@@ -1,0 +1,180 @@
+// Cobro de la app a las otras barberías (SB Barber no paga). Va por /api/uso (límite de 12 funciones de Vercel):
+//   POST /api/uso?action=suscripcion        { barberia? }  → estado (cualquiera del equipo; dueños: la que pidan)
+//   POST /api/uso?action=suscripcion-pagar  { email? }     → link de MercadoPago para suscribirse (admin de la barbería)
+//   POST /api/uso?action=suscripcion-config { barberia, monto?, sinCargo?, diasExtra? } → solo dueños
+//
+// Reglas (decididas por el usuario el 2026-11-28):
+//   - 2 meses gratis desde que se crea la barbería.
+//   - Después, débito automático mensual por MercadoPago (Suscripciones / preapproval) a la cuenta de MP de la
+//     tienda (MP_ACCESS_TOKEN), por 2 cortes de ESA barbería (precio "Corte" de su config_precios/servicios),
+//     salvo que los dueños fijen otro monto.
+//   - Aviso desde 7 días antes; si no paga, 5 días de gracia y después la app queda bloqueada (no se borra nada).
+// Lo que guarda: barberias/{id}.suscripcion = { pruebaHasta, monto?, sinCargo?, preapprovalId?, payerEmail?,
+//   mpEstado?, ultimoCobro?, chequeado? }. Lo escribe solo el servidor (las reglas dejan escribir barberias/{id}
+//   solo a los dueños).
+import { FieldValue } from 'firebase-admin/firestore';
+import { barberDb, OWNERS } from './barberAdmin.js';
+
+const SB_ID = 'sb-barber';
+const ID_RE = /^[a-z0-9-]{2,40}$/;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const DIA = 864e5;
+export const PRUEBA_DIAS = 60;
+export const AVISO_DIAS = 7;
+export const GRACIA_DIAS = 5;
+const RECHEQUEO = 6 * 3600e3;          // cada cuánto se le vuelve a preguntar a MP por la suscripción
+const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
+
+const err = (status, msg) => Object.assign(new Error(msg), { status });
+const esDueno = c => OWNERS.includes(c?.email);
+const ms = v => v?.toMillis?.() ?? (v instanceof Date ? v.getTime() : (typeof v === 'number' ? v : (v ? new Date(v).getTime() : null)));
+
+// Barbería sobre la que pregunta quien llama: la de su claim; los dueños, la que pidan.
+function barberiaDe(caller, pedida) {
+    if (esDueno(caller)) {
+        const id = String(pedida || caller.barberia || '').trim();
+        if (!ID_RE.test(id)) throw err(400, 'Barbería inválida');
+        return id;
+    }
+    if (typeof caller?.barberia === 'string' && ID_RE.test(caller.barberia)) return caller.barberia;
+    throw err(403, 'Esta cuenta no es de otra barbería');
+}
+
+async function mp(path, opciones = {}) {
+    if (!process.env.MP_ACCESS_TOKEN) throw err(500, 'Falta MP_ACCESS_TOKEN en Vercel');
+    const r = await fetch(`https://api.mercadopago.com${path}`, {
+        ...opciones,
+        headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}`, 'Content-Type': 'application/json', ...(opciones.headers || {}) }
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw err(502, `MercadoPago: ${j.message || j.error || r.status}`);
+    return j;
+}
+
+// Estado a partir de la config (función pura: la usa también el cliente vía la respuesta)
+export function calcularEstado(cfg, ahora = Date.now()) {
+    const s = cfg?.suscripcion || {};
+    if (s.sinCargo) return { estado: 'sinCargo' };
+    const pruebaHasta = ms(s.pruebaHasta) || ((ms(cfg?.creado) || ahora) + PRUEBA_DIAS * DIA);
+    const pagando = s.mpEstado === 'authorized';
+    const ultimo = ms(s.ultimoCobro);
+    // Pagado hasta: un mes (31 días) después del último cobro; nunca antes de que termine la prueba
+    const vence = Math.max(pruebaHasta, ultimo ? ultimo + 31 * DIA : 0);
+    const bloqueaEl = vence + GRACIA_DIAS * DIA;
+    let estado;
+    if (ahora < vence) estado = pagando ? 'activa' : (vence - ahora <= AVISO_DIAS * DIA ? 'aviso' : (ultimo ? 'activa' : 'prueba'));
+    // Con débito automático activo, MP cobra el día del vencimiento (o reintenta): esos días no se avisa nada
+    else if (ahora < bloqueaEl) estado = pagando ? 'activa' : 'gracia';
+    else estado = 'bloqueada';
+    return { estado, pruebaHasta, vence, bloqueaEl, pagando, dias: Math.ceil((vence - ahora) / DIA) };
+}
+
+// 2 cortes de la barbería (o el monto que fijaron los dueños)
+async function montoDe(id, cfg) {
+    const fijo = Number(cfg?.suscripcion?.monto);
+    if (fijo > 0) return Math.round(fijo);
+    const precios = (await barberDb().doc(`barberias/${id}/config_precios/servicios`).get()).data() || {};
+    const corte = Number(precios['Corte']) || 0;
+    return corte > 0 ? Math.round(corte * 2) : 0;
+}
+
+// Le pregunta a MP cómo está la suscripción (como mucho cada 6 h, o forzado al volver de pagar)
+async function refrescarMP(ref, cfg, forzar) {
+    const s = cfg.suscripcion || {};
+    if (!s.preapprovalId) return cfg;
+    if (!forzar && Date.now() - (ms(s.chequeado) || 0) < RECHEQUEO) return cfg;
+    try {
+        const p = await mp(`/preapproval/${encodeURIComponent(s.preapprovalId)}`);
+        const ultimo = p.summarized?.last_charged_date ? new Date(p.summarized.last_charged_date) : null;
+        const nuevo = { mpEstado: p.status || null, chequeado: new Date(), ...(ultimo ? { ultimoCobro: ultimo } : {}) };
+        await ref.set({ suscripcion: nuevo }, { merge: true });
+        return { ...cfg, suscripcion: { ...s, ...nuevo } };
+    } catch (e) {
+        console.warn('suscripcion MP:', s.preapprovalId, e.message);
+        return cfg;
+    }
+}
+
+export async function consultarSuscripcion(body, caller) {
+    const id = barberiaDe(caller, body?.barberia);
+    if (id === SB_ID) return { estado: 'sinCargo', barberia: id };
+    const ref = barberDb().doc(`barberias/${id}`);
+    let cfg = (await ref.get()).data();
+    if (!cfg) throw err(404, 'No existe esa barbería');
+    // Barbería vieja sin fecha de alta: la prueba arranca hoy (una sola vez)
+    if (!cfg.creado && !cfg.suscripcion?.pruebaHasta) {
+        const pruebaHasta = new Date(Date.now() + PRUEBA_DIAS * DIA);
+        await ref.set({ suscripcion: { pruebaHasta } }, { merge: true });
+        cfg = { ...cfg, suscripcion: { ...(cfg.suscripcion || {}), pruebaHasta } };
+    }
+    cfg = await refrescarMP(ref, cfg, !!body?.refrescar);
+    const s = cfg.suscripcion || {};
+    return {
+        barberia: id, nombre: cfg.nombre || id, ...calcularEstado(cfg),
+        monto: await montoDe(id, cfg), montoFijo: Number(s.monto) > 0,
+        mpEstado: s.mpEstado || null, ultimoCobro: ms(s.ultimoCobro), payerEmail: s.payerEmail || null
+    };
+}
+
+export async function iniciarPago(body, caller) {
+    if (esDueno(caller) || caller?.rol !== 'admin') throw err(403, 'La suscripción la paga el admin de la barbería');
+    const id = barberiaDe(caller);
+    const email = String(body?.email || caller.email || '').trim().toLowerCase();
+    if (!EMAIL_RE.test(email)) throw err(400, 'Poné el mail de tu cuenta de MercadoPago');
+    const ref = barberDb().doc(`barberias/${id}`);
+    const cfg = (await ref.get()).data();
+    if (!cfg) throw err(404, 'No existe esa barbería');
+    const est = calcularEstado(cfg);
+    if (est.estado === 'sinCargo') throw err(400, 'Tu barbería no tiene que pagar');
+    if (cfg.suscripcion?.mpEstado === 'authorized') throw err(409, 'La suscripción ya está activa');
+    const monto = await montoDe(id, cfg);
+    if (!(monto > 0)) throw err(400, 'Cargá primero el precio del "Corte" en Precios: la suscripción son 2 cortes por mes');
+
+    // Si todavía está en la prueba, el primer cobro es el día que termina; si no, ya.
+    const inicio = est.pruebaHasta > Date.now() + 60e3 ? new Date(est.pruebaHasta) : null;
+    const p = await mp('/preapproval', {
+        method: 'POST',
+        body: JSON.stringify({
+            reason: `SB BARBER · ${String(cfg.nombre || id).slice(0, 60)}`,
+            external_reference: `barberia:${id}`,
+            payer_email: email,
+            back_url: `${APP_URL}?barberia=${encodeURIComponent(id)}&suscripcion=volver`,
+            status: 'pending',
+            auto_recurring: { frequency: 1, frequency_type: 'months', transaction_amount: monto, currency_id: 'ARS', ...(inicio ? { start_date: inicio.toISOString() } : {}) }
+        })
+    });
+    if (!p.init_point || !p.id) throw err(502, 'MercadoPago no devolvió el link de pago');
+    await ref.set({ suscripcion: { preapprovalId: p.id, payerEmail: email, mpEstado: p.status || 'pending', chequeado: new Date(), pedidoPor: caller.email, pedidoEn: FieldValue.serverTimestamp() } }, { merge: true });
+    return { url: p.init_point, monto };
+}
+
+export async function configurarSuscripcion(body, caller) {
+    if (!esDueno(caller)) throw err(403, 'Solo los dueños de SB');
+    const id = barberiaDe(caller, body?.barberia);
+    if (id === SB_ID) throw err(400, 'SB Barber no paga');
+    const ref = barberDb().doc(`barberias/${id}`);
+    const cfg = (await ref.get()).data();
+    if (!cfg) throw err(404, 'No existe esa barbería');
+    const cambios = {};
+    if (body?.monto !== undefined) {
+        const m = Math.round(Number(body.monto) || 0);
+        if (m < 0 || m > 5000000) throw err(400, 'Monto inválido');
+        cambios.monto = m > 0 ? m : FieldValue.delete();      // 0 = volver a "2 cortes"
+        // Si ya paga por débito automático, MP tiene que cobrar el monto nuevo desde el próximo mes
+        if (m > 0 && cfg.suscripcion?.preapprovalId && cfg.suscripcion?.mpEstado === 'authorized') {
+            await mp(`/preapproval/${encodeURIComponent(cfg.suscripcion.preapprovalId)}`, {
+                method: 'PUT', body: JSON.stringify({ auto_recurring: { transaction_amount: m, currency_id: 'ARS' } })
+            });
+        }
+    }
+    if (typeof body?.sinCargo === 'boolean') cambios.sinCargo = body.sinCargo;
+    const extra = Math.round(Number(body?.diasExtra) || 0);
+    if (extra) {
+        if (Math.abs(extra) > 366) throw err(400, 'Días inválidos');
+        const base = calcularEstado({ ...cfg, suscripcion: { ...(cfg.suscripcion || {}), sinCargo: false } }).pruebaHasta;
+        cambios.pruebaHasta = new Date(Math.max(Date.now(), base) + extra * DIA);
+    }
+    if (!Object.keys(cambios).length) throw err(400, 'Nada para cambiar');
+    await ref.set({ suscripcion: cambios }, { merge: true });
+    return consultarSuscripcion({ barberia: id }, caller);
+}

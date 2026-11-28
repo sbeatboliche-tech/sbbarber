@@ -5,12 +5,14 @@
 // estadísticas cuentan lo que reciben y lo suman en uso_lecturas/{día} (assets/uso-lecturas.js).
 // Si pasa el 70% / 85%, avisa una vez por día a los celus de los dueños (más temprano que el límite
 // real porque el estimado puede quedarse corto).
+//   POST /api/uso?action=suscripcion / suscripcion-pagar / suscripcion-config → cobro a otras barberías (lib/suscripciones.js)
 //   GET /api/uso?action=backup → copia de seguridad semanal (cron de vercel.json, ver lib/backup.js). Va acá
 // adentro porque el plan Hobby de Vercel no deja más de 12 funciones en api/.
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { enviarPush } from '../lib/push.js';
 import backupHandler from '../lib/backup.js';
 import { altaUsuario, bajaUsuario, crearBarberia, eliminarMiCuenta } from '../lib/usuarios.js';
+import { consultarSuscripcion, iniciarPago, configurarSuscripcion } from '../lib/suscripciones.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -27,7 +29,11 @@ export default async function handler(req, res) {
     if (req.method === 'OPTIONS') return res.status(204).end();
 
     const action = req.query?.action;
-    const EQUIPO = { usuario: altaUsuario, 'usuario-baja': bajaUsuario, barberia: crearBarberia, 'cuenta-baja': eliminarMiCuenta };
+    const EQUIPO = {
+        usuario: altaUsuario, 'usuario-baja': bajaUsuario, barberia: crearBarberia, 'cuenta-baja': eliminarMiCuenta,
+        // Cobro de la app a las otras barberías (lib/suscripciones.js)
+        suscripcion: consultarSuscripcion, 'suscripcion-pagar': iniciarPago, 'suscripcion-config': configurarSuscripcion
+    };
     // Cambios de equipo: también se rechaza una sesión dada de baja aunque su token todavía no haya vencido.
     const user = await verifyBarberUser(req, { checkRevoked: !!EQUIPO[action] });
     if (!user) return res.status(401).json({ error: 'Sesión inválida' });
