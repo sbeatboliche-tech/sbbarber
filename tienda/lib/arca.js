@@ -16,6 +16,7 @@
 //   arca_config/ta-{entorno}   ticket de acceso de ARCA (dura 12 h) CIFRADO: ARCA no da otro mientras ese siga vigente
 //   arca_config/totales        lo facturado por mes (para seguir el tope del monotributo sin leer todas las facturas)
 import crypto from 'node:crypto';
+import https from 'node:https';
 import forge from 'node-forge';
 import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
@@ -62,18 +63,30 @@ function tags(xml, nombre) {
     return [...String(xml || '').matchAll(re)].map(m => m[1]);
 }
 
-async function soap(url, action, body) {
-    const r = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: action },
-        body,
-        signal: AbortSignal.timeout(25000)
+// El servidor de facturación de ARCA (servicios1.afip.gov.ar) negocia una clave DH de 1024 bits que OpenSSL 3
+// rechaza por defecto ("dh key too small"): solo para ARCA se baja el nivel de seguridad de los cifrados a 1.
+const agenteARCA = new https.Agent({ keepAlive: true, ciphers: 'DEFAULT@SECLEVEL=1' });
+
+function soap(url, action, body) {
+    return new Promise((resolve, reject) => {
+        const req = https.request(url, {
+            method: 'POST', agent: agenteARCA, timeout: 25000,
+            headers: { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: action, 'Content-Length': Buffer.byteLength(body) }
+        }, res => {
+            const partes = [];
+            res.on('data', c => partes.push(c));
+            res.on('end', () => {
+                const txt = Buffer.concat(partes).toString('utf8');
+                const falla = tag(txt, 'faultstring');
+                if (falla) return reject(err(`ARCA: ${unesc(falla)}`, { fault: unesc(falla) }));
+                if (res.statusCode >= 400) return reject(err(`ARCA HTTP ${res.statusCode}`));
+                resolve(txt);
+            });
+        });
+        req.on('timeout', () => req.destroy(err('ARCA no respondió a tiempo')));
+        req.on('error', e => reject(err(`ARCA: no se pudo conectar (${e.code || e.message})`)));
+        req.end(body);
     });
-    const txt = await r.text();
-    const falla = tag(txt, 'faultstring');
-    if (falla) throw err(`ARCA: ${unesc(falla)}`, { fault: unesc(falla) });
-    if (!r.ok) throw err(`ARCA HTTP ${r.status}`);
-    return txt;
 }
 
 // ---------- WSAA: ticket de acceso ----------
