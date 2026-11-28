@@ -13,7 +13,8 @@
 //   mpEstado?, ultimoCobro?, chequeado? }. Lo escribe solo el servidor (las reglas dejan escribir barberias/{id}
 //   solo a los dueños).
 import { FieldValue } from 'firebase-admin/firestore';
-import { barberDb, OWNERS } from './barberAdmin.js';
+import { getAuth } from 'firebase-admin/auth';
+import { barberApp, barberDb, OWNERS } from './barberAdmin.js';
 
 const SB_ID = 'sb-barber';
 const ID_RE = /^[a-z0-9-]{2,40}$/;
@@ -119,11 +120,52 @@ export async function consultarSuscripcion(body, caller) {
     }
     cfg = await refrescarMP(ref, cfg, !!body?.refrescar);
     const s = cfg.suscripcion || {};
+    const est = calcularEstado(cfg);
+    // El bloqueo de verdad es la marca en el login (sincronizarBloqueo); acá se pone o se saca al momento
+    // (ej. apenas paga), sin esperar a la revisión diaria.
+    const cambio = await sincronizarBloqueo(ref, cfg, est.estado === 'bloqueada').catch(e => { console.error('bloqueo:', id, e.message); return false; });
     return {
-        barberia: id, nombre: cfg.nombre || id, ...calcularEstado(cfg),
+        barberia: id, nombre: cfg.nombre || id, ...est,
         monto: await montoDe(id, cfg), montoFijo: Number(s.monto) > 0,
-        mpEstado: s.mpEstado || null, ultimoCobro: ms(s.ultimoCobro), payerEmail: s.payerEmail || null
+        mpEstado: s.mpEstado || null, ultimoCobro: ms(s.ultimoCobro), payerEmail: s.payerEmail || null,
+        refrescarToken: cambio
     };
+}
+
+// ---- Bloqueo del lado del servidor ----
+// La pantalla de bloqueo del cliente se puede sacar desde el navegador; lo que no se puede saltear es el custom
+// claim `bloqueada` en el login de cada usuario de la barbería: firestore.rules rechaza toda escritura en
+// barberias/{id}/... con esa marca, sin gastar lecturas (va en el token). suscripcion.bloqueada guarda el estado
+// para no tocar los usuarios si no cambió. Devuelve true si cambió algo (el cliente renueva su token).
+export async function sincronizarBloqueo(ref, cfg, bloquear) {
+    if (!!cfg?.suscripcion?.bloqueada === bloquear) return false;
+    const auth = getAuth(barberApp());
+    const emails = [...new Set([...(cfg.admins || []), ...(cfg.barberos || []).map(b => b.email)].filter(Boolean).map(e => String(e).toLowerCase()))];
+    for (const email of emails) {
+        const u = await auth.getUserByEmail(email).catch(() => null);
+        // Solo cuentas de esta barbería (nunca una de SB ni de los dueños)
+        if (!u || u.customClaims?.barberia !== ref.id || OWNERS.includes(email)) continue;
+        const { bloqueada: _, ...resto } = u.customClaims;
+        await auth.setCustomUserClaims(u.uid, bloquear ? { ...resto, bloqueada: true } : resto);
+    }
+    await ref.set({ suscripcion: { bloqueada: bloquear, bloqueadaCambio: new Date() } }, { merge: true });
+    return true;
+}
+
+// Revisión diaria (cron de vercel.json → /api/uso?action=suscripciones-cron): pone o saca el bloqueo a todas
+// las barberías aunque nadie abra la app normal. Lee solo los docs de barberias (unas pocas lecturas por día).
+export async function revisarTodas() {
+    const snap = await barberDb().collection('barberias').get();
+    const res = [];
+    for (const d of snap.docs) {
+        if (d.id === SB_ID) continue;
+        let cfg = d.data();
+        cfg = await refrescarMP(d.ref, cfg, false);
+        const estado = calcularEstado(cfg).estado;
+        const cambio = await sincronizarBloqueo(d.ref, cfg, estado === 'bloqueada').catch(e => { console.error('bloqueo:', d.id, e.message); return null; });
+        res.push({ id: d.id, estado, cambio });
+    }
+    return res;
 }
 
 export async function iniciarPago(body, caller) {

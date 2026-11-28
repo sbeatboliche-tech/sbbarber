@@ -28,6 +28,9 @@ service cloud.firestore {
     function deOtraBarberia() {
       return request.auth != null && request.auth.token.get('barberia', null) is string;
     }
+    function noBloqueada() {
+      return request.auth.token.get('bloqueada', false) != true;
+    }
 
     // Tienda y menú: lectura pública, escritura solo dueños (el admin de tienda y de menú)
     match /tienda_productos/{d}        { allow read: if true; allow write: if esDueno(); }
@@ -70,11 +73,13 @@ service cloud.firestore {
     // Datos de las otras barberías (multi-barbería etapa 2: barberias/{id}/cortes, retiros, ...; SB Barber
     // sigue en las colecciones de la raíz). Los usa su equipo (claim barberia == id) y nosotros, para soporte.
     // Borrar: solo sus admins (igual que en SB, donde borran solo los dueños).
+    // Barbería bloqueada por falta de pago (tienda/lib/suscripciones.js): el servidor le pone el claim 'bloqueada'
+    // a su equipo y acá no se deja escribir nada (siguen pudiendo leer sus datos). Va en el token: 0 lecturas.
     match /barberias/{id}/{col}/{d=**} {
       allow read: if esDueno() || miBarberia(id);
       // Precios y servicios (config_precios) los cambian solo sus admins, no los barberos
-      allow create, update: if esDueno() || (miBarberia(id) && (col != 'config_precios' || esAdminDe(id)));
-      allow delete: if esDueno() || esAdminDe(id);
+      allow create, update: if esDueno() || (miBarberia(id) && noBloqueada() && (col != 'config_precios' || esAdminDe(id)));
+      allow delete: if esDueno() || (esAdminDe(id) && noBloqueada());
     }
 
     // Tokens de la app del celu (assets/push.js): cada uno guarda el suyo y solo con su propio email,

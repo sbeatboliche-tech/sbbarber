@@ -70,7 +70,10 @@ export async function altaUsuario(body, caller) {
 
     const db = barberDb();
     const cfgRef = db.doc(`barberias/${barberia}`);
-    if (!(await cfgRef.get()).exists) throw err(404, 'No existe esa barbería');
+    const cfgSnap = await cfgRef.get();
+    if (!cfgSnap.exists) throw err(404, 'No existe esa barbería');
+    // Barbería bloqueada por falta de pago (lib/suscripciones.js): el usuario nuevo nace con la marca
+    const bloqueada = cfgSnap.data()?.suscripcion?.bloqueada === true;
 
     const auth = getAuth(barberApp());
     let user = await auth.getUserByEmail(email).catch(e => { if (e.code === 'auth/user-not-found') return null; throw e; });
@@ -86,7 +89,7 @@ export async function altaUsuario(body, caller) {
         user = await auth.createUser({ email, password, displayName: nombre || undefined });
         creado = true;
     }
-    await auth.setCustomUserClaims(user.uid, { barberia, rol });
+    await auth.setCustomUserClaims(user.uid, { barberia, rol, ...(bloqueada ? { bloqueada: true } : {}) });
 
     // Config de la barbería: admins (emails) y barberos ({nombre, email, ...})
     await db.runTransaction(async tx => {

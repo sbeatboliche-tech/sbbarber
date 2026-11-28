@@ -4,7 +4,8 @@
   "installCommand": "npm install",
   "cleanUrls": true,
   "crons": [
-    { "path": "/api/uso?action=backup", "schedule": "0 9 * * 0" }
+    { "path": "/api/uso?action=backup", "schedule": "0 9 * * 0" },
+    { "path": "/api/uso?action=suscripciones-cron", "schedule": "0 10 * * *" }
   ],
   "rewrites": [
     { "source": "/p/:id", "destination": "/api/producto?id=:id" }

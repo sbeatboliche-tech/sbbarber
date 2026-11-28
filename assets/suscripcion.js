@@ -21,6 +21,8 @@ async function api(action, body = {}) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    // El servidor puso o sacó el bloqueo en el login: se renueva el token para que las reglas lo vean ya
+    if (j.refrescarToken) await ctx.auth.currentUser.getIdToken(true).catch(() => {});
     return j;
 }
 

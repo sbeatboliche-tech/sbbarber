@@ -12,7 +12,7 @@ import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { enviarPush } from '../lib/push.js';
 import backupHandler from '../lib/backup.js';
 import { altaUsuario, bajaUsuario, crearBarberia, eliminarMiCuenta } from '../lib/usuarios.js';
-import { consultarSuscripcion, iniciarPago, configurarSuscripcion } from '../lib/suscripciones.js';
+import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas } from '../lib/suscripciones.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -22,6 +22,7 @@ let _cache = null;            // { t, datos }: la función queda tibia entre ped
 
 export default async function handler(req, res) {
     if (req.query?.action === 'backup') return backupHandler(req, res); // tiene su propia autorización (cron)
+    if (req.query?.action === 'suscripciones-cron') return cronSuscripciones(req, res);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -64,6 +65,19 @@ export default async function handler(req, res) {
         console.error('uso:', e);
         return res.status(500).json({ error: e.message });
     }
+}
+
+// Revisión diaria de las suscripciones (cron de vercel.json, 10:00 UTC): bloquea / desbloquea en el login.
+// Como el backup: con CRON_SECRET, solo con ese header; sin él, solo en la ventana del cron (10 a 11 UTC).
+// Es idempotente y lee solo los docs de barberias, así que llamarla de más no hace daño.
+async function cronSuscripciones(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    const autorizado = process.env.CRON_SECRET
+        ? req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`
+        : new Date().getUTCHours() === 10;
+    if (!autorizado) return res.status(403).json({ error: 'No autorizado' });
+    try { return res.json({ ok: true, barberias: await revisarTodas() }); }
+    catch (e) { console.error('cron suscripciones:', e); return res.status(500).json({ error: e.message }); }
 }
 
 // Medianoche de hoy en California (America/Los_Angeles) y la fecha de ese día (YYYY-MM-DD).
