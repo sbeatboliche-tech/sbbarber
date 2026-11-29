@@ -17,6 +17,26 @@ escáner, fotos), notificaciones en segundo plano, español, `ITSAppUsesNonExemp
    - *Tus apps* → agregar app iOS con bundle `com.sbbarber.app` → bajar `GoogleService-Info.plist`.
    - *Cloud Messaging* → *Configuración de apps de Apple* → subir el `.p8` con Key ID y Team ID.
 
+## Sin Mac: compilar en GitHub Actions (workflow `ios.yml`)
+
+Si no hay Mac con un macOS lo bastante nuevo (Xcode 26 pide Sequoia 15.6+; una MacBook Pro 2017 no llega), la app
+se compila en una Mac de GitHub (gratis, el repo es público) y se sube sola a TestFlight. Hacen falta los pasos 1 a 4
+de arriba y además:
+
+1. **Llave de la API de App Store Connect**: appstoreconnect.apple.com → Usuarios y acceso → Integraciones → Claves
+   → + (rol *Administrador* o *Gestión de apps*). Bajar el `.p8` (una sola vez) y anotar Key ID e Issuer ID.
+2. **Secrets del repo** (GitHub → Settings → Secrets and variables → Actions → New repository secret):
+   - `APPLE_TEAM_ID`: el Team ID (developer.apple.com → Membership).
+   - `ASC_KEY_ID` y `ASC_ISSUER_ID`: de la llave del punto 1.
+   - `ASC_KEY_P8`: el contenido completo del `.p8` (con las líneas BEGIN/END).
+   - `GOOGLE_SERVICE_INFO_PLIST_B64`: el `GoogleService-Info.plist` en base64. En Windows (PowerShell):
+     `[Convert]::ToBase64String([IO.File]::ReadAllBytes("GoogleService-Info.plist")) | Set-Clipboard`
+3. GitHub → Actions → **iOS a TestFlight** → Run workflow. A los ~15 min aparece en TestFlight (el build number
+   es el número de la corrida). Si falla, el log dice en qué paso.
+
+`ios/ci/preparar.rb` hace en CI lo que en la Mac se haría a mano en Xcode (paquete de Firebase, el plist, el
+entitlement de push y el Team). Los pasos de Xcode de abajo no hacen falta en este camino.
+
 ## En la Mac
 
 Necesita Xcode (App Store, gratis), Node 20+ y git.

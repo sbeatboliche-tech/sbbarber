@@ -1,0 +1,99 @@
+name: iOS a TestFlight
+
+# Compila la app de iPhone en una Mac de GitHub y la sube a TestFlight. Se dispara a mano:
+# GitHub → Actions → "iOS a TestFlight" → Run workflow. (Pasos y secrets: app-movil/IOS.md)
+on:
+  workflow_dispatch:
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Revisar que estén los secrets
+        run: |
+          faltan=""
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 GOOGLE_SERVICE_INFO_PLIST_B64; do
+            case "$v" in
+              APPLE_TEAM_ID) val="${{ secrets.APPLE_TEAM_ID }}" ;;
+              ASC_KEY_ID) val="${{ secrets.ASC_KEY_ID }}" ;;
+              ASC_ISSUER_ID) val="${{ secrets.ASC_ISSUER_ID }}" ;;
+              ASC_KEY_P8) val="${{ secrets.ASC_KEY_P8 != '' && 'ok' || '' }}" ;;
+              GOOGLE_SERVICE_INFO_PLIST_B64) val="${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 != '' && 'ok' || '' }}" ;;
+            esac
+            [ -z "$val" ] && faltan="$faltan $v"
+          done
+          if [ -n "$faltan" ]; then echo "::error::Faltan secrets en el repo:$faltan"; exit 1; fi
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Dependencias y sync de Capacitor
+        working-directory: app-movil
+        run: |
+          npm ci
+          npx cap sync ios
+
+      - name: GoogleService-Info.plist
+        run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}" | base64 --decode > app-movil/ios/App/App/GoogleService-Info.plist
+
+      - name: Preparar el proyecto (Firebase, push, Team)
+        run: |
+          sudo gem install xcodeproj --no-document
+          ruby app-movil/ios/ci/preparar.rb app-movil/ios/App/App.xcodeproj "$TEAM_ID"
+
+      - name: Llave de App Store Connect
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+
+      - name: Archivar (compilar y firmar)
+        working-directory: app-movil/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild archive \
+            -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}"
+
+      - name: Exportar y subir a TestFlight
+        working-directory: app-movil/ios/App
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
