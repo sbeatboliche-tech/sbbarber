@@ -40,6 +40,12 @@ unless grupo.files.any? { |f| f.path == 'GoogleService-Info.plist' }
   target.resources_build_phase.add_file_reference(ref)
 end
 
+# Manifiesto de privacidad (Apple lo exige desde 2024)
+unless grupo.files.any? { |f| f.path == 'PrivacyInfo.xcprivacy' }
+  ref = grupo.new_file('PrivacyInfo.xcprivacy')
+  target.resources_build_phase.add_file_reference(ref)
+end
+
 # 3. Entitlements (push) y firma automática con el Team
 unless grupo.files.any? { |f| f.path == 'App.entitlements' }
   grupo.new_file('App.entitlements')

@@ -75,6 +75,10 @@ En Xcode (proyecto **App**, target **App**):
 
 ## Riesgos de la revisión de Apple
 
+- **3.1.1 (pagos)**: en la app de iPhone `assets/suscripcion.js` no muestra precios, botón "Activar" ni dónde pagar
+  (`ES_IOS`); solo el estado. Si se agrega algo con plata o un link de pago, esconderlo también en iOS.
+- **Privacidad**: `PrivacyInfo.xcprivacy` (sin tracking ni datos recolectados para Apple) se agrega solo en CI.
+
 - **4.2 (funcionalidad mínima / "solo una web")**: ayudan las notificaciones push y la cámara del escáner.
   Si la rechazan por esto, sumar algo nativo más (por ejemplo widgets o Face ID para entrar).
 - Las versiones nuevas de la web se ven sin pasar por Apple (la app carga sbbarber.com.ar). Solo hay que subir

@@ -7,6 +7,9 @@
 // Los dueños de SB que entran a otra barbería (soporte) ven los carteles pero nunca quedan bloqueados.
 
 const API = 'https://tienda.sbbarber.com.ar/api/uso';
+// App de iPhone: Apple (regla 3.1.1) no deja precios, botones de pago ni indicaciones para pagar por fuera.
+// Ahí solo se muestra el estado, sin precio, sin "Activar" y sin decir dónde pagar.
+const ES_IOS = () => window.Capacitor?.getPlatform?.() === 'ios';
 let ctx = null;      // { auth, esAdmin, esDueno }
 let ultimo = null;   // última respuesta del servidor
 
@@ -58,9 +61,9 @@ function pintar() {
     el.id = 'susc-cartel';
     el.className = `fixed top-0 inset-x-0 z-[70] flex items-center justify-center gap-3 px-4 py-2 text-xs font-bold ${rojo ? 'bg-red-600 text-white' : 'bg-white text-black'}`;
     el.style.paddingTop = 'max(0.5rem, env(safe-area-inset-top))';
-    el.innerHTML = `<span class="min-w-0">${esc(txt)}</span>${ctx.esAdmin && !ctx.esDueno
+    el.innerHTML = `<span class="min-w-0">${esc(txt)}</span>${ctx.esAdmin && !ctx.esDueno && !ES_IOS()
         ? `<button type="button" class="flex-shrink-0 px-3 py-1 rounded-lg ${rojo ? 'bg-white text-red-600' : 'bg-black text-white'}">Activar</button>`
-        : (ctx.esDueno ? '' : '<span class="flex-shrink-0 opacity-80">Avisale al admin</span>')}`;
+        : (ctx.esDueno || ES_IOS() ? '' : '<span class="flex-shrink-0 opacity-80">Avisale al admin</span>')}`;
     el.querySelector('button')?.addEventListener('click', abrirSuscripcion);
     document.body.appendChild(el);
 }
@@ -73,10 +76,12 @@ function bloquear() {
       <div class="max-w-sm w-full text-center space-y-4">
         <i class="fas fa-lock text-3xl text-gray-500"></i>
         <h2 class="text-xl font-extrabold text-white">La suscripción venció</h2>
-        <p class="text-sm text-gray-400">${ctx.esAdmin
+        <p class="text-sm text-gray-400">${ES_IOS()
+            ? 'El acceso de tu barbería no está activo. Tus datos están guardados. Consultá con el administrador.'
+            : ctx.esAdmin
             ? `Para seguir usando SB BARBER activá la suscripción (${plata(ultimo.monto)} por mes). Tus datos están guardados.`
             : 'Avisale al admin de tu barbería que active la suscripción. Tus datos están guardados.'}</p>
-        ${ctx.esAdmin ? '<button type="button" data-susc="abrir" class="w-full bg-white text-black p-3 rounded-xl font-bold text-sm uppercase tracking-widest">Activar suscripción</button>' : ''}
+        ${ctx.esAdmin && !ES_IOS() ? '<button type="button" data-susc="abrir" class="w-full bg-white text-black p-3 rounded-xl font-bold text-sm uppercase tracking-widest">Activar suscripción</button>' : ''}
         <button type="button" data-susc="salir" class="text-xs font-bold text-gray-500 hover:text-white">Cerrar sesión</button>
       </div>`;
     el.addEventListener('click', e => {
@@ -115,6 +120,10 @@ export async function abrirSuscripcion() {
 function detalle(s) {
     const linea = (k, v) => `<div class="flex justify-between gap-3 text-sm"><span class="text-gray-500">${k}</span><span class="text-white font-bold text-right">${v}</span></div>`;
     if (s.estado === 'sinCargo') return '<p class="text-sm text-gray-300">Tu barbería usa SB BARBER sin cargo.</p>';
+    if (ES_IOS()) {
+        const est = { prueba: 'Prueba gratis', aviso: 'Prueba por terminar', activa: 'Activa', gracia: 'Vencida', bloqueada: 'Inactiva' };
+        return `<div class="space-y-2.5">${linea('Estado', esc(est[s.estado] || s.estado))}${s.vence ? linea(s.estado === 'activa' ? 'Renueva' : 'Vence', esc(fecha(s.vence))) : ''}</div>`;
+    }
     const estados = { prueba: 'Prueba gratis', aviso: 'Prueba por terminar', activa: 'Activa', gracia: 'Vencida', bloqueada: 'Bloqueada' };
     const filas = [
         linea('Estado', esc(estados[s.estado] || s.estado)),
@@ -126,11 +135,6 @@ function detalle(s) {
     if (s.pagando) return `<div class="space-y-2.5">${filas}</div><div class="mt-4">${nota}</div>`;
     if (!ctx.esAdmin || ctx.esDueno) return `<div class="space-y-2.5">${filas}</div><p class="text-[11px] text-gray-500 mt-4">La activa el admin de la barbería.</p>`;
     const sinPrecio = !(s.monto > 0);
-    // App de iPhone: Apple no deja botones de pago por fuera de su sistema (regla 3.1). Se activa desde la web.
-    if (window.Capacitor?.getPlatform?.() === 'ios') {
-        return `<div class="space-y-2.5">${filas}</div>
-          <p class="text-sm text-gray-300 mt-4">Para activar la suscripción entrá desde la compu o el navegador del celu a <b>sbbarber.com.ar/panel</b> con tu cuenta y tocá ⋮ → Suscripción.</p>`;
-    }
     return `
       <div class="space-y-2.5">${filas}</div>
       ${s.mpEstado === 'pending' ? '<p class="text-[11px] text-yellow-300 mt-3">Empezaste a suscribirte pero MercadoPago todavía no lo confirmó. Si ya pagaste, esperá unos minutos y volvé a abrir esta pantalla.</p>' : ''}
