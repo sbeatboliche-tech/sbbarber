@@ -111,6 +111,21 @@ export default async function handler(req, res) {
             case 'facturar': {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                // {subidas: true}: reintenta subir a ML las facturas ya emitidas que quedaron sin subir (no emite nada nuevo)
+                if (req.body?.subidas) {
+                    const emitidas = await barberDb().collection(FACTURAS).where('estado', '==', 'emitida').limit(100).get();
+                    const pendientes = emitidas.docs.map(d => d.data()).filter(f => f.orderId && f.origen === 'ml' && !f.homologacion && !f.mlSubida?.ok).slice(0, 25);
+                    let subidas = 0, fallaron = 0, error = null;
+                    for (const f of pendientes) {
+                        const order = await mlFetch(`/orders/${f.orderId}`);
+                        const r = await facturarVentaML(order, { forzar: true });
+                        const sub = (await barberDb().doc(`${FACTURAS}/ml-${f.orderId}`).get()).data()?.mlSubida;
+                        if (sub?.ok) subidas++; else { fallaron++; error = sub?.error || r?.error || error; }
+                        // Si ML rechaza por permisos, no tiene sentido repetirlo con las demás
+                        if (fallaron >= 2 && !subidas) break;
+                    }
+                    return res.json({ pendientes: pendientes.length, subidas, fallaron, error });
+                }
                 const orderId = String(req.body?.orderId || '').replace(/\D/g, '').slice(0, 20);
                 if (!orderId) return res.status(400).json({ error: 'Falta el número de venta' });
                 const order = await mlFetch(`/orders/${orderId}`);

@@ -43,6 +43,7 @@ export function initFacturas(c) {
         if (b.dataset.fa === 'cerrar') cerrar();
         else if (b.dataset.fa === 'pdf') verPdf(b.dataset.id, b.dataset.nc === '1', b);
         else if (b.dataset.fa === 'reintentar') facturar(b.dataset.orden, b);
+        else if (b.dataset.fa === 'subidas') reintentarSubidas(b);
     });
     m.addEventListener('submit', e => {
         e.preventDefault();
@@ -71,7 +72,8 @@ async function cargar() {
         const d = await (await pedir('action=facturas')).json();
         $('fa-sub').textContent = !d.configurada ? 'Falta configurar ARCA en Vercel'
             : `${d.produccion ? 'ARCA real' : 'Homologación (pruebas)'}${d.desde ? ` · desde ${d.desde.split('-').reverse().join('/')}` : ''}`;
-        cuerpo.innerHTML = resumen(d) + formulario() + lista(d.facturas);
+        const sinSubir = d.facturas.filter(f => f.estado === 'emitida' && !f.homologacion && f.mlSubida && !f.mlSubida.ok).length;
+        cuerpo.innerHTML = resumen(d) + formulario() + (sinSubir ? botonSubidas(sinSubir) : '') + lista(d.facturas);
     } catch (e) {
         cuerpo.innerHTML = `<p class="text-sm text-red-400 py-6 text-center">${esc(e.message)}</p>`;
     }
@@ -113,6 +115,24 @@ function formulario() {
         <input name="orden" inputmode="numeric" autocomplete="off" placeholder="Facturar venta de ML (n° de venta)" class="flex-1 min-w-0 bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-white/30">
         <button class="px-4 rounded-xl bg-white text-black text-sm font-bold active:scale-95 transition">Facturar</button>
       </form>`;
+}
+
+function botonSubidas(n) {
+    return `
+      <button type="button" data-fa="subidas" class="w-full px-4 py-2.5 rounded-xl border border-yellow-500/30 bg-yellow-500/10 text-yellow-300 text-sm font-bold active:scale-95 transition">
+        <i class="fas fa-cloud-arrow-up mr-2"></i>Reintentar subir ${n} ${n === 1 ? 'factura' : 'facturas'} a ML
+      </button>`;
+}
+
+async function reintentarSubidas(boton) {
+    boton.disabled = true;
+    try {
+        const r = await (await pedir('action=facturar', { method: 'POST', body: JSON.stringify({ subidas: true }) })).json();
+        alert(r.fallaron ? `Se subieron ${r.subidas} y fallaron ${r.fallaron}.\n${r.error || ''}` : `Se subieron ${r.subidas} facturas a ML.`);
+    } catch (e) {
+        alert(e.message);
+    }
+    cargar();
 }
 
 function lista(facturas) {
