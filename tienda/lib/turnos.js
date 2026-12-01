@@ -10,11 +10,11 @@ import { barberDb } from './barberAdmin.js';
 import { enviarPush } from './push.js';
 
 // Barberos que se pueden reservar online (nombre = el de recepcionista) y cuánto dura cada turno.
-// Tony todavía no. Pelo largo suma LARGO_EXTRA minutos.
+// Por ahora solo Santi y Santi Flores (01/12: Stefa y Tony todavía no; Stefa era { etiqueta: 'Stefa', duracion: 60 }).
+// Pelo largo suma LARGO_EXTRA minutos.
 export const BARBEROS_ONLINE = {
     Santi:  { etiqueta: 'Santi',        duracion: 45 },
     SantiF: { etiqueta: 'Santi Flores', duracion: 45 },
-    Stefa:  { etiqueta: 'Stefa',        duracion: 60 },
 };
 const LARGO_EXTRA = 15;
 const SERVICIOS = ['Corte', 'Corte y Barba', 'Barba'];
