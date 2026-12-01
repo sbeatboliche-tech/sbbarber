@@ -5,6 +5,10 @@ name: iOS a TestFlight
 on:
   workflow_dispatch:
 
+# Solo lectura del repo: el job no necesita escribir nada en GitHub.
+permissions:
+  contents: read
+
 jobs:
   testflight:
     runs-on: macos-15
@@ -13,27 +17,32 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      # Los secrets van por variables de entorno y no pegados en los scripts: ${{ }} se reemplaza antes de correr
+      # el script, así que un valor con comillas o $() se ejecutaría como código.
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      GOOGLE_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
     steps:
+      # Sin acciones de terceros: este job maneja las llaves de Apple. Las de GitHub (actions/*) son oficiales.
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Revisar que estén los secrets
         run: |
           faltan=""
-          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 GOOGLE_SERVICE_INFO_PLIST_B64; do
-            case "$v" in
-              APPLE_TEAM_ID) val="${{ secrets.APPLE_TEAM_ID }}" ;;
-              ASC_KEY_ID) val="${{ secrets.ASC_KEY_ID }}" ;;
-              ASC_ISSUER_ID) val="${{ secrets.ASC_ISSUER_ID }}" ;;
-              ASC_KEY_P8) val="${{ secrets.ASC_KEY_P8 != '' && 'ok' || '' }}" ;;
-              GOOGLE_SERVICE_INFO_PLIST_B64) val="${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 != '' && 'ok' || '' }}" ;;
-            esac
-            [ -z "$val" ] && faltan="$faltan $v"
-          done
+          [ -z "$TEAM_ID" ] && faltan="$faltan APPLE_TEAM_ID"
+          [ -z "$ASC_KEY_ID" ] && faltan="$faltan ASC_KEY_ID"
+          [ -z "$ASC_ISSUER_ID" ] && faltan="$faltan ASC_ISSUER_ID"
+          [ -z "$ASC_KEY_P8" ] && faltan="$faltan ASC_KEY_P8"
+          [ -z "$GOOGLE_PLIST_B64" ] && faltan="$faltan GOOGLE_SERVICE_INFO_PLIST_B64"
           if [ -n "$faltan" ]; then echo "::error::Faltan secrets en el repo:$faltan"; exit 1; fi
 
-      - uses: maxim-lobanov/setup-xcode@v1
-        with:
-          xcode-version: latest-stable
+      # El Xcode estable más nuevo que trae la Mac de GitHub (antes era la acción maxim-lobanov/setup-xcode)
+      - name: Elegir Xcode
+        run: |
+          xc=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          echo "Usando $xc"
+          sudo xcode-select -s "$xc/Contents/Developer"
 
       - uses: actions/setup-node@v4
         with:
@@ -46,7 +55,7 @@ jobs:
           npx cap sync ios
 
       - name: GoogleService-Info.plist
-        run: echo "${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}" | base64 --decode > app-movil/ios/App/App/GoogleService-Info.plist
+        run: printf '%s' "$GOOGLE_PLIST_B64" | base64 --decode > app-movil/ios/App/App/GoogleService-Info.plist
 
       - name: Preparar el proyecto (Firebase, push, Team)
         run: |
@@ -56,7 +65,7 @@ jobs:
       - name: Llave de App Store Connect
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
-          printf '%s' "${{ secrets.ASC_KEY_P8 }}" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
 
       - name: Archivar (compilar y firmar)
         working-directory: app-movil/ios/App
@@ -97,3 +106,8 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      # La Mac de GitHub se descarta al terminar, pero la llave se borra igual
+      - name: Borrar la llave
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/keys"
