@@ -20,6 +20,9 @@ const LARGO_EXTRA = 15;
 const SERVICIOS = ['Corte', 'Corte y Barba', 'Barba'];
 const DIAS_ABIERTO = [2, 3, 4, 5, 6];       // martes a sábado
 const APERTURA = 11 * 60, CIERRE = 19 * 60 + 30;
+// Pausas fijas de todos los barberos, sin turnos online (16:00 a 16:30: para acomodarse si vienen atrasados).
+// Cuentan como un turno ocupado: no se ofrece nada que las pise y se ofrece justo cuando terminan.
+const PAUSAS = [[16 * 60, 16 * 60 + 30]];
 const DIAS_ADELANTE = 14;
 const ANTICIPACION_MIN = 30;                 // no se reserva para dentro de menos de media hora
 const MAX_TURNOS_POR_TEL = 2;                // turnos futuros por teléfono (que nadie llene la agenda)
@@ -61,12 +64,19 @@ function ocupados(docs, barbero) {
 }
 
 // Horas libres: cada `duracion` desde la apertura, más justo después de cada turno ocupado (así no quedan huecos).
-function horasLibres(fecha, barbero, duracion, ocup) {
+function horasLibres(fecha, barbero, duracion, ocupTurnos) {
+    const ocup = [...ocupTurnos, ...PAUSAS];
     const ahora = ahoraAR();
     const desde = fecha === ahora.fecha ? ahora.min + ANTICIPACION_MIN : 0;
     const paso = BARBEROS_ONLINE[barbero].duracion;
     const candidatos = new Set();
-    for (let m = APERTURA; m + duracion <= CIERRE; m += paso) candidatos.add(m);
+    // La grilla arranca a la apertura y vuelve a arrancar al terminar cada pausa (16:30, 17:15, ...);
+    // antes de la pausa se ofrece también el turno que termina justo cuando empieza (ej. 15:15 → 16:00).
+    const tramos = [[APERTURA, PAUSAS[0]?.[0] ?? CIERRE], ...PAUSAS.map(([, fin], k) => [fin, PAUSAS[k + 1]?.[0] ?? CIERRE])];
+    for (const [ini, fin] of tramos) {
+        for (let m = ini; m + duracion <= fin; m += paso) candidatos.add(m);
+        if (fin - duracion >= ini) candidatos.add(fin - duracion);
+    }
     ocup.forEach(([, fin]) => { if (fin >= APERTURA && fin + duracion <= CIERRE) candidatos.add(fin); });
     return [...candidatos].sort((a, b) => a - b)
         .filter(m => m >= desde && !ocup.some(([i, f]) => m < f && m + duracion > i))
