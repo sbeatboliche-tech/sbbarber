@@ -17,17 +17,18 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      # Los secrets van por variables de entorno y no pegados en los scripts: ${{ }} se reemplaza antes de correr
-      # el script, así que un valor con comillas o $() se ejecutaría como código.
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      GOOGLE_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
     steps:
       # Sin acciones de terceros: este job maneja las llaves de Apple. Las de GitHub (actions/*) son oficiales.
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
 
+      # Los secrets van por variables de entorno (no pegados en los scripts: ${{ }} se reemplaza antes de correr, así
+      # que un valor con comillas o $() se ejecutaría) y solo en los pasos que los usan: npm ci no los ve.
       - name: Revisar que estén los secrets
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          GOOGLE_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
         run: |
           faltan=""
           [ -z "$TEAM_ID" ] && faltan="$faltan APPLE_TEAM_ID"
@@ -55,6 +56,8 @@ jobs:
           npx cap sync ios
 
       - name: GoogleService-Info.plist
+        env:
+          GOOGLE_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
         run: printf '%s' "$GOOGLE_PLIST_B64" | base64 --decode > app-movil/ios/App/App/GoogleService-Info.plist
 
       - name: Preparar el proyecto (Firebase, push, Team)
@@ -63,6 +66,8 @@ jobs:
           ruby app-movil/ios/ci/preparar.rb app-movil/ios/App/App.xcodeproj "$TEAM_ID"
 
       - name: Llave de App Store Connect
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           mkdir -p "$RUNNER_TEMP/keys"
           printf '%s' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8"
