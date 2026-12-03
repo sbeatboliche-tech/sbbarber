@@ -214,3 +214,18 @@ export async function analisisMensual() {
         }
     };
 }
+
+// Diagnóstico (solo dueños): qué trae el pago de MP y la orden de una venta, para ver dónde aparecen las retenciones.
+export async function diagnosticoVenta(orderId) {
+    const o = await mlFetch(`/orders/${orderId}`);
+    const pagos = [];
+    for (const p of o.payments || []) {
+        const pago = await pagoMP(p.id).catch(e => ({ error: e.message }));
+        pagos.push({
+            ml: { id: p.id, status: p.status, taxes_amount: p.taxes_amount, total_paid_amount: p.total_paid_amount, transaction_amount: p.transaction_amount, marketplace_fee: p.marketplace_fee },
+            charges_details: (pago.charges_details || []).map(c => ({ name: c.name, type: c.type, accounts: c.accounts, amounts: c.amounts })),
+            fee_details: pago.fee_details, taxes: pago.taxes, net: pago.transaction_details?.net_received_amount, error: pago.error
+        });
+    }
+    return { orden: o.id, total: o.total_amount, taxes: o.taxes, pagos };
+}

@@ -17,7 +17,7 @@ import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
-import { reporteConvenio, historialConvenio } from '../lib/convenio.js';
+import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
@@ -138,6 +138,7 @@ export default async function handler(req, res) {
             }
             case 'convenio': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                if (req.query.orden) return res.json(await diagnosticoVenta(String(req.query.orden).replace(/\D/g, '').slice(0, 20)));
                 const [reporte, historial] = await Promise.all([reporteConvenio(String(req.query.mes || ''), { tiempoMax: 40000 }), historialConvenio(12)]);
                 return res.json({ reporte, historial });
             }
