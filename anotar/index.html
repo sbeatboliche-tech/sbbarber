@@ -595,7 +595,7 @@
                     <div id="venta-metodo-wrap">
                         <p class="text-[10px] font-bold text-gray-500 uppercase ml-1 mb-1.5">Método de pago</p>
                         <div class="grid grid-cols-2 gap-2">
-                            <button type="button" id="venta-mp-efectivo" onclick="window.setVentaMetodo('efectivo')" class="p-2.5 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition">💵 Efectivo</button>
+                            <button type="button" id="venta-mp-efectivo" onclick="window.setVentaMetodo('efectivo')" class="p-2.5 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
                             <button type="button" id="venta-mp-transferencia" onclick="window.setVentaMetodo('transferencia')" class="p-2.5 bg-black/30 border border-gray-700 rounded-xl font-bold text-sm text-gray-400 hover:border-gray-500 transition">📲 Transferencia</button>
                         </div>
                         <input type="hidden" id="venta-metodo-pago" value="efectivo">
@@ -777,9 +777,9 @@
                 <div>
                     <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2">Cómo pagó</p>
                     <div class="grid grid-cols-3 gap-2 no-select">
-                        <button type="button" id="cut-pago-efectivo" onclick="window.setCutPago('efectivo',this)" class="p-3 rounded-xl border font-bold text-xs transition">💵 Efectivo</button>
-                        <button type="button" id="cut-pago-transferencia" onclick="window.setCutPago('transferencia',this)" class="p-3 rounded-xl border font-bold text-xs transition">🏦 Transferencia</button>
-                        <button type="button" id="cut-pago-mixto" onclick="window.setCutPago('mixto',this)" class="p-3 rounded-xl border font-bold text-xs transition">🔀 Mixto</button>
+                        <button type="button" id="cut-pago-efectivo" onclick="window.setCutPago('efectivo',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
+                        <button type="button" id="cut-pago-transferencia" onclick="window.setCutPago('transferencia',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-mobile-screen-button mr-1.5"></i>Transferencia</button>
+                        <button type="button" id="cut-pago-mixto" onclick="window.setCutPago('mixto',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-shuffle mr-1.5"></i>Mixto</button>
                     </div>
                     <div id="cut-pago-mixto-panel" class="hidden mt-3 grid grid-cols-2 gap-2">
                         <div>
@@ -940,8 +940,8 @@
                         <div>
                             <label class="text-[10px] font-bold text-gray-500 uppercase ml-1">Método de pago</label>
                             <div class="grid grid-cols-2 gap-2 mt-1">
-                                <button type="button" id="pago-efectivo" onclick="window.setVentaPago('efectivo')" class="p-3 rounded-xl border font-bold text-sm transition">💵 Efectivo</button>
-                                <button type="button" id="pago-transferencia" onclick="window.setVentaPago('transferencia')" class="p-3 rounded-xl border font-bold text-sm transition">🏦 Transferencia</button>
+                                <button type="button" id="pago-efectivo" onclick="window.setVentaPago('efectivo')" class="p-3 rounded-xl border font-bold text-sm transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
+                                <button type="button" id="pago-transferencia" onclick="window.setVentaPago('transferencia')" class="p-3 rounded-xl border font-bold text-sm transition"><i class="fas fa-mobile-screen-button mr-1.5"></i>Transferencia</button>
                             </div>
                         </div>
                     </div>
@@ -2315,9 +2315,11 @@ function updatePagoButtons() {
 let cutMetodoPago = 'efectivo';
 window.setCutPago = (m) => {
     cutMetodoPago = m;
-    document.getElementById('cut-pago-efectivo').className = m === 'efectivo' ? _btnOn : _btnOff;
-    document.getElementById('cut-pago-transferencia').className = m === 'transferencia' ? _btnOn : _btnOff;
-    document.getElementById('cut-pago-mixto').className = m === 'mixto' ? _btnOn : _btnOff;
+    // Texto más chico que los de la venta: "Transferencia" entra en un renglón en el celu
+    const on = _btnOn.replace('p-3', 'px-2 py-3').replace('text-sm', 'text-xs'), off = _btnOff.replace('p-3', 'px-2 py-3').replace('text-sm', 'text-xs');
+    document.getElementById('cut-pago-efectivo').className = m === 'efectivo' ? on : off;
+    document.getElementById('cut-pago-transferencia').className = m === 'transferencia' ? on : off;
+    document.getElementById('cut-pago-mixto').className = m === 'mixto' ? on : off;
     document.getElementById('cut-pago-mixto-panel').classList.toggle('hidden', m !== 'mixto');
 };
 document.getElementById('cut-monto-efectivo').addEventListener('input', function () {

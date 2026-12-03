@@ -1096,9 +1096,9 @@
                 <div>
                     <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2">Cómo pagó</p>
                     <div class="grid grid-cols-3 gap-2 no-select">
-                        <button type="button" id="mp-efectivo" onclick="window.setMetodoPago('efectivo',this)" class="p-3 rounded-xl border font-bold text-xs transition">💵 Efectivo</button>
-                        <button type="button" id="mp-transferencia" onclick="window.setMetodoPago('transferencia',this)" class="p-3 rounded-xl border font-bold text-xs transition">🏦 Transferencia</button>
-                        <button type="button" id="mp-mixto" onclick="window.setMetodoPago('mixto',this)" class="p-3 rounded-xl border font-bold text-xs transition">🔀 Mixto</button>
+                        <button type="button" id="mp-efectivo" onclick="window.setMetodoPago('efectivo',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
+                        <button type="button" id="mp-transferencia" onclick="window.setMetodoPago('transferencia',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-mobile-screen-button mr-1.5"></i>Transferencia</button>
+                        <button type="button" id="mp-mixto" onclick="window.setMetodoPago('mixto',this)" class="p-3 rounded-xl border font-bold text-xs transition"><i class="fas fa-shuffle mr-1.5"></i>Mixto</button>
                     </div>
                     <div id="mp-mixto-panel" class="hidden mt-3 grid grid-cols-2 gap-2">
                         <div>
@@ -1370,7 +1370,7 @@
             <div class="mb-4">
                 <p class="text-[10px] font-bold text-gray-500 uppercase ml-1 mb-2">Método de pago</p>
                 <div class="grid grid-cols-2 gap-2">
-                    <button type="button" id="qs-mp-efectivo" onclick="window.setQsMetodo('efectivo')" class="p-3 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition">💵 Efectivo</button>
+                    <button type="button" id="qs-mp-efectivo" onclick="window.setQsMetodo('efectivo')" class="p-3 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
                     <button type="button" id="qs-mp-transferencia" onclick="window.setQsMetodo('transferencia')" class="p-3 bg-black/30 border border-gray-700 rounded-xl font-bold text-sm text-gray-400 hover:border-gray-500 transition">📲 Transferencia</button>
                 </div>
                 <input type="hidden" id="qs-metodo-pago" value="efectivo">
@@ -1667,7 +1667,7 @@
                     <div id="venta-metodo-wrap">
                         <p class="text-[10px] font-bold text-gray-500 uppercase ml-1 mb-1.5">Método de pago</p>
                         <div class="grid grid-cols-2 gap-2">
-                            <button type="button" id="venta-mp-efectivo" onclick="window.setVentaMetodo('efectivo')" class="p-2.5 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition">💵 Efectivo</button>
+                            <button type="button" id="venta-mp-efectivo" onclick="window.setVentaMetodo('efectivo')" class="p-2.5 bg-emerald-600/20 border border-emerald-500 rounded-xl font-bold text-sm text-emerald-300 transition"><i class="fas fa-money-bill-wave mr-1.5"></i>Efectivo</button>
                             <button type="button" id="venta-mp-transferencia" onclick="window.setVentaMetodo('transferencia')" class="p-2.5 bg-black/30 border border-gray-700 rounded-xl font-bold text-sm text-gray-400 hover:border-gray-500 transition">📲 Transferencia</button>
                         </div>
                         <input type="hidden" id="venta-metodo-pago" value="efectivo">
