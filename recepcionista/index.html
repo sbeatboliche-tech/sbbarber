@@ -1079,73 +1079,96 @@
                     <i class="fas fa-times text-sm"></i>
                 </button>
             </div>
-            <form id="add-cut-form" class="space-y-6">
-                <!-- Barbero -->
+            <form id="add-cut-form" class="space-y-5">
+                <!-- Barbero (queda elegido el último que se usó) -->
                 <div>
-                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-3">Barbero</p>
-                    <div id="barber-grid" class="grid grid-cols-3 gap-3"></div>
+                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2">Barbero</p>
+                    <div id="barber-grid" class="flex flex-wrap gap-2 no-select"></div>
                 </div>
                 <!-- Servicio -->
                 <div id="services-section" class="overflow-hidden transition-all duration-300" style="max-height:0;opacity:0">
-                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-3">Servicio</p>
-                    <div id="services-grid" class="grid grid-cols-2 gap-2"></div>
+                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2">Servicio</p>
+                    <div id="services-grid" class="grid grid-cols-2 gap-2 no-select"></div>
                     <input type="hidden" id="svc-name">
                     <input type="hidden" id="svc-price">
                 </div>
-                <!-- Cliente -->
-                <input type="text" id="client-name" placeholder="Nombre y apellido del cliente (opcional)"
-                    class="w-full px-4 py-3.5 bg-white/5 rounded-2xl border border-white/10 focus:border-cyan-500/60 focus:bg-cyan-500/5 outline-none transition text-white placeholder-gray-600 text-sm">
-                <input type="tel" id="client-tel" inputmode="tel" autocomplete="off" placeholder="Teléfono (opcional, para avisarle promos)"
-                    class="w-full px-4 py-3.5 bg-white/5 rounded-2xl border border-white/10 focus:border-cyan-500/60 focus:bg-cyan-500/5 outline-none transition text-white placeholder-gray-600 text-sm">
-                <!-- Pago -->
+                <!-- Cómo pagó -->
                 <div>
-                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-3">Método de pago</p>
-                    <div class="grid grid-cols-3 gap-2">
-                        <button type="button" id="mp-efectivo" onclick="window.setMetodoPago('efectivo',this)"
-                            class="py-3.5 rounded-2xl font-bold text-xs transition-all bg-emerald-500/15 border border-emerald-500/60 text-emerald-300 active:scale-95">💵 Efectivo</button>
-                        <button type="button" id="mp-transferencia" onclick="window.setMetodoPago('transferencia',this)"
-                            class="py-3.5 rounded-2xl font-bold text-xs transition-all bg-white/5 border border-white/10 text-gray-500 hover:border-white/20 active:scale-95">📲 Transferencia</button>
-                        <button type="button" id="mp-mixto" onclick="window.setMetodoPago('mixto',this)"
-                            class="py-3.5 rounded-2xl font-bold text-xs transition-all bg-white/5 border border-white/10 text-gray-500 hover:border-white/20 active:scale-95">🔀 Mixto</button>
+                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-2">Cómo pagó</p>
+                    <div class="grid grid-cols-3 gap-2 no-select">
+                        <button type="button" id="mp-efectivo" onclick="window.setMetodoPago('efectivo',this)" class="p-3 rounded-xl border font-bold text-xs transition">💵 Efectivo</button>
+                        <button type="button" id="mp-transferencia" onclick="window.setMetodoPago('transferencia',this)" class="p-3 rounded-xl border font-bold text-xs transition">🏦 Transferencia</button>
+                        <button type="button" id="mp-mixto" onclick="window.setMetodoPago('mixto',this)" class="p-3 rounded-xl border font-bold text-xs transition">🔀 Mixto</button>
                     </div>
                     <div id="mp-mixto-panel" class="hidden mt-3 grid grid-cols-2 gap-2">
                         <div>
                             <label class="text-[10px] text-gray-500 uppercase ml-1">Efectivo</label>
-                            <input type="number" id="mp-monto-efectivo" min="0" placeholder="$0"
+                            <input type="number" id="mp-monto-efectivo" min="0" inputmode="numeric" placeholder="$0"
                                 class="w-full mt-1 p-3 bg-black/30 border border-gray-700 rounded-xl text-white text-sm outline-none focus:border-emerald-500">
                         </div>
                         <div>
                             <label class="text-[10px] text-gray-500 uppercase ml-1">Transferencia</label>
-                            <input type="number" id="mp-monto-transferencia" min="0" placeholder="$0"
+                            <input type="number" id="mp-monto-transferencia" min="0" inputmode="numeric" placeholder="$0"
                                 class="w-full mt-1 p-3 bg-black/30 border border-gray-700 rounded-xl text-white text-sm outline-none focus:border-blue-500">
                         </div>
                     </div>
+                    <input type="hidden" id="metodo-pago" value="efectivo">
                 </div>
-                <input type="hidden" id="metodo-pago" value="efectivo">
-                <label class="flex items-center gap-3 p-3 rounded-xl bg-black/30 border border-gray-700 cursor-pointer select-none">
-                    <input type="checkbox" id="corte-afecta-caja" checked class="w-5 h-5 accent-cyan-500">
-                    <span class="text-sm text-gray-300 font-semibold">Que el corte afecte al cierre de caja <span class="block text-[10px] text-gray-500 font-normal">Destildalo si no pagó (lo regala SB)</span></span>
-                </label>
-                <!-- Propina -->
-                <div>
-                    <p class="text-[10px] font-bold text-gray-500 uppercase tracking-widest ml-1 mb-3">
-                        <i class="fas fa-hand-holding-usd text-yellow-400 mr-1"></i> Propina (opcional)
-                    </p>
-                    <div class="relative">
-                        <span class="absolute left-4 top-1/2 -translate-y-1/2 text-yellow-600 font-bold text-sm">$</span>
-                        <input type="number" id="propina-monto" placeholder="0" min="0" step="100"
-                            class="w-full pl-8 pr-4 py-3.5 bg-yellow-500/5 rounded-2xl border border-yellow-500/20 focus:border-yellow-500/50 outline-none transition text-white placeholder-gray-600 text-sm">
-                    </div>
-                    <p class="text-[10px] text-gray-600 ml-1 mt-1.5">Se suma al retiro del barbero asignado · queda pendiente de aprobación</p>
-                    <label class="flex items-center gap-3 mt-2 p-3 rounded-xl bg-black/30 border border-gray-700 cursor-pointer select-none">
-                        <input type="checkbox" id="propina-afecta-caja" checked class="w-5 h-5 accent-yellow-500">
-                        <span class="text-sm text-gray-300 font-semibold">Que la propina afecte al cierre de caja de hoy</span>
-                    </label>
+                <!-- Lo opcional, plegado -->
+                <div class="space-y-2">
+                    <details id="corte-det-cliente" class="group rounded-2xl bg-white/[0.04] border border-white/10">
+                        <summary class="flex items-center gap-3 px-4 py-3.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                            <i class="fas fa-user text-gray-400 text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-sm font-semibold text-gray-300">Cliente <span id="corte-res-cliente" class="text-gray-500 font-normal">(opcional)</span></span>
+                            <i class="fas fa-chevron-down text-[10px] text-gray-500 transition-transform group-open:rotate-180"></i>
+                        </summary>
+                        <div class="px-3 pb-3 space-y-2">
+                            <input type="text" id="client-name" placeholder="Nombre y apellido" autocomplete="off"
+                                class="w-full px-4 py-3 bg-white/5 rounded-xl border border-white/10 focus:border-cyan-500/60 outline-none transition text-white placeholder-gray-600 text-sm">
+                            <input type="tel" id="client-tel" inputmode="tel" autocomplete="off" placeholder="Teléfono (para avisarle promos)"
+                                class="w-full px-4 py-3 bg-white/5 rounded-xl border border-white/10 focus:border-cyan-500/60 outline-none transition text-white placeholder-gray-600 text-sm">
+                        </div>
+                    </details>
+                    <details id="corte-det-propina" class="group rounded-2xl bg-white/[0.04] border border-white/10">
+                        <summary class="flex items-center gap-3 px-4 py-3.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                            <i class="fas fa-coins text-yellow-400 text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-sm font-semibold text-gray-300">Propina <span id="corte-res-propina" class="text-gray-500 font-normal">(opcional)</span></span>
+                            <i class="fas fa-chevron-down text-[10px] text-gray-500 transition-transform group-open:rotate-180"></i>
+                        </summary>
+                        <div class="px-3 pb-3 space-y-2">
+                            <div class="relative">
+                                <span class="absolute left-4 top-1/2 -translate-y-1/2 text-yellow-600 font-bold text-sm">$</span>
+                                <input type="number" id="propina-monto" placeholder="0" min="0" step="100" inputmode="numeric"
+                                    class="w-full pl-8 pr-4 py-3 bg-yellow-500/5 rounded-xl border border-yellow-500/20 focus:border-yellow-500/50 outline-none transition text-white placeholder-gray-600 text-sm">
+                            </div>
+                            <label class="flex items-center gap-3 px-1 cursor-pointer select-none">
+                                <input type="checkbox" id="propina-afecta-caja" checked class="w-4 h-4 accent-yellow-500">
+                                <span class="text-xs text-gray-400">Entra en la caja de hoy</span>
+                            </label>
+                        </div>
+                    </details>
+                    <details id="corte-det-mas" class="group rounded-2xl bg-white/[0.04] border border-white/10">
+                        <summary class="flex items-center gap-3 px-4 py-3.5 cursor-pointer select-none list-none [&::-webkit-details-marker]:hidden">
+                            <i class="fas fa-ellipsis text-gray-400 text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-sm font-semibold text-gray-300">Más opciones <span id="corte-res-mas" class="text-gray-500 font-normal"></span></span>
+                            <i class="fas fa-chevron-down text-[10px] text-gray-500 transition-transform group-open:rotate-180"></i>
+                        </summary>
+                        <div class="px-3 pb-3">
+                            <label class="flex items-center gap-3 p-3 rounded-xl bg-black/30 border border-gray-700 cursor-pointer select-none">
+                                <input type="checkbox" id="corte-invitado" class="w-5 h-5 accent-cyan-500">
+                                <span class="text-sm text-gray-300 font-semibold">Corte sin cobrar <span class="block text-[10px] text-gray-500 font-normal">Lo regala SB: cuenta para el barbero pero no entra plata a la caja</span></span>
+                            </label>
+                        </div>
+                    </details>
                 </div>
-                <button type="submit" id="btn-submit-cut"
-                    class="w-full bg-gradient-to-r from-cyan-500 to-teal-500 text-white py-4 rounded-2xl font-extrabold text-base shadow-lg shadow-cyan-900/40 uppercase tracking-widest hover:brightness-110 active:scale-[0.98] transition-all">
-                    Confirmar
-                </button>
+                <!-- Guardar: dice qué se va a anotar -->
+                <div class="sticky bottom-0 -mx-5 px-5 pt-3 pb-1 bg-gradient-to-t from-[#0b0b0f] via-[#0b0b0f]/95 to-transparent">
+                    <button type="submit" id="btn-submit-cut"
+                        class="w-full bg-gradient-to-r from-cyan-500 to-teal-500 shadow-cyan-900/40 text-white py-3.5 rounded-2xl font-extrabold shadow-lg active:scale-[0.98] transition-all no-select disabled:opacity-40">
+                        <span id="corte-btn-titulo" class="block text-base uppercase tracking-widest">Anotar corte</span>
+                        <span id="corte-btn-detalle" class="block text-[11px] font-semibold opacity-80 normal-case tracking-normal">Elegí barbero y servicio</span>
+                    </button>
+                </div>
             </form>
         </div>
     </div>
@@ -2300,6 +2323,34 @@ function renderCuts() {
     }).join('');
 }
 
+// ---- NUEVO CORTE: resumen en el botón y en los plegados (cliente, propina, más opciones) ----
+const ULTIMO_BARBERO_CORTE = 'sb_ultimo_barbero_corte';
+function resumenCorte() {
+    const $c = id => document.getElementById(id);
+    const barber = document.querySelector('input[name="barber"]:checked')?.value;
+    const svc = $c('svc-name').value, precio = Number($c('svc-price').value) || 0;
+    const metodo = $c('metodo-pago').value;
+    const invitado = $c('corte-invitado').checked;
+    const propina = Number($c('propina-monto').value) || 0;
+    const nombre = $c('client-name').value.trim();
+    $c('corte-res-cliente').textContent = nombre ? '· ' + nombre : '(opcional)';
+    $c('corte-res-propina').textContent = propina > 0 ? '· $' + propina.toLocaleString('es-AR') : '(opcional)';
+    $c('corte-res-mas').textContent = invitado ? '· sin cobrar' : '';
+    const pago = { efectivo: 'en efectivo', transferencia: 'por transferencia', mixto: 'mixto' }[metodo] || '';
+    $c('corte-btn-titulo').textContent = barber ? `Anotar corte de ${barber}` : 'Anotar corte';
+    $c('corte-btn-detalle').textContent = !barber ? 'Elegí barbero y servicio' : !svc ? 'Elegí el servicio'
+        : `${svc} · ${invitado ? 'sin cobrar' : '$' + precio.toLocaleString('es-AR') + ' ' + pago}${propina > 0 ? ' · propina $' + propina.toLocaleString('es-AR') : ''}`;
+}
+['click', 'input', 'change'].forEach(ev => document.getElementById('add-cut-form').addEventListener(ev, () => setTimeout(resumenCorte, 0)));
+// Al abrir: queda marcado el barbero de la última vez (si sigue en la lista) y se ven sus servicios
+function preseleccionarBarberoCorte() {
+    if (document.querySelector('input[name="barber"]:checked')) return;
+    let ultimo = null; try { ultimo = localStorage.getItem(ULTIMO_BARBERO_CORTE); } catch {}
+    const radio = [...document.querySelectorAll('input[name="barber"]')].find(r => r.value === ultimo);
+    if (radio) { radio.checked = true; window.renderServices(radio.value); }
+}
+function cerrarPlegadosCorte() { ['corte-det-cliente', 'corte-det-propina', 'corte-det-mas'].forEach(id => document.getElementById(id).open = false); }
+
 // ---- MODAL AGREGAR CORTE ----
 window.openAddCutModal = () => {
     renderBarberGrid();
@@ -2309,23 +2360,27 @@ window.openAddCutModal = () => {
     limpiarCliente(document.getElementById('client-name'), document.getElementById('client-tel'));
     document.getElementById('metodo-pago').value = 'efectivo';
     document.getElementById('propina-afecta-caja').checked = true;
-    document.getElementById('corte-afecta-caja').checked = true;
+    document.getElementById('corte-invitado').checked = false;
+    document.getElementById('propina-monto').value = '';
     document.getElementById('mp-monto-efectivo').value = '';
     document.getElementById('mp-monto-transferencia').value = '';
     const sec = document.getElementById('services-section');
     sec.style.maxHeight = '0'; sec.style.opacity = '0';
     window.setMetodoPago('efectivo');
+    cerrarPlegadosCorte();
     showModal('add-cut-modal');
     // El barbero que quedó marcado de la vez anterior (o el único que hay) ya muestra sus servicios:
     // tocarlo de nuevo no dispara "change" y los servicios no aparecían nunca.
     const marcado = document.querySelector('input[name="barber"]:checked') || (BARBERS.length === 1 ? document.querySelector('input[name="barber"]') : null);
     if (marcado) { marcado.checked = true; window.renderServices(marcado.value); }
+    preseleccionarBarberoCorte();
+    resumenCorte();
 };
 
 window.setMetodoPago = (tipo) => {
     document.getElementById('metodo-pago').value = tipo;
-    const onCls = (color) => `py-3.5 rounded-2xl font-bold text-xs transition-all active:scale-95 bg-${color}-500/15 border border-${color}-500/60 text-${color}-300`;
-    const offCls = 'py-3.5 rounded-2xl font-bold text-xs transition-all active:scale-95 bg-white/5 border border-white/10 text-gray-500 hover:border-white/20';
+    const onCls = (color) => `p-3 rounded-xl font-bold text-xs transition-all active:scale-95 bg-${color}-500/15 border border-${color}-500/60 text-${color}-300`;
+    const offCls = 'p-3 rounded-xl font-bold text-xs transition-all active:scale-95 bg-white/5 border border-white/10 text-gray-500 hover:border-white/20';
     document.getElementById('mp-efectivo').className = tipo === 'efectivo' ? onCls('emerald') : offCls;
     document.getElementById('mp-transferencia').className = tipo === 'transferencia' ? onCls('blue') : offCls;
     document.getElementById('mp-mixto').className = tipo === 'mixto' ? onCls('violet') : offCls;
@@ -2350,13 +2405,10 @@ function renderBarberGrid() {
         return `
         <label class="cursor-pointer select-none">
             <input type="radio" name="barber" value="${b}" class="peer sr-only" ${b === prevSelected ? 'checked' : ''} onchange="window.renderServices('${b}')">
-            <div class="flex flex-col items-center gap-2 p-4 rounded-2xl border-2 border-transparent
-                peer-checked:border-${t.color}-500 peer-checked:bg-${t.color}-500/10
-                bg-white/5 hover:bg-white/8 transition-all duration-200 active:scale-95">
-                <div class="w-16 h-16 rounded-full overflow-hidden ring-2 ring-transparent peer-checked:ring-${t.color}-400 transition-all duration-200 shadow-lg">
-                    ${barberAvatar(b, 16)}
-                </div>
-                <span class="font-bold text-sm text-gray-400 peer-checked:text-${t.color}-300 transition-colors">${b}</span>
+            <div class="flex items-center gap-2 pl-1 pr-4 py-1 rounded-full border-2 border-white/10 bg-white/5
+                peer-checked:border-${t.color}-500 peer-checked:bg-${t.color}-500/15 transition-all duration-150 active:scale-95">
+                <div class="w-9 h-9 rounded-full overflow-hidden flex-shrink-0">${barberAvatar(b, 9)}</div>
+                <span class="font-bold text-sm text-gray-200">${b}</span>
             </div>
         </label>`;
     }).join('');
@@ -2394,7 +2446,7 @@ document.getElementById('add-cut-form').addEventListener('submit', async e => {
     const servicePrice = Number(document.getElementById('svc-price').value);
     const propinaAmt = Number(document.getElementById('propina-monto').value) || 0;
     const propinaAfectaCaja = document.getElementById('propina-afecta-caja').checked;
-    const corteAfectaCaja = document.getElementById('corte-afecta-caja').checked;
+    const corteAfectaCaja = !document.getElementById('corte-invitado').checked;
     if (!barber || !serviceName) return alert('Seleccioná barbero y servicio');
     const metodoPago = document.getElementById('metodo-pago').value || 'efectivo';
     let montoEfectivo = null, montoTransferencia = null;
@@ -2428,10 +2480,13 @@ document.getElementById('add-cut-form').addEventListener('submit', async e => {
                 userEmail: currentUser.email, creadoEn: serverTimestamp()
             });
         }
+        try { localStorage.setItem(ULTIMO_BARBERO_CORTE, barber); } catch {}
         closeModals();
         document.getElementById('add-cut-form').reset();
     } catch { alert('Error al guardar'); }
-    btn.disabled = false; btn.textContent = 'Confirmar';
+    btn.disabled = false;
+    btn.innerHTML = '<span id="corte-btn-titulo" class="block text-base uppercase tracking-widest">Anotar corte</span><span id="corte-btn-detalle" class="block text-[11px] font-semibold opacity-80 normal-case tracking-normal"></span>';
+    resumenCorte();
 });
 
 // ---- STOCK ----
