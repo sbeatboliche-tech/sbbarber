@@ -1,7 +1,9 @@
 // Pantalla "Facturas ARCA" de recepcionista (solo dueños de SB). Muestra las facturas que emite solo el servidor
 // para cada venta de MercadoLibre (tienda/lib/arca.js), lo facturado por mes contra el tope del monotributo,
 // y deja abrir el PDF, reintentar una que falló o facturar a mano una venta por su número.
-// Todo pasa por tienda/api/ml.js (action=facturas | factura-pdf | facturar), que vuelve a chequear que sea dueño.
+// Abajo del resumen, "¿Me conviene el Convenio Multilateral?": ventas y retenciones de IIBB por provincia del mes y la
+// simulación con Convenio (tienda/lib/convenio.js; el día 2 de cada mes el servidor lo analiza solo y avisa por push).
+// Todo pasa por tienda/api/ml.js (action=facturas | factura-pdf | facturar | convenio), que vuelve a chequear que sea dueño.
 
 const API = 'https://tienda.sbbarber.com.ar/api/ml';
 // Tope anual de la categoría más alta del monotributo (K). Lo actualiza ARCA cada semestre: revisarlo en
@@ -44,6 +46,7 @@ export function initFacturas(c) {
         else if (b.dataset.fa === 'pdf') verPdf(b.dataset.id, b.dataset.nc === '1', b);
         else if (b.dataset.fa === 'reintentar') facturar(b.dataset.orden, b);
         else if (b.dataset.fa === 'subidas') reintentarSubidas(b);
+        else if (b.dataset.fa === 'convenio') cargarConvenio(b.dataset.mes);
     });
     m.addEventListener('submit', e => {
         e.preventDefault();
@@ -73,7 +76,7 @@ async function cargar() {
         $('fa-sub').textContent = !d.configurada ? 'Falta configurar ARCA en Vercel'
             : `${d.produccion ? 'ARCA real' : 'Homologación (pruebas)'}${d.desde ? ` · desde ${d.desde.split('-').reverse().join('/')}` : ''}`;
         const sinSubir = d.facturas.filter(f => f.estado === 'emitida' && !f.homologacion && f.mlSubida && !f.mlSubida.ok).length;
-        cuerpo.innerHTML = resumen(d) + formulario() + (sinSubir ? botonSubidas(sinSubir) : '') + lista(d.facturas);
+        cuerpo.innerHTML = resumen(d) + bloqueConvenio() + formulario() + (sinSubir ? botonSubidas(sinSubir) : '') + lista(d.facturas);
     } catch (e) {
         cuerpo.innerHTML = `<p class="text-sm text-red-400 py-6 text-center">${esc(e.message)}</p>`;
     }
@@ -205,4 +208,88 @@ async function facturar(orden, boton) {
         alert(e.message);
         boton.disabled = false;
     }
+}
+
+// ---------- Convenio Multilateral ----------
+const mesClave = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+const nombreMes = k => { const [a, m] = k.split('-').map(Number); return `${MESES[m - 1]} ${a}`; };
+const correrMes = (k, n) => { const [a, m] = k.split('-').map(Number); return mesClave(new Date(a, m - 1 + n, 1)); };
+
+function bloqueConvenio() {
+    const hoy = new Date();
+    const anterior = mesClave(new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1));
+    return `
+      <div id="fa-convenio" class="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <div class="flex justify-between items-center gap-3">
+          <div class="min-w-0">
+            <p class="text-sm font-bold text-white">¿Me conviene el Convenio Multilateral?</p>
+            <p class="text-[11px] text-gray-500 mt-0.5">Ventas de ML y retenciones de IIBB por provincia</p>
+          </div>
+          <button type="button" data-fa="convenio" data-mes="${anterior}" class="px-3 py-2 rounded-xl bg-white text-black text-xs font-bold active:scale-95 transition flex-shrink-0">Analizar</button>
+        </div>
+      </div>`;
+}
+
+async function cargarConvenio(mes) {
+    const caja = $('fa-convenio');
+    caja.innerHTML = `<p class="text-sm text-gray-500 py-4 text-center"><i class="fas fa-circle-notch fa-spin mr-2"></i>Analizando ${esc(nombreMes(mes))}… (la primera vez tarda)</p>`;
+    try {
+        const d = await (await pedir(`action=convenio&mes=${encodeURIComponent(mes)}`)).json();
+        caja.innerHTML = vistaConvenio(d.reporte, d.historial);
+    } catch (e) {
+        caja.innerHTML = `<p class="text-sm text-red-400 py-4 text-center">${esc(e.message)}</p>
+          <button type="button" data-fa="convenio" data-mes="${esc(mes)}" class="w-full text-xs font-bold text-gray-300 py-2">Reintentar</button>`;
+    }
+}
+
+function vistaConvenio(r, historial) {
+    const actual = mesClave(new Date());
+    const nav = `
+      <div class="flex items-center justify-between mb-3">
+        <button type="button" data-fa="convenio" data-mes="${correrMes(r.mes, -1)}" class="w-8 h-8 rounded-full bg-white/10 text-gray-300 active:scale-90" aria-label="Mes anterior"><i class="fas fa-chevron-left text-xs"></i></button>
+        <p class="text-sm font-bold text-white capitalize">${esc(nombreMes(r.mes))}${r.mes === actual ? ' <span class="text-[10px] text-gray-500 font-normal">(en curso)</span>' : ''}</p>
+        <button type="button" data-fa="convenio" data-mes="${correrMes(r.mes, 1)}" ${r.mes >= actual ? 'disabled' : ''} class="w-8 h-8 rounded-full bg-white/10 text-gray-300 active:scale-90 disabled:opacity-30" aria-label="Mes siguiente"><i class="fas fa-chevron-right text-xs"></i></button>
+      </div>`;
+    if (!r.cantidad) return nav + '<p class="text-sm text-gray-500 py-3 text-center">No hubo ventas de ML ese mes.</p>';
+
+    const v = {
+        no: ['No conviene', 'Hoy pagás menos sin Convenio.', 'bg-white/10 text-white'],
+        quizas: ['Quizás', 'Conviene solo si al inscribirte ML te retiene menos.', 'bg-yellow-500/15 text-yellow-300'],
+        si: ['Conviene', 'Aun con las retenciones de hoy pagarías menos.', 'bg-green-500/15 text-green-300'],
+    }[r.veredicto];
+    const aviso = r.faltan || r.sinDatoPago
+        ? `<p class="text-[11px] text-yellow-300/90 mb-2">Faltan datos de ${r.faltan + r.sinDatoPago} ventas: tocá el mes de nuevo para completar.</p>` : '';
+    const caja = (t, n, sub = '') => `<div class="rounded-xl bg-white/5 px-3 py-2"><p class="text-[10px] uppercase tracking-wider text-gray-500 font-bold">${t}</p><p class="text-base font-extrabold text-white">${n}</p>${sub ? `<p class="text-[10px] text-gray-500">${sub}</p>` : ''}</div>`;
+    const filas = r.filas.map(f => `
+        <tr class="border-t border-white/5">
+          <td class="py-1.5 pr-2 text-gray-200 truncate max-w-[110px]">${esc(f.provincia)}</td>
+          <td class="py-1.5 px-1 text-right text-gray-300">${plata(f.ventas)}</td>
+          <td class="py-1.5 px-1 text-right text-gray-300">${plata(f.retenciones)}</td>
+          <td class="py-1.5 pl-1 text-right text-white">${plata(f.impuesto)}<span class="block text-[9px] text-gray-500">${(f.coef * 100).toFixed(1)}% · ${f.alicuota}%</span></td>
+        </tr>`).join('');
+    const hist = historial.length ? `
+        <div class="mt-4">
+          <p class="text-[11px] uppercase tracking-wider text-gray-500 font-bold mb-1">Meses analizados</p>
+          ${historial.map(h => `
+            <div class="flex justify-between text-[11px] py-1 border-t border-white/5">
+              <span class="text-gray-300 capitalize">${esc(nombreMes(h.mes))}</span>
+              <span class="text-gray-400">hoy ${plata(h.hoy)} · con CM ${plata(h.optimista)}–${plata(h.pesimista)}</span>
+            </div>`).join('')}
+        </div>` : '';
+    return nav + aviso + `
+      <div class="flex items-center gap-2 mb-3"><span class="text-xs font-bold px-2.5 py-1 rounded-full ${v[2]}">${v[0]}</span><span class="text-[11px] text-gray-400">${v[1]}</span></div>
+      <div class="grid grid-cols-2 gap-2">
+        ${caja('Vendido en ML', plata(r.total), `${r.cantidad} ventas`)}
+        ${caja('Te retuvieron', plata(r.retenciones), 'hoy se pierde (CABA exento)')}
+        ${caja('Con Convenio', `${plata(r.optimista)}`, `a ${plata(r.pesimista)} si ML retiene igual`)}
+        ${caja('Diferencia', plata(r.hoy - r.optimista), r.hoy - r.optimista > 0 ? 'ahorrarías (mejor caso)' : 'perderías')}
+      </div>
+      <div class="mt-3 overflow-x-auto">
+        <table class="w-full text-[11px]">
+          <thead><tr class="text-gray-500 text-left"><th class="font-bold pb-1">Provincia</th><th class="font-bold pb-1 text-right">Vendido</th><th class="font-bold pb-1 text-right">Retenido</th><th class="font-bold pb-1 text-right">IIBB con CM</th></tr></thead>
+          <tbody>${filas}</tbody>
+        </table>
+      </div>
+      <p class="mt-2 text-[10px] text-gray-500 leading-relaxed">Simulación del régimen general (art. 2): la base de cada provincia es 50% por lo que le vendiste y 50% por gastos (todos en CABA), por la alícuota aproximada de comercio minorista. "Con Convenio" incluye ${plata(r.contador)}/mes de contador y perder la exención de CABA. Es una estimación para decidir: confirmala con un contador antes de inscribirte. El día 2 de cada mes te llega el análisis del mes anterior.</p>
+      ${hist}`;
 }

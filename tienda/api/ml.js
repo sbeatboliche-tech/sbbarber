@@ -10,11 +10,16 @@
 //   GET  /api/ml?action=facturas        → (solo dueños) facturas de ARCA de las ventas de ML + total por mes
 //   GET  /api/ml?action=factura-pdf&id=ml-{orden}[&nc=1] → (solo dueños) PDF de la factura o de su nota de crédito
 //   POST /api/ml?action=facturar {orderId} → (solo dueños) factura ya una venta (reintento, o una de antes de ARCA_DESDE)
+//   GET  /api/ml?action=convenio&mes=2026-11 → (solo dueños) ventas y retenciones de IIBB por provincia y simulación
+//        del Convenio Multilateral (lib/convenio.js) + los meses ya analizados
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
+import { reporteConvenio, historialConvenio } from '../lib/convenio.js';
+
+export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
 
 const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
@@ -130,6 +135,11 @@ export default async function handler(req, res) {
                 if (!orderId) return res.status(400).json({ error: 'Falta el número de venta' });
                 const order = await mlFetch(`/orders/${orderId}`);
                 return res.json(await facturarVentaML(order, { forzar: true }));
+            }
+            case 'convenio': {
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const [reporte, historial] = await Promise.all([reporteConvenio(String(req.query.mes || ''), { tiempoMax: 40000 }), historialConvenio(12)]);
+                return res.json({ reporte, historial });
             }
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });
