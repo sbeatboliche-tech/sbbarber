@@ -215,6 +215,32 @@ export async function analisisMensual() {
     };
 }
 
+// Cron de los lunes (desde el día 8; antes avisa el cierre del mes anterior): cómo viene el mes en curso.
+// El contador se prorratea por los días que pasaron, para comparar parejo. Una vez por semana (marca en BASE).
+export async function analisisSemanal() {
+    const hoy = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+    const db = barberDb();
+    const ref = db.doc(BASE);
+    if ((await ref.get()).data()?.semanal === hoy) return null;
+    const mes = hoy.slice(0, 7);
+    const r = await reporteConvenio(mes, { tiempoMax: 200000 });
+    await ref.set({ semanal: hoy }, { merge: true });
+    if (!r.cantidad) return { mes, sinVentas: true };
+    const [a, m, d] = hoy.split('-').map(Number);
+    const factor = d / new Date(Date.UTC(a, m, 0)).getUTCDate();
+    const ajuste = r.contador * (1 - factor);
+    const optimista = r.optimista - ajuste, pesimista = r.pesimista - ajuste;
+    const veredicto = optimista >= r.hoy ? 'no conviene' : pesimista < r.hoy ? 'CONVIENE (miralo)' : 'podría convenir';
+    return {
+        mes,
+        aviso: {
+            titulo: `📊 Convenio Multilateral: ${veredicto}`,
+            cuerpo: `En lo que va del mes: ${plata(r.total)} en ML (${r.cantidad} ventas), te retuvieron ${plata(r.retenciones)}. Con Convenio serían ~${plata(optimista)}–${plata(pesimista)} con contador. Detalle en Facturas ARCA.`,
+            datos: { tipo: 'convenio', mes }
+        }
+    };
+}
+
 // Diagnóstico (solo dueños): qué trae el pago de MP y la orden de una venta, para ver dónde aparecen las retenciones.
 export async function diagnosticoVenta(orderId) {
     const o = await mlFetch(`/orders/${orderId}`);

@@ -13,7 +13,7 @@ import { enviarPush } from '../lib/push.js';
 import backupHandler from '../lib/backup.js';
 import { altaUsuario, bajaUsuario, crearBarberia, eliminarMiCuenta } from '../lib/usuarios.js';
 import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas } from '../lib/suscripciones.js';
-import { analisisMensual } from '../lib/convenio.js';
+import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -80,12 +80,14 @@ async function cronSuscripciones(req, res) {
     try {
         const r = await revisarTodas();
         console.log('cron suscripciones:', JSON.stringify(r));   // el detalle queda en los logs de Vercel, no en la respuesta
-        // Del 2 al 7 de cada mes: análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
+        // Del 2 al 7 de cada mes: cierre (análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
         // si el mes quedó incompleto, lo reintenta al día siguiente). Ver lib/convenio.js.
         const diaAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit' }).format(new Date()));
-        if (diaAR >= 2 && diaAR <= 7) {
+        // Y los lunes desde el 8: cómo viene el mes en curso (el usuario lo pidió semanal).
+        const lunes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short' }).format(new Date()) === 'Mon';
+        if ((diaAR >= 2 && diaAR <= 7) || (lunes && diaAR >= 8)) {
             try {
-                const c = await analisisMensual();
+                const c = diaAR <= 7 ? await analisisMensual() : await analisisSemanal();
                 console.log('cron convenio:', JSON.stringify(c && { mes: c.mes, incompleto: c.incompleto, faltan: c.faltan, aviso: c.aviso?.titulo }));
                 if (c?.aviso) await enviarPush({ admins: true }, c.aviso).catch(e => console.error('cron convenio push:', e));
             } catch (e) { console.error('cron convenio:', e); }

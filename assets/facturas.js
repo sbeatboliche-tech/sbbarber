@@ -290,6 +290,6 @@ function vistaConvenio(r, historial) {
           <tbody>${filas}</tbody>
         </table>
       </div>
-      <p class="mt-2 text-[10px] text-gray-500 leading-relaxed">Simulación del régimen general (art. 2): la base de cada provincia es 50% por lo que le vendiste y 50% por gastos (todos en CABA), por la alícuota aproximada de comercio minorista. "Con Convenio" incluye ${plata(r.contador)}/mes de contador y perder la exención de CABA. Es una estimación para decidir: confirmala con un contador antes de inscribirte. El día 2 de cada mes te llega el análisis del mes anterior.</p>
+      <p class="mt-2 text-[10px] text-gray-500 leading-relaxed">Simulación del régimen general (art. 2): la base de cada provincia es 50% por lo que le vendiste y 50% por gastos (todos en CABA), por la alícuota aproximada de comercio minorista. "Con Convenio" incluye ${plata(r.contador)}/mes de contador y perder la exención de CABA. Es una estimación para decidir: confirmala con un contador antes de inscribirte. Te llega el análisis por notificación todos los lunes (y el cierre del mes a principio del siguiente).</p>
       ${hist}`;
 }
