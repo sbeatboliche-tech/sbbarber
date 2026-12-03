@@ -3836,12 +3836,14 @@ function buildBarberRows(barberData) {
     return html;
 }
 
-function ccDetalleRows(cortesX, bebidaX, prodX, gastoX, row) {
+function ccDetalleRows(cortesX, propinaX, bebidaX, prodX, gastoX, retiroX, row) {
     const rows = [];
     if (cortesX > 0) rows.push(row('Cortes', `+$${cortesX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-emerald-300'));
+    if (propinaX > 0) rows.push(row('Propinas', `+$${propinaX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-emerald-300'));
     if (bebidaX > 0) rows.push(row('Bebida vendida', `+$${bebidaX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-emerald-300'));
     if (prodX > 0) rows.push(row('Producto vendido', `+$${prodX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-emerald-300'));
     if (gastoX > 0) rows.push(row('Gastos', `−$${gastoX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400'));
+    if (retiroX > 0) rows.push(row('Retiros', `−$${retiroX.toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400'));
     return rows.length ? rows.join('') : '<p class="text-[11px] text-gray-600 py-1">Sin movimientos</p>';
 }
 
@@ -3887,8 +3889,17 @@ function renderCierreDia() {
     const totalGastos    = gastosHoy.reduce((s, g) => s + (g.monto || 0), 0);
     const gastoEfectivo  = gastosHoy.filter(g => g.metodoPago !== 'transferencia').reduce((s, g) => s + (g.monto || 0), 0);
     const gastoTransferencia = gastosHoy.filter(g => g.metodoPago === 'transferencia').reduce((s, g) => s + (g.monto || 0), 0);
-    const efectivo       = cortesEfectivo + productosEfectivo - gastoEfectivo;
-    const transferencia  = cortesTransferencia + productosTransferencia - gastoTransferencia;
+    // Igual que el cierre de caja de recepcionista (renderCierreCaja): suman las propinas cargadas con el corte
+    // y restan los retiros de hoy (por cuándo se hicieron) según su método. No restan los retiros de bebida
+    // (la bebida la pagó la barbería con otra plata), los de los atajos ni los cargados "fuera de caja".
+    const propinasCaja = allPropinas.filter(p => p.origen === 'corte' && p.afectaCaja !== false && !p.eliminado && p.estado !== 'rechazado' && p.creadoEn && p.creadoEn.toDate() >= today && p.creadoEn.toDate() < todayEnd);
+    const propinaEfectivo = propinasCaja.filter(p => p.metodoPago !== 'transferencia').reduce((s, p) => s + (p.monto || 0), 0);
+    const propinaTransferencia = propinasCaja.filter(p => p.metodoPago === 'transferencia').reduce((s, p) => s + (p.monto || 0), 0);
+    const retirosCaja = allRetiros.filter(r => !r.eliminado && r.estado === 'confirmado' && r.creadoEn && r.creadoEn.toDate() >= today && r.creadoEn.toDate() < todayEnd && r.origen !== 'bebida' && r.origen !== 'atajo' && r.afectaCaja !== false);
+    const retiroEfectivo = retirosCaja.filter(r => r.metodoPago !== 'transferencia').reduce((s, r) => s + (r.monto || 0), 0);
+    const retiroTransferencia = retirosCaja.filter(r => r.metodoPago === 'transferencia').reduce((s, r) => s + (r.monto || 0), 0);
+    const efectivo       = cortesEfectivo + propinaEfectivo + productosEfectivo - retiroEfectivo - gastoEfectivo;
+    const transferencia  = cortesTransferencia + propinaTransferencia + productosTransferencia - retiroTransferencia - gastoTransferencia;
     const totalProductos = ventasProductos.reduce((s, v) => s + (v.total || 0), 0);
     const totalGeneral   = totalCortes + totalProductos;
     const dateStr        = today.toLocaleDateString('es-AR', { weekday:'long', day:'numeric', month:'long' });
@@ -4012,12 +4023,12 @@ function renderCierreDia() {
             <div class="glass-card rounded-2xl p-4 text-center">
                 <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-1">Efectivo</div>
                 <div class="text-2xl font-extrabold text-emerald-300">$${efectivo.toLocaleString('es-AR')}</div>
-                <div class="text-[10px] text-emerald-800 mt-1">💵</div>
+                <div class="text-[10px] mt-1 ${retiroEfectivo>0?'text-rose-400':'text-emerald-800'}">${retiroEfectivo>0?`−$${retiroEfectivo.toLocaleString('es-AR')} retiros`:'💵'}</div>
             </div>
             <div class="glass-card rounded-2xl p-4 text-center">
                 <div class="text-[10px] text-gray-500 uppercase tracking-widest mb-1">Transferencia</div>
                 <div class="text-2xl font-extrabold text-blue-300">$${transferencia.toLocaleString('es-AR')}</div>
-                <div class="text-[10px] text-blue-800 mt-1">📲</div>
+                <div class="text-[10px] mt-1 ${retiroTransferencia>0?'text-rose-400':'text-blue-800'}">${retiroTransferencia>0?`−$${retiroTransferencia.toLocaleString('es-AR')} retiros`:'📲'}</div>
             </div>
         </div>
 
@@ -4027,11 +4038,11 @@ function renderCierreDia() {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 <div>
                     <div class="text-[10px] text-emerald-400 font-bold uppercase tracking-widest mb-1">💵 Efectivo</div>
-                    ${ccDetalleRows(cortesEfectivo, bebidaEfectivo, prodEfectivo, gastoEfectivo, row)}
+                    ${ccDetalleRows(cortesEfectivo, propinaEfectivo, bebidaEfectivo, prodEfectivo, gastoEfectivo, retiroEfectivo, row)}
                 </div>
                 <div>
                     <div class="text-[10px] text-blue-400 font-bold uppercase tracking-widest mb-1">📲 Transferencia</div>
-                    ${ccDetalleRows(cortesTransferencia, bebidaTransferencia, prodTransferencia, gastoTransferencia, row)}
+                    ${ccDetalleRows(cortesTransferencia, propinaTransferencia, bebidaTransferencia, prodTransferencia, gastoTransferencia, retiroTransferencia, row)}
                 </div>
             </div>
         </div>
