@@ -116,8 +116,13 @@ export async function listarPublicaciones() {
         }
     }
     const filas = [];
-    for (let i = 0; i < ids.length; i += 20) {
-        const lote = await mlFetch(`/items?ids=${ids.slice(i, i + 20).join(',')}&attributes=id,title,price,available_quantity,thumbnail,variations,status`);
+    // De a una publicación (de a 8 en paralelo): el multiget /items?ids= lo dio de baja ML para esta app
+    // ("Resource deprecated - client no longer allowed to consume this resource", visto el 04/12/2026).
+    for (let i = 0; i < ids.length; i += 8) {
+        const lote = await Promise.all(ids.slice(i, i + 8).map(id =>
+            mlFetch(`/items/${id}?attributes=id,title,price,available_quantity,thumbnail,variations,status`)
+                .then(body => ({ code: 200, body }))
+                .catch(e => { console.warn('ML item:', id, e.message); return { code: 500 }; })));
         for (const { code, body: it } of lote) {
             if (code !== 200 || !it) continue;
             const base = { itemId: it.id, title: it.title, thumbnail: it.thumbnail, status: it.status, precio: Number(it.price) || 0 };
