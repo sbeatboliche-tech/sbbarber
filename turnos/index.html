@@ -227,7 +227,9 @@
         const barberosConfig = [
             { id: 'Santi',  nombre: 'Santi',        duracion: 45, foto: 'santi.jpg' },
             { id: 'SantiF', nombre: 'Santi Flores', duracion: 45, foto: 'santif.jpg' },
-            // Stefa por ahora no toma turnos online (decisión del 01/12); para sumarla: { id: 'Stefa', nombre: 'Stefa', duracion: 60, foto: 'stefa.jpg' }
+            // dias: los que toma turnos online (0 = domingo … 6 = sábado); sin dias = martes a sábado
+            { id: 'Tony',   nombre: 'Tony',         duracion: 45, foto: 'tony.jpg',  dias: [4, 5, 6] },
+            { id: 'Stefa',  nombre: 'Stefa',        duracion: 60, foto: 'stefa.jpg', dias: [5, 6] },
         ];
         const LARGO_EXTRA = 15;
         const SERVICIOS = [
@@ -237,6 +239,16 @@
         ];
         let precioPeloLargo = 22000;
         const DIAS_CERRADOS = [0, 1];   // domingo y lunes
+        const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+        const diasDe = b => b.dias || [2, 3, 4, 5, 6];
+        // "Martes a sábado", "Jueves a sábado", "Viernes y sábado"
+        function textoDias(b) {
+            const d = diasDe(b), cap = t => t[0].toUpperCase() + t.slice(1);
+            const seguidos = d.every((x, i) => i === 0 || x === d[i - 1] + 1);
+            if (d.length === 1) return cap(NOMBRES_DIA[d[0]]);
+            if (d.length === 2) return cap(NOMBRES_DIA[d[0]]) + ' y ' + NOMBRES_DIA[d[1]];
+            return seguidos ? cap(NOMBRES_DIA[d[0]]) + ' a ' + NOMBRES_DIA[d[d.length - 1]] : d.map(x => NOMBRES_DIA[x]).join(', ');
+        }
         const DIAS_A_MOSTRAR = 14;
 
         let turnoActual = { barbero: null, servicio: null, largo: false, fecha: null, hora: null };
@@ -287,7 +299,7 @@
                     '</div>'+
                     '<div class="flex flex-col gap-1 w-full">'+
                         '<span class="text-xl font-bold">'+barbero.nombre+'</span>'+
-                        '<span class="text-sm text-zinc-400">Martes a sábado · 11:00 a 19:30</span>'+
+                        '<span class="text-sm text-zinc-400">'+textoDias(barbero)+' · 11:00 a 19:30</span>'+
                     '</div>';
                 const img = btn.querySelector('img');
                 img.onerror = () => { img.onerror = null; img.src = img.dataset.avatar; };
@@ -297,6 +309,7 @@
                     turnoActual = { barbero, servicio: null, largo: false, fecha: null, hora: null };
                     renderServices();
                     limpiarFechaHora();
+                    renderCustomDatePicker();   // solo los días de este barbero
                     setTimeout(() => window.goToStep(2), 200);
                 };
                 barberList.appendChild(btn);
@@ -340,11 +353,14 @@
 
         function renderCustomDatePicker() {
             const dateSelector = document.getElementById('date-selector');
+            dateSelector.innerHTML = '';
+            const dias = turnoActual.barbero ? diasDe(turnoActual.barbero) : null;
             const diasSemana = ['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'];
             const hoy = new Date();
             for (let i = 0; i < DIAS_A_MOSTRAR; i++) {
                 const f = new Date(hoy); f.setDate(hoy.getDate()+i);
                 if (DIAS_CERRADOS.includes(f.getDay())) continue;
+                if (dias && !dias.includes(f.getDay())) continue;
                 const d = f.getDate(), m = f.getMonth()+1;
                 const iso = f.getFullYear()+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
                 const btn = document.createElement('button');

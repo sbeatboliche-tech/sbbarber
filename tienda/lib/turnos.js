@@ -9,12 +9,14 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
 import { enviarPush } from './push.js';
 
-// Barberos que se pueden reservar online (nombre = el de recepcionista) y cuánto dura cada turno.
-// Por ahora solo Santi y Santi Flores (01/12: Stefa y Tony todavía no; Stefa era { etiqueta: 'Stefa', duracion: 60 }).
-// Pelo largo suma LARGO_EXTRA minutos.
+// Barberos que se pueden reservar online (nombre = el de recepcionista), cuánto dura cada turno y qué días
+// toman turnos online (0 = domingo … 6 = sábado; sin `dias` = todos los de DIAS_ABIERTO).
+// 04/12: se suman Tony (jue a sáb) y Stefa (vie y sáb). Pelo largo suma LARGO_EXTRA minutos.
 export const BARBEROS_ONLINE = {
     Santi:  { etiqueta: 'Santi',        duracion: 45 },
     SantiF: { etiqueta: 'Santi Flores', duracion: 45 },
+    Tony:   { etiqueta: 'Tony',         duracion: 45, dias: [4, 5, 6] },
+    Stefa:  { etiqueta: 'Stefa',        duracion: 60, dias: [5, 6] },
 };
 const LARGO_EXTRA = 15;
 const SERVICIOS = ['Corte', 'Corte y Barba', 'Barba'];
@@ -42,12 +44,14 @@ function ahoraAR() {
     return { fecha: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
 }
 
-function validarFecha(fecha) {
+function validarFecha(fecha, barbero) {
     if (typeof fecha !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return 'Fecha inválida';
     const [a, m, d] = fecha.split('-').map(Number);
     const dia = new Date(Date.UTC(a, m - 1, d));
     if (dia.toISOString().slice(0, 10) !== fecha) return 'Fecha inválida'; // 2026-02-31 y similares
     if (!DIAS_ABIERTO.includes(dia.getUTCDay())) return 'Ese día está cerrado';
+    const diasBarbero = BARBEROS_ONLINE[barbero]?.dias;
+    if (diasBarbero && !diasBarbero.includes(dia.getUTCDay())) return 'Ese día no toma turnos online';
     const hoy = ahoraAR().fecha;
     const dif = (dia - new Date(hoy + 'T00:00:00Z')) / 864e5;
     if (dif < 0 || dif > DIAS_ADELANTE) return 'Fecha fuera de rango';
@@ -88,7 +92,7 @@ const duracionDe = (barbero, largo) => BARBEROS_ONLINE[barbero].duracion + (larg
 export async function disponibilidad(q) {
     const barbero = String(q.barbero || '');
     if (!BARBEROS_ONLINE[barbero]) throw Object.assign(new Error('Barbero inválido'), { status: 400 });
-    const err = validarFecha(q.fecha);
+    const err = validarFecha(q.fecha, barbero);
     if (err) return { horas: [], motivo: err };
     const snap = await barberDb().collection('turnos').where('fecha', '==', q.fecha).get();
     return { horas: horasLibres(q.fecha, barbero, duracionDe(barbero, q.largo === '1'), ocupados(snap.docs, barbero)) };
@@ -109,7 +113,7 @@ export async function reservar(b, ip = '') {
     if (nombre.length < 2) throw mal('Poné tu nombre');
     if (!NOMBRE_OK.test(nombre)) throw mal('El nombre solo puede tener letras y espacios');
     if (telefono.length < 8) throw mal('Teléfono inválido');
-    const errFecha = validarFecha(fecha);
+    const errFecha = validarFecha(fecha, barbero);
     if (errFecha) throw mal(errFecha);
     if (!/^\d{2}:\d{2}$/.test(hora)) throw mal('Hora inválida');
 
