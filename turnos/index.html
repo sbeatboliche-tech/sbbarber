@@ -174,16 +174,20 @@
                         </div>
                     </div>
 
-                    <div class="fixed bottom-0 left-0 w-full p-6 bg-black border-t border-zinc-800 safe-area-bottom hidden" id="confirm-bar">
-                        <button id="btn-confirm" class="w-full bg-white text-black font-bold text-lg rounded-xl py-4 hover:bg-zinc-200 transition duration-150 shadow-lg uppercase tracking-wide flex justify-center items-center">
-                            Confirmar turno
-                        </button>
-                        <p id="confirm-error" class="hidden text-center text-sm text-red-400 mt-3"></p>
-                    </div>
+
                 </section>
 
             </div>
         </main>
+    </div>
+
+    <!-- Barra de confirmar (paso 4). Va afuera de #main-slider: adentro, el translateX del carrusel hace que
+         "fixed" se mida contra el carrusel (4 pantallas de ancho) y el texto del botón quedaba fuera de la vista. -->
+    <div class="fixed bottom-0 left-0 w-full p-6 bg-black border-t border-zinc-800 safe-area-bottom hidden z-40" id="confirm-bar">
+                        <button id="btn-confirm" class="w-full bg-white text-black font-bold text-lg rounded-xl py-4 hover:bg-zinc-200 transition duration-150 shadow-lg uppercase tracking-wide flex justify-center items-center">
+                            Confirmar turno
+                        </button>
+                        <p id="confirm-error" class="hidden text-center text-sm text-red-400 mt-3"></p>
     </div>
 
     <!-- PANTALLA DE ÉXITO -->
