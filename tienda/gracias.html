@@ -131,7 +131,11 @@
     const ord = p.get('order');
     if (ord) document.getElementById('order-id').textContent = 'Pedido ' + (ord.startsWith('SBB-') ? '#' + ord.slice(4) : ord);
 
-    if (p.get('status') === 'success' && typeof fbq === 'function') {
+    // Compra para el píxel de Meta: MercadoPago aprobado y también transferencia (la del 10% off), que antes
+    // no se registraba y Meta no veía esas ventas. Una sola vez por pedido aunque recarguen la página.
+    let yaContada = false;
+    try { yaContada = !!ord && localStorage.getItem('sb_purchase_' + ord) === '1'; localStorage.setItem('sb_purchase_' + ord, '1'); } catch (e) {}
+    if (['success', 'transfer'].includes(p.get('status')) && !yaContada && typeof fbq === 'function') {
         const purchaseTotal = parseInt(p.get('total'), 10);
         fbq('track', 'Purchase', {
             value: purchaseTotal > 0 ? purchaseTotal : 0,
@@ -143,7 +147,7 @@
 
     const isPickup = !p.get('shipping') || p.get('shipping') === 'pickup';
     const shipHtml = isPickup
-        ? `<div class="data-row"><span class="data-key">Retiro</span><span class="data-val">Dávila 951, Parque Chacabuco</span></div><div class="data-row"><span class="data-key">Horario</span><span class="data-val">Lun–Sáb 12:00–19:30</span></div>`
+        ? `<div class="data-row"><span class="data-key">Retiro</span><span class="data-val">Dávila 951, Parque Chacabuco</span></div><div class="data-row"><span class="data-key">Horario</span><span class="data-val">Mar–Sáb 11:00–19:30</span></div>`
         : `<div class="data-row"><span class="data-key">Entrega</span><span class="data-val">Envío a domicilio</span></div><div class="data-row"><span class="data-key">Info</span><span class="data-val" style="font-size:12px;color:#737373;">Te vamos a contactar para coordinar el envío.</span></div>`;
     ['success-ship','transfer-ship'].forEach(id => {
         const el = document.getElementById(id);
