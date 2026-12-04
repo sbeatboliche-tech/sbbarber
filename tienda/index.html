@@ -805,11 +805,9 @@ const PRICE_BLOCK_SIZES = {
 let mlPrecios = {};
 function mlComparacionHTML(discounted, mlPrecio, s) {
     if (!(mlPrecio > 0) || discounted > mlPrecio * 0.95) return '';
-    const pct = Math.round((1 - discounted / mlPrecio) * 100);
     return `
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+        <div style="margin-bottom:4px;">
             <span style="font-size:${s.note}px;color:var(--g500);font-weight:600;"><span style="text-decoration:line-through;">$${mlPrecio.toLocaleString('es-AR')}</span> en MercadoLibre</span>
-            <span style="font-size:${s.badge}px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#111;background:#ffe600;padding:2px 6px;">${pct}% menos</span>
         </div>`;
 }
 function priceBlockHTML(price, size, mlPrecio) {
