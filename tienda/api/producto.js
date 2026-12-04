@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { conLinks } from '../lib/fotos.js';
 import { fetchFirestoreDoc } from '../lib/firestore.js';
 
 const SITE_URL = 'https://tienda.sbbarber.com.ar';
@@ -49,7 +50,8 @@ async function getProduct(id) {
         name: cfg.name || p.name || '',
         description: cfg.description || p.description || '',
         price: p.price || 0,
-        image: p.image || ''
+        // La vista previa de WhatsApp/Instagram necesita un link, no la foto en base64
+        image: custom && p.image ? conLinks('tienda_productos_custom', { id, image: p.image }).image : (p.image || '')
     };
 }
 

@@ -1,6 +1,7 @@
 import { fetchFirestoreDoc, listFirestoreCollection } from '../lib/firestore.js';
 // Estático a propósito: con import() dinámico Vercel no incluía el módulo y la función fallaba
 import pantallaHandler from '../lib/pantalla.js';
+import { conLinks, servirFoto } from '../lib/fotos.js';
 
 // Catálogo dinámico de la tienda (overrides de stock/precio, productos y kits cargados desde el
 // admin, cursos, config de categorías/envíos) servido con caché de borde: durante la ventana de
@@ -10,6 +11,8 @@ import pantallaHandler from '../lib/pantalla.js';
 export default async function handler(req, res) {
     // Teles del mostrador (precios de la barbería, no de la tienda): ver lib/pantalla.js
     if (req.query?.pantalla) return pantallaHandler(req, res);
+    // Fotos de productos/kits del admin, servidas aparte (ver lib/fotos.js)
+    if (req.query?.foto) return servirFoto(req, res).catch(e => { console.error('foto:', e); res.status(500).end(); });
     try {
         const [productosOverride, extraProductos, extraKitsRaw, cursos, general, categorias, envios] = await Promise.all([
             listFirestoreCollection('tienda_productos'),
@@ -31,8 +34,9 @@ export default async function handler(req, res) {
         res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=60');
         res.status(200).json({
             productConfig,
-            extraProductos,
-            extraKits: extraKitsRaw.map(k => ({ ...k, custom: true })),
+            // Las fotos van como link (no en base64): el catálogo pasó de ~5,9 MB a unos KB
+            extraProductos: extraProductos.map(p => conLinks('tienda_productos_custom', p)),
+            extraKits: extraKitsRaw.map(k => ({ ...conLinks('tienda_kits_custom', k), custom: true })),
             courseConfig,
             general: general || {},
             categorias: categorias || {},
