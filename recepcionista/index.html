@@ -1441,7 +1441,8 @@
                 <button onclick="window.closeModals()" class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-gray-400"><i class="fas fa-times"></i></button>
             </div>
             <p class="text-[11px] text-gray-500 mb-1">Se aplican al registrar cortes y en la página de turnos.</p>
-            <p class="text-[10px] font-bold text-gray-600 uppercase tracking-wide mb-3">Arrastrá <i class="fas fa-grip-vertical"></i> para elegir el orden</p>
+            <p class="text-[10px] font-bold text-gray-600 uppercase tracking-wide mb-2">Arrastrá <i class="fas fa-grip-vertical"></i> para elegir el orden</p>
+            <div class="flex justify-end gap-2 pr-10 mb-1 text-[10px] font-bold text-gray-500 uppercase tracking-wide"><span class="w-[5.25rem] text-center">Efectivo</span><span class="w-[5.25rem] text-center">Transf.</span></div>
             <div id="precios-list" class="space-y-2 overflow-y-auto flex-1 pr-1 -mr-1"></div>
             <button type="button" onclick="window.addPrecioServicioRow()" class="w-full border border-dashed border-gray-700 text-gray-400 hover:text-white hover:border-amber-500 rounded-xl py-2.5 text-sm font-bold transition flex-shrink-0 mt-2">
                 <i class="fas fa-plus text-xs mr-1"></i> Agregar servicio
@@ -2385,6 +2386,7 @@ window.setMetodoPago = (tipo) => {
     document.getElementById('mp-transferencia').className = tipo === 'transferencia' ? onCls('blue') : offCls;
     document.getElementById('mp-mixto').className = tipo === 'mixto' ? onCls('violet') : offCls;
     document.getElementById('mp-mixto-panel').classList.toggle('hidden', tipo !== 'mixto');
+    aplicarPrecioSegunPago();
 };
 
 document.getElementById('mp-monto-efectivo').addEventListener('input', function () {
@@ -2417,22 +2419,41 @@ function renderBarberGrid() {
 window.renderServices = (selectedBarber) => {
     document.getElementById('svc-name').value = '';
     document.getElementById('svc-price').value = '';
+    delete document.getElementById('svc-price').dataset.ef;
     const filtered = SERVICES.filter(s => !SERVICIOS_OCULTOS.has(s.name) && servicioDisponible(CFG, s.name, selectedBarber));
     document.getElementById('services-grid').innerHTML = filtered.map((s, i) => `
-        <button type="button" onclick="window.selectSvc('${jsAttr(s.name)}', ${s.price}, this)"
+        <button type="button" onclick="window.selectSvc('${jsAttr(s.name)}', ${s.price}, this, ${s.priceTransf || 0})"
             class="svc-card svc-appear text-left p-4 bg-white/5 border-2 border-transparent rounded-2xl cursor-pointer transition-all duration-150 hover:bg-white/8 active:scale-[0.97]"
             style="animation-delay:${i * 35}ms">
             <div class="font-bold text-sm text-gray-200 leading-tight">${escHtml(s.name)}</div>
-            <div class="text-xs text-gray-500 mt-1 font-semibold">$${s.price.toLocaleString('es-AR')}</div>
+            <div class="text-xs text-gray-500 mt-1 font-semibold">${textoPrecioServicio(s)}</div>
         </button>`).join('');
     const sec = document.getElementById('services-section');
     sec.style.maxHeight = '600px';
     sec.style.opacity = '1';
 };
 
-window.selectSvc = (name, price, el) => {
+// Dos precios por servicio: efectivo (price) y transferencia (priceTransf, opcional). El que se anota
+// depende de "Cómo pagó": transferencia y mixto cobran el de transferencia.
+function textoPrecioServicio(s) {
+    const ef = '$' + (Number(s.price) || 0).toLocaleString('es-AR');
+    return s.priceTransf && s.priceTransf !== s.price ? `${ef} · transf. $${s.priceTransf.toLocaleString('es-AR')}` : ef;
+}
+function aplicarPrecioSegunPago() {
+    const inp = document.getElementById('svc-price');
+    if (!inp.dataset.ef || !document.getElementById('svc-name').value) return;
+    const metodo = document.getElementById('metodo-pago').value;
+    const ef = Number(inp.dataset.ef) || 0, tr = Number(inp.dataset.tr) || 0;
+    inp.value = metodo !== 'efectivo' && tr > 0 ? tr : ef;
+    // Mixto: si ya había montos cargados, se recalcula la parte en transferencia con el total nuevo
+    const mEf = document.getElementById('mp-monto-efectivo');
+    if (metodo === 'mixto' && mEf.value !== '') document.getElementById('mp-monto-transferencia').value = Math.max(0, Number(inp.value) - (Number(mEf.value) || 0));
+}
+window.selectSvc = (name, price, el, priceTransf = 0) => {
     document.getElementById('svc-name').value = name;
-    document.getElementById('svc-price').value = price;
+    const inp = document.getElementById('svc-price');
+    inp.dataset.ef = price; inp.dataset.tr = priceTransf || '';
+    aplicarPrecioSegunPago();
     document.querySelectorAll('.svc-card').forEach(c => {
         c.className = 'svc-card text-left p-4 bg-white/5 border-2 border-transparent rounded-2xl cursor-pointer transition-all duration-150 hover:bg-white/8 active:scale-[0.97]';
     });
@@ -7143,6 +7164,11 @@ function applyServicePrices(overrides) {
         }
     });
     SERVICES.forEach(s => { if (overrides[s.name] != null) s.price = Number(overrides[s.name]); });
+    // Precio por transferencia (opcional): __transferencia [{ name, precio }] (lista y no mapa: el merge de setDoc no borra claves de un mapa). Sin cargar = el mismo que en efectivo.
+    if (Array.isArray(overrides.__transferencia)) {
+        const tr = new Map(overrides.__transferencia.map(x => [x?.name, Number(x?.precio) || 0]));
+        SERVICES.forEach(s => { const t = tr.get(s.name); s.priceTransf = t > 0 ? t : null; });
+    }
     if (Array.isArray(overrides.__order) && overrides.__order.length) {
         const orderIndex = new Map(overrides.__order.map((n, i) => [n, i]));
         SERVICES.sort((a, b) => (orderIndex.has(a.name) ? orderIndex.get(a.name) : Infinity) - (orderIndex.has(b.name) ? orderIndex.get(b.name) : Infinity));
@@ -7177,10 +7203,15 @@ window.openPreciosModal = () => {
         <div class="precio-row flex items-center gap-2 bg-white/5 border border-white/10 rounded-xl p-2.5" data-name="${s.name.replace(/"/g,'&quot;')}">
             <span class="precio-drag-handle cursor-grab text-gray-600 hover:text-gray-400 select-none text-base flex-shrink-0 px-1">⠿</span>
             <span class="flex-1 text-sm font-semibold text-gray-100 min-w-0 truncate">${escHtml(s.name)}</span>
-            <div class="flex items-center bg-black/40 border border-gray-700 rounded-lg px-2 focus-within:border-amber-500 flex-shrink-0">
-                <span class="text-gray-500 text-sm">$</span>
-                <input type="number" inputmode="numeric" id="precio-serv-${i}" value="${s.price}" min="0"
-                    class="w-24 bg-transparent py-2.5 text-sm text-white outline-none text-right">
+            <div class="flex items-center bg-black/40 border border-gray-700 rounded-lg px-1.5 focus-within:border-amber-500 flex-shrink-0">
+                <span class="text-gray-500 text-xs">$</span>
+                <input type="number" inputmode="numeric" id="precio-serv-${i}" value="${s.price}" min="0" title="Efectivo"
+                    class="w-[4.5rem] bg-transparent py-2.5 text-sm text-white outline-none text-right">
+            </div>
+            <div class="flex items-center bg-black/40 border border-gray-700 rounded-lg px-1.5 focus-within:border-amber-500 flex-shrink-0">
+                <span class="text-gray-500 text-xs">$</span>
+                <input type="number" inputmode="numeric" id="precio-transf-${i}" value="${s.priceTransf || ''}" placeholder="igual" min="0" title="Transferencia"
+                    class="w-[4.5rem] bg-transparent py-2.5 text-sm text-white outline-none text-right placeholder-gray-600">
             </div>
             <button type="button" onclick="window.borrarPrecioServicio(this)" title="Eliminar" class="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-gray-500 hover:text-red-400 active:scale-90 transition flex-shrink-0"><i class="fas fa-trash text-xs"></i></button>
         </div>`).join('');
@@ -7203,7 +7234,11 @@ window.addPrecioServicioRow = () => {
             <input type="text" placeholder="Nombre del servicio" class="precio-nuevo-nombre flex-1 min-w-0 bg-transparent text-sm font-semibold text-gray-100 outline-none placeholder-gray-600 border-b border-white/10 focus:border-amber-500 py-1">
             <div class="flex items-center bg-black/40 border border-gray-700 rounded-lg px-2 focus-within:border-amber-500 flex-shrink-0">
                 <span class="text-gray-500 text-sm">$</span>
-                <input type="number" inputmode="numeric" placeholder="0" min="0" class="precio-nuevo-precio w-20 bg-transparent py-2.5 text-sm text-white outline-none text-right">
+                <input type="number" inputmode="numeric" placeholder="0" min="0" title="Efectivo" class="precio-nuevo-precio w-[4.5rem] bg-transparent py-2.5 text-sm text-white outline-none text-right">
+            </div>
+            <div class="flex items-center bg-black/40 border border-gray-700 rounded-lg px-2 focus-within:border-amber-500 flex-shrink-0">
+                <span class="text-gray-500 text-sm">$</span>
+                <input type="number" inputmode="numeric" placeholder="igual" min="0" title="Transferencia" class="precio-nuevo-transf w-[4.5rem] bg-transparent py-2.5 text-sm text-white outline-none text-right placeholder-gray-600">
             </div>
             <button type="button" onclick="this.closest('.precio-nuevo-row').remove()" class="w-7 h-7 rounded-lg bg-white/5 flex items-center justify-center text-gray-500 hover:text-red-400 flex-shrink-0"><i class="fas fa-times text-xs"></i></button>
         </div>`);
@@ -7215,18 +7250,22 @@ window.savePrecios = async () => {
     const btn = document.getElementById('btn-save-precios');
     btn.disabled = true; const prev = btn.textContent; btn.textContent = 'Guardando...';
     try {
-        const data = {};
+        const data = {}, transf = {};
         const ocultos = new Set([...SERVICIOS_OCULTOS, ...preciosBorrados]);
         SERVICES.forEach((s, i) => {
             const el = document.getElementById('precio-serv-' + i);
             if (!el) return; // oculto o recién eliminado
             const v = parseInt(el.value);
             data[s.name] = isNaN(v) ? s.price : v;
+            const t = parseInt(document.getElementById('precio-transf-' + i)?.value);
+            if (t > 0 && t !== data[s.name]) transf[s.name] = t;
         });
         [...document.querySelectorAll('.precio-nuevo-row')].forEach(row => {
             const name = row.querySelector('.precio-nuevo-nombre').value.trim();
             const price = parseInt(row.querySelector('.precio-nuevo-precio').value) || 0;
             if (!name) return;
+            const t = parseInt(row.querySelector('.precio-nuevo-transf')?.value);
+            if (t > 0 && t !== price) transf[name] = t;
             // Si se vuelve a crear uno eliminado, reaparece con el precio nuevo
             if (ocultos.has(name)) { ocultos.delete(name); data[name] = price; return; }
             if (!SERVICES.find(s => s.name === name)) {
@@ -7235,6 +7274,7 @@ window.savePrecios = async () => {
             }
         });
         data.__ocultos = [...ocultos];
+        data.__transferencia = Object.entries(transf).map(([name, precio]) => ({ name, precio }));   // lista: se pisa entera
         const customList = SERVICES.filter(s => s.custom).map(s => ({ name: s.name }));
         if (customList.length) data.__customServices = customList;
         const order = [...document.querySelectorAll('#precios-list .precio-row')]

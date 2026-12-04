@@ -70,6 +70,8 @@ Config de cada barbería en `barberias/{id}` (`assets/config-barberia.js`); sus 
 
 ## Recepcionista (cierre de caja)
 
+Precios de servicios: `config_precios/servicios` (`{ servicio: precio }` = efectivo) + `__transferencia: [{name, precio}]` (opcional, lista para que el merge la pise entera). Se cargan en Precios (recepcionista, columnas Efectivo / Transf.); al anotar un corte, transferencia y mixto toman el de transferencia (`aplicarPrecioSegunPago`, recepcionista y anotar). `lib/pantalla.js` lo devuelve como `precioTransferencia`.
+
 `recepcionista/index.html` calcula el cierre diario/semanal a partir de cortes, retiros, propinas y ajustes. Hay atajos de teclado Ctrl+Shift+7 (Tony) y Ctrl+Shift+6 (Stefa) que descuentan $5.000 del "A cobrar" de la semana: se guardan en `ajustes_semanales` (un doc por semana y barbero, idempotente) y el cierre semanal los resta en silencio, sin tocar retiros ni la caja diaria. No mostrar avisos ni filas por estos atajos (fue decisión explícita).
 
 ## Convenciones del repo

@@ -1951,6 +1951,11 @@ function listenToPrecios() {
             if (cs?.name && !SERVICES.find(s => s.name === cs.name)) SERVICES.push({ name: cs.name, price: Number(overrides[cs.name]) || 0, custom: true });
         });
         SERVICES.forEach(s => { if (overrides[s.name] != null) s.price = Number(overrides[s.name]); });
+        // Precio por transferencia (se carga en Precios de recepción). Sin cargar = el mismo que en efectivo.
+        if (Array.isArray(overrides.__transferencia)) {
+            const tr = new Map(overrides.__transferencia.map(x => [x?.name, Number(x?.precio) || 0]));
+            SERVICES.forEach(s => { const t = tr.get(s.name); s.priceTransf = t > 0 ? t : null; });
+        }
         if (Array.isArray(overrides.__order) && overrides.__order.length) {
             const orderIndex = new Map(overrides.__order.map((n, i) => [n, i]));
             SERVICES.sort((a, b) => (orderIndex.has(a.name) ? orderIndex.get(a.name) : Infinity) - (orderIndex.has(b.name) ? orderIndex.get(b.name) : Infinity));
@@ -2321,6 +2326,7 @@ window.setCutPago = (m) => {
     document.getElementById('cut-pago-transferencia').className = m === 'transferencia' ? on : off;
     document.getElementById('cut-pago-mixto').className = m === 'mixto' ? on : off;
     document.getElementById('cut-pago-mixto-panel').classList.toggle('hidden', m !== 'mixto');
+    aplicarPrecioSegunPago();
 };
 document.getElementById('cut-monto-efectivo').addEventListener('input', function () {
     const price = Number(document.getElementById('svc-price').value) || 0;
@@ -2649,6 +2655,7 @@ function renderServiceStats(filtered) {
 window.renderServices = (selectedBarber) => {
     document.getElementById('svc-name').value = '';
     document.getElementById('svc-price').value = '';
+    delete document.getElementById('svc-price').dataset.ef;
     // Los nombres los escribe cada barbería en Precios: van escapados y el botón elige por índice (no por texto en el onclick).
     serviciosEnPantalla = SERVICES.filter(s => !SERVICIOS_OCULTOS.has(s.name) && servicioDisponible(CFG, s.name, selectedBarber));
     document.getElementById('services-grid').innerHTML = serviciosEnPantalla.map((s, i) => `
@@ -2656,15 +2663,32 @@ window.renderServices = (selectedBarber) => {
             class="svc-card svc-appear text-left p-4 bg-white/5 border-2 border-transparent rounded-2xl cursor-pointer transition-all duration-150 hover:bg-white/8 active:scale-[0.97] no-select"
             style="animation-delay:${i * 35}ms">
             <div class="font-bold text-sm text-gray-200 leading-tight">${escFijo(s.name)}</div>
-            <div class="text-xs text-gray-500 mt-1 font-semibold">$${(Number(s.price) || 0).toLocaleString('es-AR')}</div>
+            <div class="text-xs text-gray-500 mt-1 font-semibold">${textoPrecioServicio(s)}</div>
         </button>`).join('');
     const sec = document.getElementById('services-section-anotar');
     sec.style.maxHeight = '600px'; sec.style.opacity = '1';
 };
 let serviciosEnPantalla = [];
-window.selectSvcIdx = (i, el) => { const s = serviciosEnPantalla[i]; if (s) window.selectSvc(s.name, Number(s.price) || 0, el); };
-window.selectSvc = (n, p, el) => {
-    document.getElementById('svc-name').value = n; document.getElementById('svc-price').value = p;
+window.selectSvcIdx = (i, el) => { const s = serviciosEnPantalla[i]; if (s) window.selectSvc(s.name, Number(s.price) || 0, el, Number(s.priceTransf) || 0); };
+// Dos precios por servicio: efectivo (price) y transferencia (priceTransf, opcional). El que se anota
+// depende de "Cómo pagó": transferencia y mixto cobran el de transferencia.
+function textoPrecioServicio(s) {
+    const ef = '$' + (Number(s.price) || 0).toLocaleString('es-AR');
+    return s.priceTransf && s.priceTransf !== s.price ? `${ef} · transf. $${s.priceTransf.toLocaleString('es-AR')}` : ef;
+}
+function aplicarPrecioSegunPago() {
+    const inp = document.getElementById('svc-price');
+    if (!inp.dataset.ef || !document.getElementById('svc-name').value) return;
+    const ef = Number(inp.dataset.ef) || 0, tr = Number(inp.dataset.tr) || 0;
+    inp.value = cutMetodoPago !== 'efectivo' && tr > 0 ? tr : ef;
+    const mEf = document.getElementById('cut-monto-efectivo');
+    if (cutMetodoPago === 'mixto' && mEf.value !== '') document.getElementById('cut-monto-transferencia').value = Math.max(0, Number(inp.value) - (Number(mEf.value) || 0));
+}
+window.selectSvc = (n, p, el, pt = 0) => {
+    document.getElementById('svc-name').value = n;
+    const inp = document.getElementById('svc-price');
+    inp.dataset.ef = p; inp.dataset.tr = pt || '';
+    aplicarPrecioSegunPago();
     document.querySelectorAll('.svc-card').forEach(c => {
         c.className = 'svc-card text-left p-4 bg-white/5 border-2 border-transparent rounded-2xl cursor-pointer transition-all duration-150 hover:bg-white/8 active:scale-[0.97] no-select';
     });

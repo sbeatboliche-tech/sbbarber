@@ -29,6 +29,9 @@ function servicios(cfg) {
         if (cs?.name && !lista.find(s => s.nombre === cs.name)) lista.push({ nombre: cs.name, precio: 0 });
     });
     lista.forEach(s => { if (cfg[s.nombre] != null) s.precio = Number(cfg[s.nombre]) || 0; });
+    // Precio por transferencia (opcional, Precios en recepcionista). Va aparte; las teles hoy muestran el de efectivo.
+    const tr = new Map((Array.isArray(cfg.__transferencia) ? cfg.__transferencia : []).map(x => [x?.name, Number(x?.precio) || 0]));
+    lista.forEach(s => { const t = tr.get(s.nombre); if (t > 0 && t !== s.precio) s.precioTransferencia = t; });
     if (Array.isArray(cfg.__order) && cfg.__order.length) {
         const pos = new Map(cfg.__order.map((n, i) => [n, i]));
         lista.sort((a, b) => (pos.has(a.nombre) ? pos.get(a.nombre) : Infinity) - (pos.has(b.nombre) ? pos.get(b.nombre) : Infinity));
