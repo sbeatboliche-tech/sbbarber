@@ -8,7 +8,8 @@
   Teles verticales del mostrador. Se abre una URL por tele, en pantalla completa:
     https://sbbarber.com.ar/pantalla/?modo=precios    → precios de servicios (los de Precios en recepcionista)
     https://sbbarber.com.ar/pantalla/?modo=vidriera   → los mismos servicios de a uno, en grande
-  Solo servicios (sin productos), por decisión del dueño.
+  Solo servicios (sin productos), por decisión del dueño. Si hay precio por transferencia, se muestran
+  dos columnas (Efectivo / Transf.) y en la vidriera el de transferencia abajo, más chico.
   Dos estilos de letra: el de ahora (Inter Tight en negrita, como las historias de @sbbaarber) y
   &estilo=clasico, el primero que se hizo (Bebas Neue en mayúscula, con puntitos y "Lista de precios").
   Si la tele no deja girar la imagen desde su menú (queda acostada), agregar &rotar=90 (o &rotar=-90).
@@ -74,6 +75,13 @@
     @keyframes barrido { to { left:120%; } }
     .fila.brilla .pre { animation:pulso 1.6s ease-in-out; }
     @keyframes pulso { 40% { text-shadow:0 0 calc(var(--u)*3) rgba(255,255,255,.9); } }
+    /* Dos precios (efectivo / transferencia): columnas alineadas a la derecha, con encabezado */
+    .lista.dos .pre { min-width:4.7em; text-align:right; }
+    .lista.dos .pre.tr { color:#bdbdbd; }
+    .fila.cab { padding-top:0; padding-bottom:0; }
+    .fila.cab::after { display:none; }
+    .fila.cab .pre { text-shadow:none; }
+    .fila.cab em { font-style:normal; font-weight:600; font-size:.34em; letter-spacing:.22em; text-transform:uppercase; color:var(--gris); }
 
     /* ---- VIDRIERA ---- */
     .slides { position:relative; width:100%; flex:1; margin-top:calc(var(--u)*2); }
@@ -95,6 +103,10 @@
     .prod-pre { font-weight:300; font-size:calc(var(--u)*11); letter-spacing:-.03em; line-height:1;
                 text-shadow:0 0 calc(var(--u)*3) rgba(255,255,255,.35); }
     .prod-pre small { font-size:.55em; vertical-align:.38em; color:#d4d4d4; }
+    .pre-tr { margin-top:calc(var(--u)*2.4); font-weight:300; font-size:calc(var(--u)*4.4); color:#bdbdbd; opacity:0; transition:opacity 1s .8s; }
+    .pre-tr b { font-weight:600; font-size:.5em; letter-spacing:.22em; text-transform:uppercase; color:var(--gris); margin-right:.6em; vertical-align:.25em; }
+    .pre-tr small { font-size:.6em; vertical-align:.32em; }
+    .slide.activa .pre-tr { opacity:1; }
     .chip { margin-top:calc(var(--u)*1.6); font-size:calc(var(--u)*1.6); letter-spacing:.3em; color:var(--gris); text-transform:uppercase; }
     .barra { position:absolute; left:calc(var(--u)*3.2); right:calc(var(--u)*3.2); bottom:calc(var(--u)*2); height:2px; background:var(--linea); border-radius:2px; overflow:hidden; }
     .barra i { display:block; height:100%; width:0; background:var(--txt); box-shadow:0 0 8px #fff; }
@@ -157,21 +169,25 @@ function renderPrecios(d) {
     const s = d.servicios || [];
     // Tamaño de letra según cuántos servicios haya, para que siempre entren
     const fs = 5.2; // punto de partida: ajustarLista la achica hasta que entre
+    // Si algún servicio tiene precio por transferencia (Precios en recepcionista), van dos columnas
+    const dos = s.some(x => x.precioTransferencia);
+    const tr = x => dos ? `<span class="pre tr">${plata(x.precioTransferencia || x.precio)}</span>` : '';
     document.getElementById('app').innerHTML = `
         <img class="logo" src="${LOGO}" alt="SB">
         <div class="titulo">SERVICIOS</div>
         ${CLASICO ? '<div class="subt">Lista de precios</div>' : ''}
         <div class="sep"></div>
-        <div class="lista" style="--fs:calc(var(--u)*${fs})">
+        <div class="lista${dos ? ' dos' : ''}" style="--fs:calc(var(--u)*${fs})">
+            ${dos ? `<div class="fila cab" style="animation-delay:.15s"><span class="nom"></span><span class="pts"></span><span class="pre"><em>Efectivo</em></span><span class="pre tr"><em>Transf.</em></span></div>` : ''}
             ${s.map((x, i) => `<div class="fila" style="animation-delay:${0.25 + i * 0.12}s">
-                <span class="nom">${esc(x.nombre)}</span><span class="pts"></span><span class="pre">${plata(x.precio)}</span></div>`).join('')}
+                <span class="nom">${esc(x.nombre)}</span><span class="pts"></span><span class="pre">${plata(x.precio)}</span>${tr(x)}</div>`).join('')}
         </div>`;
     ajustarLista();
     // Cada 7 s un brillo recorre una fila (de arriba hacia abajo, en ronda)
     clearInterval(timerBrillo);
     let k = 0;
     timerBrillo = setInterval(() => {
-        const filas = document.querySelectorAll('.fila');
+        const filas = document.querySelectorAll('.fila:not(.cab)');
         if (!filas.length) return;
         const f = filas[k++ % filas.length];
         f.classList.remove('brilla'); void f.offsetWidth; f.classList.add('brilla');
@@ -188,7 +204,7 @@ function ajustarLista() {
         const filas = [...lista.querySelectorAll('.fila')];
         const ultima = filas[filas.length - 1];
         if (ultima && ultima.offsetTop + ultima.offsetHeight > lista.clientHeight + 1) return true;
-        return filas.some(f => f.querySelector('.nom').offsetWidth + f.querySelector('.pre').offsetWidth + f.offsetHeight > f.clientWidth);
+        return filas.some(f => f.querySelector('.nom').offsetWidth + [...f.querySelectorAll('.pre')].reduce((a, p) => a + p.offsetWidth, 0) + f.offsetHeight > f.clientWidth);
     };
     for (let i = 0; i < 40 && pasa() && fs > 1.6; i++) {
         fs -= 0.1;
@@ -215,6 +231,7 @@ function renderVidriera(d) {
                 <div class="srv-nom">${esc(s.nombre)}</div>
                 <div class="srv-linea"></div>
                 <div class="prod-pre">${plata(s.precio)}</div>
+                ${s.precioTransferencia ? `<div class="pre-tr"><b>Transferencia</b>${plata(s.precioTransferencia)}</div>` : ''}
             </div>`).join('')}
         </div>
         <div class="barra"><i></i></div>`;
