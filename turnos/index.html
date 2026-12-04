@@ -200,6 +200,7 @@
         <a id="cal-btn" href="#" target="_blank" rel="noopener" class="w-full max-w-sm bg-white text-black font-bold text-lg rounded-xl py-4 uppercase tracking-wide mb-3 flex items-center justify-center gap-2">
             📅 Agregar al calendario
         </a>
+        <p class="w-full max-w-sm text-zinc-500 text-xs -mt-1 mb-3">Te avisa el día anterior y 2 horas antes · <a id="cal-alt-btn" href="#" class="underline"></a></p>
         <a id="wa-aviso-btn" href="#" target="_blank" rel="noopener" class="w-full max-w-sm text-zinc-400 text-sm py-3 mb-2 underline">
             ¿No podés venir? Avisanos por WhatsApp
         </a>
@@ -426,11 +427,50 @@
             });
         }
 
+        // Archivo de calendario (.ics) con dos avisos: el día anterior y 2 horas antes. Es lo que abre el
+        // Calendario del iPhone (el link de Google pide cuenta de Google); en Android también sirve.
+        function linkICS(nombre) {
+            const t = turnoActual;
+            const [y, m, d] = t.fecha.split('-').map(Number);
+            const [hh, mm] = t.hora.split(':').map(Number);
+            const ini = new Date(Date.UTC(y, m - 1, d, hh + 3, mm)); // Argentina = UTC-3
+            const fin = new Date(ini.getTime() + duracion() * 60000);
+            const f = x => x.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+            // Texto de iCalendar: \ ; , se escapan con barra y el salto de línea va como \n literal
+            const txt = v => String(v).replace(/[\\;,]/g, c => '\\' + c).replace(/\n/g, '\\n');
+            const alarma = (cuando, aviso) => ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:' + cuando, 'DESCRIPTION:' + txt(aviso), 'END:VALARM'];
+            const ics = [
+                'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SB Barber//Turnos//ES', 'METHOD:PUBLISH',
+                'BEGIN:VEVENT',
+                'UID:' + f(ini) + '-' + t.barbero.id + '@sbbarber.com.ar',
+                'DTSTAMP:' + f(new Date()), 'DTSTART:' + f(ini), 'DTEND:' + f(fin),
+                'SUMMARY:' + txt('Turno SB Barber · ' + nombreServicio()),
+                'DESCRIPTION:' + txt('Con ' + t.barbero.nombre + (nombre ? ' · ' + nombre : '') + '\n¿No podés venir? Avisanos por WhatsApp: https://wa.me/' + WHATSAPP_BARBERIA),
+                'LOCATION:' + txt('SB Barber, Dávila 951, CABA'),
+                ...alarma('-P1D', 'Mañana tenés turno en SB Barber a las ' + t.hora),
+                ...alarma('-PT2H', 'En 2 horas tenés turno en SB Barber (' + t.hora + ')'),
+                'END:VEVENT', 'END:VCALENDAR'
+            ].join('\r\n');
+            return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics);
+        }
+        const ES_APPLE = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent);
+
         function mostrarExito(nombre) {
             const t = turnoActual;
             document.getElementById('success-details').innerHTML = filasResumen() +
                 '<div class="flex justify-between py-1.5 border-t border-zinc-800 mt-1 pt-2"><span class="text-zinc-400">Cliente</span><span class="font-semibold">'+esc(nombre)+'</span></div>';
-            document.getElementById('cal-btn').href = linkCalendario();
+            // iPhone/Mac: archivo .ics (Calendario de Apple, con los avisos). Resto: Google Calendar.
+            // Abajo queda el otro por si usa el calendario que no le tocó.
+            const btn = document.getElementById('cal-btn'), alt = document.getElementById('cal-alt-btn');
+            const ics = linkICS(nombre), google = linkCalendario();
+            const usar = (a, apple) => {
+                a.href = apple ? ics : google;
+                if (apple) { a.setAttribute('download', 'turno-sbbarber.ics'); a.removeAttribute('target'); }
+                else { a.removeAttribute('download'); a.target = '_blank'; }
+            };
+            usar(btn, ES_APPLE);
+            usar(alt, !ES_APPLE);
+            alt.textContent = ES_APPLE ? '¿Usás Google Calendar?' : 'Otro calendario (.ics)';
             const msg = 'Hola! Tengo turno el '+fechaLegible(t.fecha)+' a las '+t.hora+' con '+t.barbero.nombre+' ('+nombre+') y no voy a poder ir.';
             document.getElementById('wa-aviso-btn').href = 'https://wa.me/'+WHATSAPP_BARBERIA+'?text='+encodeURIComponent(msg);
             const screen = document.getElementById('success-screen');
