@@ -800,7 +800,19 @@ const PRICE_BLOCK_SIZES = {
     md: { main:20, note:10, badge:9 },
     lg: { main:24, note:11, badge:9 }
 };
-function priceBlockHTML(price, size) {
+// Precio en MercadoLibre de los productos que también se venden allá (lo manda /api/catalogo, ver
+// tienda/lib/mlPrecios.js). Se muestra tachado solo si la web por transferencia sale al menos 5% menos.
+let mlPrecios = {};
+function mlComparacionHTML(discounted, mlPrecio, s) {
+    if (!(mlPrecio > 0) || discounted > mlPrecio * 0.95) return '';
+    const pct = Math.round((1 - discounted / mlPrecio) * 100);
+    return `
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+            <span style="font-size:${s.note}px;color:var(--g500);font-weight:600;"><span style="text-decoration:line-through;">$${mlPrecio.toLocaleString('es-AR')}</span> en MercadoLibre</span>
+            <span style="font-size:${s.badge}px;font-weight:900;letter-spacing:.06em;text-transform:uppercase;color:#111;background:#ffe600;padding:2px 6px;">${pct}% menos</span>
+        </div>`;
+}
+function priceBlockHTML(price, size, mlPrecio) {
     const s = PRICE_BLOCK_SIZES[size] || PRICE_BLOCK_SIZES.sm;
     const discounted = Math.round(price*(1-TRANSFER_DISCOUNT));
     return `
@@ -808,6 +820,7 @@ function priceBlockHTML(price, size) {
             <span style="font-size:${s.main}px;font-weight:900;letter-spacing:-.02em;color:#4ade80;">$${discounted.toLocaleString('es-AR')}</span>
             <span style="font-size:${s.badge}px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:#4ade80;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.25);padding:2px 6px;">Transferencia</span>
         </div>
+        ${mlComparacionHTML(discounted, mlPrecio, s)}
         <div style="display:inline-flex;align-items:center;gap:6px;">
             <span style="font-size:${s.note}px;color:var(--g500);font-weight:600;">$${price.toLocaleString('es-AR')} con Mercado Pago</span>
         </div>`;
@@ -1042,8 +1055,8 @@ function openItemDetail(id, type, silent) {
         renderBeforeAfter(p.beforeAfter);
         // sin items
         document.getElementById('item-detail-includes').innerHTML = '';
-        // precio
-        _renderDetailPrice(price);
+        // precio (con el de MercadoLibre tachado si también se vende allá)
+        _renderDetailPrice(price, mlPrecios[p.id]);
         // botón
         const addBtn = document.getElementById('item-detail-add-btn');
         addBtn.disabled = out;
@@ -1073,8 +1086,8 @@ function openItemDetail(id, type, silent) {
     document.title = _dlgTitleName ? `${_dlgTitleName} · SB Barber Tienda` : DEFAULT_TIENDA_TITLE;
 }
 
-function _renderDetailPrice(price) {
-    document.getElementById('item-detail-price').innerHTML = priceBlockHTML(price, 'lg');
+function _renderDetailPrice(price, mlPrecio) {
+    document.getElementById('item-detail-price').innerHTML = priceBlockHTML(price, 'lg', mlPrecio);
 }
 
 function renderBeforeAfter(ba) {
@@ -1536,7 +1549,7 @@ function renderProducts() {
                 <div class="variant-picker" data-pid="${p.id}" onclick="event.stopPropagation();">
                     ${p.variantes.map(v=>`<button type="button" class="variant-opt${(_selectedVariant[p.id]||p.variantes[0])===v?' active':''}" data-v="${v.replace(/"/g,'&quot;')}" onclick="selectVariant(event,'${p.id}','${v.replace(/'/g,"\\'")}')">${v}</button>`).join('')}
                 </div>` : ''}
-                <div style="margin-bottom:10px;margin-top:auto;padding-top:10px;">${priceBlockHTML(price,'sm')}</div>
+                <div style="margin-bottom:10px;margin-top:auto;padding-top:10px;">${priceBlockHTML(price,'sm',mlPrecios[p.id])}</div>
                 <div class="product-footer">
                     <button class="btn-add${out?' btn-soldout':''}" onclick="event.stopPropagation();flyToCart(this.closest('.product-card').querySelector('.product-image-wrap'));addToCart('${p.id}')" ${out?'disabled':''}>
                         ${out ? 'Sin stock' : '+ Agregar'}
@@ -2159,6 +2172,7 @@ async function loadCatalogo() {
         _cacheSet('extraKits', _extraKits);
 
         courseConfig = data.courseConfig || {};
+        mlPrecios = data.mlPrecios || {};
 
         if (data.general && data.general.envioCosto != null) {
             shippingCost = data.general.envioCosto || 0;

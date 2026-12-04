@@ -2,6 +2,7 @@ import { fetchFirestoreDoc, listFirestoreCollection } from '../lib/firestore.js'
 // Estático a propósito: con import() dinámico Vercel no incluía el módulo y la función fallaba
 import pantallaHandler from '../lib/pantalla.js';
 import { conLinks, servirFoto } from '../lib/fotos.js';
+import { preciosML } from '../lib/mlPrecios.js';
 
 // Catálogo dinámico de la tienda (overrides de stock/precio, productos y kits cargados desde el
 // admin, cursos, config de categorías/envíos) servido con caché de borde: durante la ventana de
@@ -14,6 +15,9 @@ export default async function handler(req, res) {
     // Fotos de productos/kits del admin, servidas aparte (ver lib/fotos.js)
     if (req.query?.foto) return servirFoto(req, res).catch(e => { console.error('foto:', e); res.status(500).end(); });
     try {
+        // Precios de ML para el "N% menos que en MercadoLibre" (lib/mlPrecios.js). Nunca frena el catálogo:
+        // si ML tarda más de 2,5 s o falla, va sin comparación.
+        const mlPrecios = Promise.race([preciosML(), new Promise(r => setTimeout(() => r({}), 2500))]).catch(() => ({}));
         const [productosOverride, extraProductos, extraKitsRaw, cursos, general, categorias, envios] = await Promise.all([
             listFirestoreCollection('tienda_productos'),
             listFirestoreCollection('tienda_productos_custom'),
@@ -40,7 +44,8 @@ export default async function handler(req, res) {
             courseConfig,
             general: general || {},
             categorias: categorias || {},
-            envios: envios || {}
+            envios: envios || {},
+            mlPrecios: await mlPrecios
         });
     } catch (e) {
         console.error('catalogo.js error:', e);
