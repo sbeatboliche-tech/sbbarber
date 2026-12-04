@@ -27,8 +27,6 @@
       --text: #f2f2ee;
       --muted: rgba(242,242,238,.5);
       --dim: rgba(242,242,238,.28);
-      --rojo: #b3343f;
-      --azul: #2f4a86;
       --ease: cubic-bezier(.16, 1, .3, 1);
       --gutter: clamp(16px, 5vw, 48px);
       --col: 560px;
@@ -90,15 +88,12 @@
     }
     .btn-chico:hover { background: var(--text); color: var(--bg); border-color: var(--text); }
 
-    /* Progreso de lectura con las rayas del poste */
+    /* Progreso de lectura (blanco liso, sin colores) */
     .poste {
       position: absolute; left: 0; bottom: -1px; height: 2px; width: 100%;
       transform-origin: left; transform: scaleX(0);
-      background: repeating-linear-gradient(-45deg, var(--rojo) 0 8px, #f2f2ee 8px 16px, var(--azul) 16px 24px, #f2f2ee 24px 32px);
-      background-size: 45px 45px;
-      animation: poste 1.2s linear infinite;
+      background: var(--text);
     }
-    @keyframes poste { to { background-position: 45px 0; } }
 
     /* ── Portada ── */
     .portada {
@@ -120,8 +115,6 @@
     .haz:nth-child(1) { left: -6%;  animation: vaiven 11s ease-in-out infinite; }
     .haz:nth-child(2) { left: 38%;  animation: vaiven 14s ease-in-out -4s infinite reverse; opacity: .8; }
     .haz:nth-child(3) { right: -8%; animation: vaiven 12s ease-in-out -7s infinite; }
-    .haz.rojo { background: linear-gradient(to bottom, transparent, rgba(179,52,63,.16) 50%, transparent); }
-    .haz.azul { background: linear-gradient(to bottom, transparent, rgba(47,74,134,.2) 50%, transparent); }
     @keyframes vaiven { 0%,100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
 
     /* Luz que sigue al dedo o al mouse */
@@ -154,7 +147,7 @@
     }
     .anillo { position: absolute; inset: 0; width: 100%; height: 100%; animation: girar 28s linear infinite; overflow: visible; }
     .anillo text { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 10.5px; letter-spacing: .32em; fill: rgba(242,242,238,.55); text-transform: uppercase; }
-    .anillo .estrella { fill: var(--rojo); }
+    .anillo .estrella { fill: var(--text); }
     @keyframes girar { to { transform: rotate(360deg); } }
     /* Aro de luz que late detrás */
     .halo { position: absolute; inset: 12%; border-radius: 50%; border: 1px solid rgba(255,255,255,.12); animation: halo 3.6s ease-out 1.8s infinite; }
@@ -227,14 +220,13 @@
     .turno:hover { border-color: rgba(255,255,255,.35); }
     .turno .franja {
       position: absolute; top: 0; left: 0; right: 0; height: 3px;
-      background: repeating-linear-gradient(-45deg, var(--rojo) 0 8px, #f2f2ee 8px 16px, var(--azul) 16px 24px, #f2f2ee 24px 32px);
-      background-size: 45px 45px; animation: poste 1.2s linear infinite;
+      background: var(--text);
     }
     .turno-arriba { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .turno .grande { font-size: clamp(26px, 7.4vw, 44px); }
     .turno-sub { color: var(--muted); font-size: 13px; margin-top: 10px; display: flex; align-items: center; gap: 8px; }
-    .punto-vivo { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.6); animation: latido 2s ease-out infinite; }
-    @keyframes latido { 0% { box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 100% { box-shadow: 0 0 0 10px rgba(34,197,94,0); } }
+    .punto-vivo { width: 7px; height: 7px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 0 rgba(255,255,255,.5); animation: latido 2s ease-out infinite; }
+    @keyframes latido { 0% { box-shadow: 0 0 0 0 rgba(255,255,255,.45); } 100% { box-shadow: 0 0 0 10px rgba(255,255,255,0); } }
     .circulo {
       width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0;
       display: grid; place-items: center;
@@ -322,7 +314,7 @@
 
   <!-- Portada -->
   <section class="portada" id="portada">
-    <div class="haces" aria-hidden="true"><div class="haz rojo"></div><div class="haz"></div><div class="haz azul"></div></div>
+    <div class="haces" aria-hidden="true"><div class="haz"></div><div class="haz"></div><div class="haz"></div></div>
     <div class="foco" id="foco" aria-hidden="true"></div>
     <div class="logo" id="logo">
       <div class="logo-in">
