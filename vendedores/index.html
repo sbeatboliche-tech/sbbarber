@@ -147,6 +147,19 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const dias = t => Math.floor((Date.now() - t) / 864e5);
 
+  // Lo que viene de una copia restaurada (o del localStorage) se valida campo por campo antes de pintarlo.
+  const num = v => Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : undefined;
+  function limpiarDb(d) {
+    const barberias = (Array.isArray(d?.barberias) ? d.barberias : []).filter(b =>
+      /^[a-z0-9]{1,24}$/.test(b?.id) && /^549\d{10}$/.test(b?.tel) && Object.hasOwn(ESTADOS, b?.estado)
+    ).map(b => ({
+      id: b.id, tel: b.tel, estado: b.estado, nombre: String(b.nombre || '').slice(0, 80), zona: String(b.zona || '').slice(0, 80),
+      alta: num(b.alta) || Date.now(), saludo: num(b.saludo), respuesta: num(b.respuesta), listaEnviada: num(b.listaEnviada),
+      recordatorio: num(b.recordatorio), baja: num(b.baja),
+      compras: (Array.isArray(b.compras) ? b.compras : []).map(c => ({ fecha: num(c?.fecha) || Date.now(), monto: num(c?.monto) || 0 })),
+    }));
+    return { inicio: num(d?.inicio) || Date.now(), barberias };
+  }
   function guardar() { localStorage.setItem(KEY, JSON.stringify(db)); }
   function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 1800); }
 
@@ -336,8 +349,9 @@
     try {
       const d = JSON.parse(await f.text());
       if (!Array.isArray(d.barberias)) throw 0;
-      if (db.barberias.length && !confirm(`Reemplazar las ${db.barberias.length} barberías de este celu por las ${d.barberias.length} de la copia?`)) return;
-      db = d; guardar(); render(); toast('Copia restaurada');
+      const limpia = limpiarDb(d);
+      if (db.barberias.length && !confirm(`Reemplazar las ${db.barberias.length} barberías de este celu por las ${limpia.barberias.length} de la copia?`)) return;
+      db = limpia; guardar(); render(); toast('Copia restaurada');
     } catch { toast('Ese archivo no es una copia válida'); }
   };
 
@@ -346,7 +360,7 @@
   } else {
     localStorage.setItem('sb_vend_panel', vKey);
     document.getElementById('titulo').textContent = 'Hola, ' + VEND.nombre;
-    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.barberias)) db = d; } catch {}
+    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.barberias)) db = limpiarDb(d); } catch {}
     if (!localStorage.getItem(KEY)) guardar();
     document.getElementById('app').hidden = false;
     render();
