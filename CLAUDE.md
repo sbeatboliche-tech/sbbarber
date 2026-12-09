@@ -74,6 +74,10 @@ Precios de servicios: `config_precios/servicios` (`{ servicio: precio }` = efect
 
 `recepcionista/index.html` calcula el cierre diario/semanal a partir de cortes, retiros, propinas y ajustes. Hay atajos de teclado Ctrl+Shift+7 (Tony) y Ctrl+Shift+6 (Stefa) que descuentan $5.000 del "A cobrar" de la semana: se guardan en `ajustes_semanales` (un doc por semana y barbero, idempotente) y el cierre semanal los resta en silencio, sin tocar retiros ni la caja diaria. No mostrar avisos ni filas por estos atajos (fue decisión explícita).
 
+## Lista mayorista y vendedores
+
+`mayorista/index.html` (GitHub Pages) es la lista para barberías (A4 imprimible, fotos en base64: editar con reemplazos puntuales, no leerla entera). Envío gratis desde $50.000 (independiente de `FREE_SHIP_THRESHOLD` de la tienda). Con `?v=nico` queda guardado el vendedor y "Hacer pedido" abre el WhatsApp del local con "vengo de parte de Nico". `vendedores/index.html?v=nico` es el panel del vendedor: barberías a contactar, saludo sin link (rota 3 textos), lista con su link, un recordatorio a los 3 días, ventas y cupo diario (15 la primera semana, después 30). Los datos quedan en el celu del vendedor (`localStorage`, con copia de seguridad en JSON); no toca Firestore. Vendedores nuevos: sumarlos a `VENDEDORES` en las dos páginas.
+
 ## Convenciones del repo
 
 - Antes de trabajar: `git fetch` (el `main` local puede estar atrasado).

@@ -77,6 +77,8 @@
   .cond > div { padding: 3.2mm 4mm; display: flex; flex-direction: column; gap: 1mm; min-width: 0; }
   .cond > div + div { border-left: 1px solid var(--linea); }
   .cond small { font-size: 6.8pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--gris); }
+  .vs-ml { display: inline-block; margin-top: 2.4mm; border: 1.5px solid var(--tinta); border-radius: 99px; padding: .8mm 3mm; font-size: 8.5pt; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+  .vendedor { font-weight: 700; }
   .cond strong { font-weight: 900; font-size: 13pt; letter-spacing: -.02em; line-height: 1.05; }
   .cond span { font-size: 8.5pt; line-height: 1.35; }
   .pie { display: flex; justify-content: space-between; gap: 4mm; font-size: 7.5pt; color: var(--gris); }
@@ -103,8 +105,9 @@
     <div>
       <h1>Lista mayorista</h1>
       <div class="sub">Productos para barberías</div>
+      <div class="vs-ml">Más barato que en MercadoLibre</div>
     </div>
-    <div class="vigencia"><b>Noviembre 2026</b>Precios por unidad<br>Sujetos a stock</div>
+    <div class="vigencia"><b>Diciembre 2026</b>Precios por unidad<br>Sujetos a stock</div>
   </header>
 
   <main class="grilla">
@@ -253,10 +256,11 @@
       <small>Pedidos por WhatsApp</small>
       <strong style="word-spacing:.18em; letter-spacing:0">11&nbsp;7058-3352</strong>
       <span>Pasanos qué productos y cuántas unidades.</span>
+      <span class="vendedor" id="vendedor" hidden></span>
     </div>
     <div>
       <small>Envío</small>
-      <strong>Gratis desde $40.000</strong>
+      <strong>Gratis desde $50.000</strong>
       <span>En compras menores, el envío lo paga el comprador.</span>
     </div>
     <div>
@@ -277,8 +281,21 @@
   .acciones button { font: 700 14px var(--display); background: #0d0d0d; color: #fff; border: 0; border-radius: 999px; padding: 12px 18px; box-shadow: 0 4px 16px rgba(0,0,0,.25); cursor: pointer; }
   @media print { .acciones { display: none; } }
 </style>
-<div class="acciones"><button type="button" onclick="compartir()">Compartir</button><button type="button" onclick="print()">Imprimir / PDF</button></div>
+<div class="acciones"><button type="button" id="btn-pedido" onclick="pedir()">Hacer pedido</button><button type="button" onclick="compartir()">Compartir</button><button type="button" onclick="print()">Imprimir / PDF</button></div>
 <script>
+  // ?v=nico: la lista la mandó un vendedor. Se recuerda en el celu y el pedido por WhatsApp sale "de parte de" él,
+  // así cada venta queda a nombre de su vendedor.
+  const VENDEDORES = { nico: 'Nico' };
+  const WA_PEDIDOS = '5491170583352';
+  let vend = (new URLSearchParams(location.search).get('v') || '').toLowerCase();
+  try { if (VENDEDORES[vend]) localStorage.setItem('sb_vendedor', vend); else vend = localStorage.getItem('sb_vendedor') || ''; } catch {}
+  const nombreVend = VENDEDORES[vend] || '';
+  if (nombreVend) { const el = document.getElementById('vendedor'); el.hidden = false; el.textContent = 'Tu vendedor: ' + nombreVend; }
+  function pedir() {
+    const txt = 'Hola! Quiero hacer un pedido mayorista' + (nombreVend ? ' (vengo de parte de ' + nombreVend + ')' : '') + ':
+';
+    location.href = 'https://wa.me/' + WA_PEDIDOS + '?text=' + encodeURIComponent(txt);
+  }
   function compartir() {
     const datos = { title: 'Lista mayorista SB', url: location.href };
     if (navigator.share) navigator.share(datos).catch(() => {});

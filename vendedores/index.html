@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0a0a0a">
+<title>Vendedores SB</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700;800;900&display=swap">
+<style>
+  /* Panel del vendedor (celu): barberías a contactar, mensajes armados para WhatsApp y seguimiento.
+     Los datos quedan en el celu (localStorage); "Copia de seguridad" los baja en un archivo. */
+  :root { --bg:#0a0a0a; --card:#151515; --linea:#2a2a2a; --txt:#f2f2f2; --gris:#8c8c8c; --display:'Inter Tight','Helvetica Neue',Arial,sans-serif; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--txt); font-family:var(--display);
+         padding: max(16px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 90px max(14px, env(safe-area-inset-left)); }
+  .wrap { max-width: 640px; margin: 0 auto; display:flex; flex-direction:column; gap:14px; }
+  h1 { margin:0; font-size:28px; font-weight:900; letter-spacing:-.03em; text-transform:uppercase; }
+  .sub { color:var(--gris); font-size:14px; margin-top:2px; }
+  .card { background:linear-gradient(180deg,#191919,#121212); border:1px solid var(--linea); border-radius:16px; padding:14px; }
+  .cupo { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .cupo b { font-size:26px; font-weight:900; font-variant-numeric:tabular-nums; }
+  .barra { height:6px; background:#222; border-radius:9px; overflow:hidden; margin-top:8px; }
+  .barra i { display:block; height:100%; background:linear-gradient(90deg,#bbb,#fff); box-shadow:0 0 10px rgba(255,255,255,.5); }
+  .aviso { font-size:13px; color:var(--gris); margin-top:6px; }
+  .aviso.alto { color:#fff; font-weight:700; }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; text-align:center; }
+  .stats div { background:#111; border:1px solid var(--linea); border-radius:12px; padding:8px 4px; }
+  .stats b { display:block; font-size:20px; font-weight:900; }
+  .stats small { font-size:11px; color:var(--gris); text-transform:uppercase; letter-spacing:.06em; }
+  input, textarea, select { width:100%; font:500 16px var(--display); color:var(--txt); background:#0e0e0e; border:1px solid var(--linea); border-radius:10px; padding:11px 12px; }
+  textarea { min-height:90px; }
+  .fila { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { font:700 15px var(--display); border-radius:999px; border:1px solid #3a3a3a; background:#1c1c1c; color:var(--txt); padding:10px 14px; cursor:pointer; }
+  button.pri { background:#f2f2f2; color:#0a0a0a; border-color:#f2f2f2; box-shadow:0 0 14px rgba(255,255,255,.18); }
+  button.chico { font-size:13px; padding:7px 11px; }
+  .tabs { display:flex; gap:6px; overflow-x:auto; padding-bottom:2px; }
+  .tabs button { white-space:nowrap; font-size:13px; padding:8px 12px; }
+  .tabs button.on { background:#f2f2f2; color:#0a0a0a; }
+  .lista { display:flex; flex-direction:column; gap:10px; }
+  .barb { display:flex; flex-direction:column; gap:8px; }
+  .barb .top { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+  .barb .nom { font-weight:800; font-size:17px; letter-spacing:-.01em; }
+  .barb .det { font-size:13px; color:var(--gris); }
+  .estado { font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; border:1px solid #555; border-radius:99px; padding:3px 8px; white-space:nowrap; }
+  .estado.compro { background:#f2f2f2; color:#0a0a0a; border-color:#f2f2f2; }
+  .acc { display:flex; flex-wrap:wrap; gap:6px; }
+  .vacio { text-align:center; color:var(--gris); padding:24px 0; }
+  details summary { cursor:pointer; font-weight:700; }
+  details[open] summary { margin-bottom:10px; }
+  .pie { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+  .toast { position:fixed; left:50%; bottom:20px; transform:translateX(-50%); background:#f2f2f2; color:#0a0a0a; font-weight:700; padding:10px 16px; border-radius:99px; opacity:0; transition:opacity .2s; pointer-events:none; }
+  .toast.on { opacity:1; }
+  .reglas { font-size:13px; color:var(--gris); line-height:1.5; margin:0; padding-left:18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="titulo">Vendedores SB</h1>
+    <div class="sub">Lista mayorista para barberías</div>
+  </header>
+
+  <div id="app" hidden>
+    <div class="wrap" style="gap:14px">
+      <section class="card">
+        <div class="cupo"><span>Saludos mandados hoy</span><b id="hoy">0</b></div>
+        <div class="barra"><i id="barra" style="width:0"></i></div>
+        <div class="aviso" id="aviso"></div>
+      </section>
+
+      <section class="stats" id="stats"></section>
+
+      <details class="card" id="agregar">
+        <summary>+ Agregar barberías</summary>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <input id="f-nombre" placeholder="Nombre de la barbería" autocomplete="off">
+          <div class="fila">
+            <input id="f-tel" placeholder="WhatsApp (ej. 11 2345-6789)" inputmode="tel" autocomplete="off">
+            <input id="f-zona" placeholder="Zona / Instagram" autocomplete="off">
+          </div>
+          <button class="pri" onclick="agregarUna()">Agregar</button>
+          <div class="sub" style="margin-top:6px">O pegá varias, una por línea: <i>nombre, teléfono, zona</i></div>
+          <textarea id="f-varias" placeholder="Barbería Lo de Juan, 11 2345-6789, Flores&#10;King Barber, 11 3456-7890, Caballito"></textarea>
+          <button onclick="agregarVarias()">Agregar todas</button>
+        </div>
+      </details>
+
+      <nav class="tabs" id="tabs"></nav>
+      <input id="buscar" placeholder="Buscar" oninput="render()" autocomplete="off">
+      <section class="lista" id="lista"></section>
+
+      <details class="card">
+        <summary>Cómo escribir sin que te bloqueen el número</summary>
+        <ul class="reglas">
+          <li>Usá tu propio WhatsApp Business, nunca el del local.</li>
+          <li>Primera semana: hasta 15 saludos por día. Después, hasta 30.</li>
+          <li>El primer mensaje va sin link: la lista se manda recién cuando contestan.</li>
+          <li>Solo números que la barbería publica (Instagram, Google Maps).</li>
+          <li>Si dicen que no, marcalo y no se les vuelve a escribir.</li>
+          <li>Un solo recordatorio si no contestan, a los 3 días.</li>
+        </ul>
+      </details>
+
+      <div class="pie">
+        <button onclick="mandarResumen()">Mandar resumen a SB</button>
+        <button onclick="backup()">Copia de seguridad</button>
+        <label><button onclick="document.getElementById('f-restaurar').click()">Restaurar copia</button><input type="file" id="f-restaurar" accept=".json" hidden onchange="restaurar(this.files[0])"></label>
+      </div>
+    </div>
+  </div>
+
+  <div id="sin-vendedor" class="card" hidden>Este link no es de ningún vendedor. Pedile el tuyo a SB Barber.</div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  // Vendedores: clave = lo que va en ?v= (también en la lista mayorista, para saber de quién es cada pedido).
+  const VENDEDORES = { nico: { nombre: 'Nico' } };
+  const WA_SB = '5491170583352';               // WhatsApp del local (pedidos y resúmenes)
+  const LISTA = 'https://sbbarber.com.ar/mayorista/';
+  const CUPO_DIA = 30, CUPO_PRIMERA_SEMANA = 15, DIAS_RECORDATORIO = 3;
+
+  const ESTADOS = {
+    nuevo:     'Para escribir',
+    escrito:   'Saludo enviado',
+    respondio: 'Respondió',
+    lista:     'Lista enviada',
+    compro:    'Compró',
+    no:        'No le interesa',
+  };
+  const TABS = [
+    ['nuevo', 'Para escribir'], ['seguir', 'Para seguir'], ['escrito', 'Esperando'],
+    ['lista', 'Con lista'], ['compro', 'Compraron'], ['no', 'No'], ['todas', 'Todas'],
+  ];
+
+  const vKey = (new URLSearchParams(location.search).get('v') || localStorage.getItem('sb_vend_panel') || '').toLowerCase();
+  const VEND = VENDEDORES[vKey];
+  const KEY = 'sb_vendedor_' + vKey;
+  let tab = 'nuevo';
+  let db = { inicio: Date.now(), barberias: [] };
+
+  const hoyStr = (t = Date.now()) => new Date(t).toLocaleDateString('sv-SE');
+  const plata = n => '$' + (Number(n) || 0).toLocaleString('es-AR');
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const dias = t => Math.floor((Date.now() - t) / 864e5);
+
+  function guardar() { localStorage.setItem(KEY, JSON.stringify(db)); }
+  function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 1800); }
+
+  // Teléfono argentino a formato wa.me (549 + área + número, sin 0 ni 15).
+  function normalizarTel(raw) {
+    let d = String(raw || '').replace(/\D/g, '');
+    if (d.startsWith('549')) d = d.slice(3);
+    else if (d.startsWith('54')) d = d.slice(2);
+    d = d.replace(/^0/, '');
+    if (d.length === 12 && /^(\d{2,4})15/.test(d)) { // 11 15 2345-6789 → 11 2345-6789
+      for (const a of [2, 3, 4]) if (d.slice(a, a + 2) === '15' && d.length - 2 === 10) { d = d.slice(0, a) + d.slice(a + 2); break; }
+    }
+    if (d.length === 8) d = '11' + d;            // número de CABA sin característica
+    return d.length === 10 ? '549' + d : '';
+  }
+  const mostrarTel = t => { const d = (t || '').slice(3); return d.startsWith('11') ? `11 ${d.slice(2, 6)}-${d.slice(6)}` : d ? `${d.slice(0, 3)} ${d.slice(3, 6)}-${d.slice(6)}` : ''; };
+
+  // ---- Mensajes ----
+  const SALUDOS = [
+    n => `Hola${n}! ¿Cómo andan? Soy ${VEND.nombre}, de SB Barber. Vendemos insumos para barberías a precio mayorista, más barato que en MercadoLibre y con envío gratis desde $50.000. ¿Les paso la lista?`,
+    n => `Buenas${n}! Te escribe ${VEND.nombre} de SB Barber (barbería en Parque Chacabuco). Tenemos after shave, spray 5 en 1, cubre cuellos, alfombras y más, a precio mayorista: más barato que en MercadoLibre y envío gratis en compras desde $50.000. ¿Te paso la lista de precios?`,
+    n => `Hola${n}, ¿qué tal? Soy ${VEND.nombre}, de SB Barber. Les ofrezco productos para la barbería a precio mayorista, más barato que en MercadoLibre, y el envío es gratis desde $50.000. ¿Querés que te mande la lista?`,
+  ];
+  const msgLista = () => `Genial! Acá tenés la lista mayorista con fotos y precios:\n${LISTA}?v=${vKey}\n\nEstá más barato que en MercadoLibre. Envío gratis desde $50.000 (en compras menores lo paga el comprador) y retiro sin cargo en Parque Chacabuco. Pasame qué productos y cuántos querés y te armo el pedido.`;
+  const msgRecordatorio = b => b.estado === 'lista'
+    ? `Hola! ¿Pudiste ver la lista? Si querés te armo el pedido. Te recuerdo que desde $50.000 el envío es gratis.`
+    : `Hola! ¿Pudiste ver mi mensaje? Te puedo pasar la lista mayorista de SB Barber, está más barato que en MercadoLibre y el envío es gratis desde $50.000.`;
+
+  function abrirWA(b, texto) {
+    window.open('https://wa.me/' + b.tel + '?text=' + encodeURIComponent(texto), '_blank');
+  }
+
+  // ---- Acciones ----
+  window.saludar = id => {
+    const b = buscar(id); if (!b) return;
+    const n = b.nombre ? ' ' + b.nombre.split(/\s+/).slice(0, 3).join(' ') : '';
+    const i = db.barberias.filter(x => x.saludo).length % SALUDOS.length; // va rotando el texto
+    abrirWA(b, SALUDOS[i](n));
+    Object.assign(b, { estado: 'escrito', saludo: Date.now() }); guardar(); render();
+  };
+  window.respondio = id => { const b = buscar(id); b.estado = 'respondio'; b.respuesta = Date.now(); guardar(); render(); };
+  window.mandarLista = id => {
+    const b = buscar(id); abrirWA(b, msgLista());
+    Object.assign(b, { estado: 'lista', listaEnviada: Date.now(), respuesta: b.respuesta || Date.now() }); guardar(); render();
+  };
+  window.recordar = id => { const b = buscar(id); abrirWA(b, msgRecordatorio(b)); b.recordatorio = Date.now(); guardar(); render(); };
+  window.chat = id => { const b = buscar(id); window.open('https://wa.me/' + b.tel, '_blank'); };
+  window.compro = id => {
+    const b = buscar(id);
+    const m = prompt('¿Cuánto compró? (en pesos)', b.compras?.length ? '' : '50000');
+    if (m === null) return;
+    const monto = Number(String(m).replace(/\D/g, '')) || 0;
+    b.compras = [...(b.compras || []), { fecha: Date.now(), monto }];
+    b.estado = 'compro'; guardar(); render(); toast('Venta anotada: ' + plata(monto));
+  };
+  window.noInteresa = id => { const b = buscar(id); b.estado = 'no'; b.baja = Date.now(); guardar(); render(); };
+  window.borrar = id => {
+    const b = buscar(id);
+    if (!confirm(`¿Borrar ${b.nombre || mostrarTel(b.tel)} de la lista?`)) return;
+    db.barberias = db.barberias.filter(x => x.id !== id); guardar(); render();
+  };
+  const buscar = id => db.barberias.find(x => x.id === id);
+
+  function agregar(nombre, telRaw, zona) {
+    const tel = normalizarTel(telRaw);
+    if (!tel) return 'mal';
+    if (db.barberias.some(x => x.tel === tel)) return 'repetida';
+    db.barberias.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), nombre: nombre.trim(), tel, zona: (zona || '').trim(), estado: 'nuevo', alta: Date.now() });
+    return 'ok';
+  }
+  window.agregarUna = () => {
+    const n = document.getElementById('f-nombre'), t = document.getElementById('f-tel'), z = document.getElementById('f-zona');
+    const r = agregar(n.value, t.value, z.value);
+    if (r === 'mal') return toast('Revisá el teléfono');
+    if (r === 'repetida') return toast('Esa barbería ya está en la lista');
+    n.value = t.value = z.value = ''; guardar(); tab = 'nuevo'; render(); toast('Agregada'); n.focus();
+  };
+  window.agregarVarias = () => {
+    const ta = document.getElementById('f-varias');
+    let ok = 0, rep = 0; const malas = [];
+    ta.value.split('\n').map(l => l.trim()).filter(Boolean).forEach(l => {
+      const partes = l.split(/[,;\t]/).map(x => x.trim());
+      const iTel = partes.findIndex(p => p.replace(/\D/g, '').length >= 8);
+      if (iTel < 0) return malas.push(l);
+      const tel = partes.splice(iTel, 1)[0];
+      const r = agregar(partes[0] || '', tel, partes.slice(1).join(', '));
+      if (r === 'ok') ok++; else if (r === 'repetida') rep++; else malas.push(l);
+    });
+    ta.value = malas.join('\n'); guardar(); tab = 'nuevo'; render();
+    toast(`${ok} agregadas` + (rep ? ` · ${rep} repetidas` : '') + (malas.length ? ` · ${malas.length} con error` : ''));
+  };
+
+  // ---- Pantalla ----
+  const paraSeguir = b => (b.estado === 'escrito' || b.estado === 'lista') && !b.recordatorio
+    && dias(b.estado === 'lista' ? b.listaEnviada : b.saludo) >= DIAS_RECORDATORIO;
+
+  function filtrar() {
+    const q = document.getElementById('buscar').value.trim().toLowerCase();
+    let l = db.barberias.filter(b =>
+      tab === 'todas' ? true : tab === 'seguir' ? paraSeguir(b) : tab === 'escrito' ? (b.estado === 'escrito' || b.estado === 'respondio') : b.estado === tab);
+    if (q) l = l.filter(b => (b.nombre + ' ' + b.zona + ' ' + b.tel).toLowerCase().includes(q));
+    return l.sort((a, b) => (b.respuesta || b.saludo || b.alta) - (a.respuesta || a.saludo || a.alta));
+  }
+
+  function acciones(b) {
+    const id = `'${b.id}'`;
+    const btn = (txt, fn, pri) => `<button class="chico${pri ? ' pri' : ''}" onclick="${fn}(${id})">${txt}</button>`;
+    const out = [];
+    if (b.estado === 'nuevo') out.push(btn('Mandar saludo', 'saludar', 1));
+    if (b.estado === 'escrito') out.push(btn('Respondió', 'respondio', 1));
+    if (b.estado === 'escrito' || b.estado === 'respondio') out.push(btn('Mandar lista', 'mandarLista', b.estado === 'respondio'));
+    if (paraSeguir(b)) out.push(btn('Recordatorio', 'recordar'));
+    if (b.estado === 'lista' || b.estado === 'compro') out.push(btn(b.estado === 'compro' ? 'Otra compra' : 'Compró', 'compro', b.estado === 'lista'));
+    if (b.estado !== 'nuevo') out.push(btn('Abrir chat', 'chat'));
+    if (!['no', 'compro'].includes(b.estado)) out.push(btn('No le interesa', 'noInteresa'));
+    out.push(btn('Borrar', 'borrar'));
+    return out.join('');
+  }
+
+  function detalle(b) {
+    const p = [mostrarTel(b.tel)];
+    if (b.zona) p.push(esc(b.zona));
+    if (b.estado === 'escrito') p.push(`saludo hace ${dias(b.saludo)} d`);
+    if (b.estado === 'lista') p.push(`lista hace ${dias(b.listaEnviada)} d`);
+    if (b.recordatorio) p.push('recordatorio enviado');
+    if (b.compras?.length) p.push(`compró ${plata(b.compras.reduce((s, c) => s + c.monto, 0))}`);
+    return p.join(' · ');
+  }
+
+  function render() {
+    const hoy = hoyStr();
+    const nHoy = db.barberias.filter(b => b.saludo && hoyStr(b.saludo) === hoy).length;
+    const cupo = dias(db.inicio) < 7 ? CUPO_PRIMERA_SEMANA : CUPO_DIA;
+    document.getElementById('hoy').textContent = `${nHoy} / ${cupo}`;
+    document.getElementById('barra').style.width = Math.min(100, nHoy / cupo * 100) + '%';
+    const av = document.getElementById('aviso');
+    av.className = 'aviso' + (nHoy >= cupo ? ' alto' : '');
+    av.textContent = nHoy >= cupo ? 'Llegaste al cupo de hoy: seguí mañana para cuidar tu número.'
+      : dias(db.inicio) < 7 ? 'Primera semana: de a poco, así WhatsApp no marca el número.' : 'Contestá rápido a los que responden: ahí se vende.';
+
+    const cuenta = e => db.barberias.filter(b => b.estado === e).length;
+    const ventas = db.barberias.reduce((s, b) => s + (b.compras || []).reduce((x, c) => x + c.monto, 0), 0);
+    const escritas = db.barberias.filter(b => b.saludo).length;
+    const resp = db.barberias.filter(b => b.respuesta).length;
+    document.getElementById('stats').innerHTML = [
+      [escritas, 'Escritas'], [resp, 'Respondieron'], [cuenta('compro'), 'Compraron'], [plata(ventas).replace('$', '$ '), 'Vendido'],
+    ].map(([v, t]) => `<div><b>${v}</b><small>${t}</small></div>`).join('');
+
+    document.getElementById('tabs').innerHTML = TABS.map(([k, t]) => {
+      const n = k === 'todas' ? db.barberias.length : k === 'seguir' ? db.barberias.filter(paraSeguir).length
+        : k === 'escrito' ? cuenta('escrito') + cuenta('respondio') : cuenta(k);
+      return `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';render()">${t} ${n}</button>`;
+    }).join('');
+
+    const l = filtrar();
+    document.getElementById('lista').innerHTML = l.length ? l.map(b => `
+      <article class="card barb">
+        <div class="top"><div><div class="nom">${esc(b.nombre) || 'Sin nombre'}</div><div class="det">${detalle(b)}</div></div>
+          <span class="estado ${b.estado}">${ESTADOS[b.estado]}</span></div>
+        <div class="acc">${acciones(b)}</div>
+      </article>`).join('')
+      : `<div class="vacio">${db.barberias.length ? 'No hay barberías acá.' : 'Agregá barberías arriba para empezar.'}</div>`;
+  }
+
+  window.mandarResumen = () => {
+    const desde = Date.now() - 7 * 864e5;
+    const en = (t) => t && t >= desde;
+    const comprasSemana = db.barberias.flatMap(b => (b.compras || []).filter(c => en(c.fecha)).map(c => ({ ...c, nombre: b.nombre })));
+    const txt = [
+      `Resumen de ${VEND.nombre} (últimos 7 días)`,
+      `Saludos: ${db.barberias.filter(b => en(b.saludo)).length}`,
+      `Respondieron: ${db.barberias.filter(b => en(b.respuesta)).length}`,
+      `Listas enviadas: ${db.barberias.filter(b => en(b.listaEnviada)).length}`,
+      `Ventas: ${comprasSemana.length} por ${plata(comprasSemana.reduce((s, c) => s + c.monto, 0))}`,
+      ...comprasSemana.map(c => `- ${c.nombre || 'Sin nombre'}: ${plata(c.monto)}`),
+      `Total de barberías en la lista: ${db.barberias.length}`,
+    ].join('\n');
+    window.open('https://wa.me/' + WA_SB + '?text=' + encodeURIComponent(txt), '_blank');
+  };
+  window.backup = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' }));
+    a.download = `barberias-${vKey}-${hoyStr()}.json`; a.click();
+  };
+  window.restaurar = async f => {
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (!Array.isArray(d.barberias)) throw 0;
+      if (db.barberias.length && !confirm(`Reemplazar las ${db.barberias.length} barberías de este celu por las ${d.barberias.length} de la copia?`)) return;
+      db = d; guardar(); render(); toast('Copia restaurada');
+    } catch { toast('Ese archivo no es una copia válida'); }
+  };
+
+  if (!VEND) {
+    document.getElementById('sin-vendedor').hidden = false;
+  } else {
+    localStorage.setItem('sb_vend_panel', vKey);
+    document.getElementById('titulo').textContent = 'Hola, ' + VEND.nombre;
+    try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && Array.isArray(d.barberias)) db = d; } catch {}
+    if (!localStorage.getItem(KEY)) guardar();
+    document.getElementById('app').hidden = false;
+    render();
+  }
+</script>
+</body>
+</html>
