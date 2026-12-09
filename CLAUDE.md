@@ -76,7 +76,7 @@ Precios de servicios: `config_precios/servicios` (`{ servicio: precio }` = efect
 
 ## Lista mayorista y vendedores
 
-`mayorista/index.html` (GitHub Pages) es la lista para barberías (A4 imprimible, fotos en base64: editar con reemplazos puntuales, no leerla entera). Envío gratis desde $50.000 (independiente de `FREE_SHIP_THRESHOLD` de la tienda). Con `?v=nico` queda guardado el vendedor y "Hacer pedido" abre el WhatsApp del local con "vengo de parte de Nico". `vendedores/index.html?v=nico` es el panel del vendedor: barberías a contactar, saludo sin link (rota 3 textos), lista con su link, un recordatorio a los 3 días, ventas y cupo diario (15 la primera semana, después 30). Los datos quedan en el celu del vendedor (`localStorage`, con copia de seguridad en JSON); no toca Firestore. Vendedores nuevos: sumarlos a `VENDEDORES` en las dos páginas.
+`mayorista/index.html` (GitHub Pages) es la lista para barberías (A4 imprimible, fotos en base64: editar con reemplazos puntuales, no leerla entera). Envío gratis desde $50.000 (independiente de `FREE_SHIP_THRESHOLD` de la tienda). Con `?v=nico` queda guardado el vendedor y "Hacer pedido" abre el WhatsApp del vendedor (`wa` en `VENDEDORES`; sin vendedor, el del local) con "vengo de parte de Nico". `vendedores/index.html?v=nico` es el panel del vendedor: barberías a contactar, saludo sin link (rota 3 textos), lista con su link, un recordatorio a los 3 días, ventas y cupo diario (15 la primera semana, después 30). Los datos quedan en el celu del vendedor (`localStorage`, con copia de seguridad en JSON); no toca Firestore. Vendedores nuevos: sumarlos a `VENDEDORES` en las dos páginas.
 
 ## Convenciones del repo
 

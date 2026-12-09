@@ -285,16 +285,15 @@
 <script>
   // ?v=nico: la lista la mandó un vendedor. Se recuerda en el celu y el pedido por WhatsApp sale "de parte de" él,
   // así cada venta queda a nombre de su vendedor.
-  const VENDEDORES = { nico: 'Nico' };
+  const VENDEDORES = { nico: { nombre: 'Nico', wa: '5492944668134' } };
   const WA_PEDIDOS = '5491170583352';
   let vend = (new URLSearchParams(location.search).get('v') || '').toLowerCase();
   try { if (VENDEDORES[vend]) localStorage.setItem('sb_vendedor', vend); else vend = localStorage.getItem('sb_vendedor') || ''; } catch {}
-  const nombreVend = VENDEDORES[vend] || '';
-  if (nombreVend) { const el = document.getElementById('vendedor'); el.hidden = false; el.textContent = 'Tu vendedor: ' + nombreVend; }
+  const nombreVend = VENDEDORES[vend]?.nombre || '';
+  if (nombreVend) { const el = document.getElementById('vendedor'); el.hidden = false; el.textContent = 'Tu vendedor: ' + nombreVend + ' · ' + VENDEDORES[vend].wa.slice(3).replace(/^(\d{3})(\d{3})/, '$1 $2-'); }
   function pedir() {
-    const txt = 'Hola! Quiero hacer un pedido mayorista' + (nombreVend ? ' (vengo de parte de ' + nombreVend + ')' : '') + ':
-';
-    location.href = 'https://wa.me/' + WA_PEDIDOS + '?text=' + encodeURIComponent(txt);
+    const txt = 'Hola! Quiero hacer un pedido mayorista' + (nombreVend ? ' (vengo de parte de ' + nombreVend + ')' : '') + ':' + String.fromCharCode(10);
+    location.href = 'https://wa.me/' + (VENDEDORES[vend]?.wa || WA_PEDIDOS) + '?text=' + encodeURIComponent(txt);
   }
   function compartir() {
     const datos = { title: 'Lista mayorista SB', url: location.href };
