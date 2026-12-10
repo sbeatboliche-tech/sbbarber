@@ -1,62 +1,641 @@
-[
- {
-  "video": "reel01.mp4",
-  "texto": "Corte Tendencia 🔥 MARACA 2.0 ❄️🇧🇷",
-  "barbero": "sannti_barber"
- },
- {
-  "video": "reel02.mp4",
-  "texto": "Cada corte, un resultado. ✂️ Detalles que hacen la diferencia y estilos que hablan por sí solos.",
-  "barbero": ""
- },
- {
-  "video": "reel03.mp4",
-  "texto": "EL COLOR ESTÁ DE VUELTA EN SB BARBER. Mucha personalidad y un resultado que claramente no pasa desapercibido😮‍",
-  "barbero": ""
- },
- {
-  "video": "reel04.mp4",
-  "texto": "Así es un buen proceso y resultado en SB BARBER. Te mostramos el proceso completo para que veas todos los deta",
-  "barbero": ""
- },
- {
-  "video": "reel05.mp4",
-  "texto": "Cerramos este Sábado con un tremendo degradé de @stefa.acosta_ 🚀🙌🏼 Otra semana terminada, gracias a todos por ",
-  "barbero": "stefa.acosta_"
- },
- {
-  "video": "reel06.mp4",
-  "texto": "Otra semana más en SB STUDIO🤩 Cortes prolijos, con detalles y bien hechos.",
-  "barbero": ""
- },
- {
-  "video": "reel07.mp4",
-  "texto": "Un buen diseño que se fue esta semana 🤩🤩",
-  "barbero": ""
- },
- {
-  "video": "reel08.mp4",
-  "texto": "Efectivamente si, son semanas de CAMBIOS. Te esperamos para que vengas a hacerte el tuyo en SB.",
-  "barbero": ""
- },
- {
-  "video": "reel09.mp4",
-  "texto": "Y si, una vez más @anthony_german23 haciendo magia ✂️ Precisión, técnica y atención en CADA DETALLE🫡",
-  "barbero": "anthony_german23"
- },
- {
-  "video": "reel10.mp4",
-  "texto": "Barber collab 🤝🏼🔥 Cuando se juntan @anthony_german23 y @sannti_barber pasan estas cosas 😮‍💨",
-  "barbero": "anthony_german23"
- },
- {
-  "video": "reel11.mp4",
-  "texto": "Confiar en tu barbero, es otro nivel. 🫡 Vos te sientas, nosotros nos encargamos del resto🙌🏼",
-  "barbero": ""
- },
- {
-  "video": "reel12.mp4",
-  "texto": "Un poco de uno de nuestros últimos cortes de ésta semana 🙌🏼🤩",
-  "barbero": ""
- }
-]
+{
+ "grilla": [
+  {
+   "tipo": "foto",
+   "img": "g/18084518333721253.jpg",
+   "texto": "Un barbero, cuatro estilos y muchas formas de encontrar tu próximo corte ✂️💈 ¿Cuál de estos te harías?",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18113385575214881.jpg",
+   "texto": "Efectivamente si, son semanas de CAMBIOS. Te esperamos para que vengas a hacerte el tuyo en SB.",
+   "barbero": "",
+   "video": "v/18113385575214881.mp4"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18129281453289660.jpg",
+   "texto": "Corte Tendencia 🔥 MARACA 2.0 ❄️🇧🇷",
+   "barbero": "sannti_barber",
+   "video": "v/18129281453289660.mp4"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18108640085007900.jpg",
+   "texto": "Cada ángulo refleja el cuidado de un trabajo a medida. Tu próximo corte, en SB STUDIO.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17926591002443524.jpg",
+   "texto": "Mismo corte pero diferentes resultados? Si. Muchas cosas influyen a la hora de realizar un corte: tipo de pelo, largo, c",
+   "barbero": "",
+   "video": "v/17926591002443524.mp4"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18499529728108914.jpg",
+   "texto": "El estilo está en los detalles. Precisión en cada movimiento.",
+   "barbero": "",
+   "video": "v/18499529728108914.mp4"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18106064885200315.jpg",
+   "texto": "Un corte pensado para destacar, cuidando cada detalle y manteniendo un acabado impecable. Deslizá y mirá el resultado.",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18096427520654413.jpg",
+   "texto": "Un barbero, cuatro cortes y la misma atención en cada detalle. 💈 Distintos estilos, el sello de SB en cada uno.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18116471963085217.jpg",
+   "texto": "EL COLOR ESTÁ DE VUELTA EN SB BARBER. Mucha personalidad y un resultado que claramente no pasa desapercibido😮‍💨",
+   "barbero": "",
+   "video": "v/18116471963085217.mp4"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17902222356604751.jpg",
+   "texto": "Global + corte + diseño = corte perfecto🚀 Que opinan? 😮‍💨",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18115171268277129.jpg",
+   "texto": "Y si, una vez más @anthony_german23 haciendo magia ✂️ Precisión, técnica y atención en CADA DETALLE🫡",
+   "barbero": "anthony_german23",
+   "video": "v/18115171268277129.mp4"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18107596670615896.jpg",
+   "texto": "Resultados que 😮‍💨 Cada detalle cuenta para lograr un resultado que marque la diferencia⚡️",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17928279543423592.jpg",
+   "texto": "Cada corte, un resultado. ✂️ Detalles que hacen la diferencia y estilos que hablan por sí solos.",
+   "barbero": "",
+   "video": "v/17928279543423592.mp4"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18107727605230410.jpg",
+   "texto": "Un diseño que suma carácter al corte. ✂️ Precisión, detalle y un resultado que habla por sí solo 😮‍💨",
+   "barbero": "stefa.acosta_"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17908037601481637.jpg",
+   "texto": "Tu corte. Tu estilo. Tu momento. ✂️ En SB nos encargamos del resto. 🔥",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17908021305480652.jpg",
+   "texto": "Barber collab 🤝🏼🔥 Cuando se juntan @anthony_german23 y @sannti_barber pasan estas cosas 😮‍💨",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18155044963518853.jpg",
+   "texto": "Estuvimos repartiendo 25% OFF por Parque Chacabuco y haciendo una pregunta que pude debatirse mucho podría decirse? Cort",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18096595202451753.jpg",
+   "texto": "¿No sabés qué producto usar para tu pelo? 👀💈 Cada producto tiene su momento y su función. En este reel te mostramos para",
+   "barbero": "sbbarber.shop"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18113322371469145.jpg",
+   "texto": "Otra semana más en SB STUDIO🤩 Cortes prolijos, con detalles y bien hechos.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18175226677389801.jpg",
+   "texto": "Época de cambios? 👀",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17921940888427982.jpg",
+   "texto": "La mano de @anthony_german23 dando cátedra? La respuesta es un rotundo SI. QUEDAN POCOS TURNOS PARA EL FINDE 🔥",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18040230059832535.jpg",
+   "texto": "SB TE ESTÁ BUSCANDO. 💈 Estamos sumando barberos a nuestro equipo.",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18150046087550866.jpg",
+   "texto": "Un corte tranqui, pero bien laburado 💈 Buen degradé, arriba acomodado y detalles que hacen la diferencia.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18485758348104173.jpg",
+   "texto": "creo que estaba un poco sucia la cámara 🧐",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18401497768095514.jpg",
+   "texto": "Así es un buen proceso y resultado en SB BARBER. Te mostramos el proceso completo para que veas todos los detalles que p",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18006158570960997.jpg",
+   "texto": "Un buen corte se nota desde cualquier ángulo. 💈 Detalles prolijos, terminaciones limpias y un resultado que quedó así. 🤝",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17976988401102749.jpg",
+   "texto": "Cualquier cosa, el jefe no está 😂",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18106987990878082.jpg",
+   "texto": "Otro corte con lujo de detalles de la mano de @r.maxi_gomezz 🔥 Ya pueden sacar su turno para la semana que viene 💈✂️",
+   "barbero": "r.maxi_gomezz"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18119701432912334.jpg",
+   "texto": "Y para la de 3L créanme que también 🤪",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18005876033967641.jpg",
+   "texto": "deslizá y mira uno de los mejores cortes de esta semana 🔥 Gracias a todos por venir, los esperamos la semana que viene d",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18100766810262521.jpg",
+   "texto": "El resultado se disfruta, pero el proceso lo es todo. 💈✂️ Deslizá para ver cómo trabajamos cada detalle 🫡",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18116473213728469.jpg",
+   "texto": "Si los barberos no vienen ésta semana es porque siguen barriendo…",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18122225896796599.jpg",
+   "texto": "El cambio habla por sí solo 💈✂️ Entró de una forma y salió en su mejor versión🔥",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18114433136305097.jpg",
+   "texto": "Felicitaciones bro 🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17939432907324384.jpg",
+   "texto": "El verdadero sonido ambiente en SB 😂 Peeero, los cortes salen impecables SIEMPRE✂️",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17892121062592413.jpg",
+   "texto": "Detalles que hablan SOLOS 👀 Reservá tu turno para la semana que viene por nuestro link de whatsapp 🙌🏼🤩",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18076753955680260.jpg",
+   "texto": "Un corte BIEN hecho se nota en cada detalle 🔥 Deslizá para ver cada ángulo de éste corte 😏",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17947003296227234.jpg",
+   "texto": "Confiar en tu barbero, es otro nivel. 🫡 Vos te sientas, nosotros nos encargamos del resto🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18182086060402867.jpg",
+   "texto": "Éste estreno no es para cualquiera. Tensión.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18122077966685545.jpg",
+   "texto": "Cerrando otra semana más 🤩 Los esperamos a todos la semana que viene de Martes a Sábado de 11:00 a 20:00hs 🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18466326919129978.jpg",
+   "texto": "@r.maxi_gomezz haciendo de las suyas un día cualquiera 😮‍💨 ⚠️ QUEDAN POCOS TURNOS PARA MAÑANA ⚠️",
+   "barbero": "r.maxi_gomezz"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17866624605586319.jpg",
+   "texto": "Cerramos este Sábado con un tremendo degradé de @stefa.acosta_ 🚀🙌🏼 Otra semana terminada, gracias a todos por venir y lo",
+   "barbero": "stefa.acosta_"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17859800547662612.jpg",
+   "texto": "Un poco de uno de nuestros últimos cortes de ésta semana 🙌🏼🤩",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18140519911553955.jpg",
+   "texto": "Los detalles y un degradé que es una completa LOCURA 😮‍💨",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18001212215958860.jpg",
+   "texto": "Un antes y después que 🤩🤩",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18604788280012295.jpg",
+   "texto": "Un buen diseño que se fue esta semana 🤩🤩",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18026556674836831.jpg",
+   "texto": "",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18114198200498866.jpg",
+   "texto": "No podíamos no compartirles el proceso de este corte 🙌🏼 Gracias a todos por venir ésta semana! Los esperamos la semana q",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18111795926490719.jpg",
+   "texto": "La PERFECCIÓN de este corte no tiene explicación 😮‍💨👏🏻",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18084859082181583.jpg",
+   "texto": "Viste lo que es este corte? Vos también podes tenerlo, SI 😮‍💨",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18179156110395970.jpg",
+   "texto": "Para que termines la semana viendo la calidad y lo increíbles que son nuestros cortes 🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17943981888230312.jpg",
+   "texto": "LO CU RA la mano que tienen nuestros barberos😮‍💨 Turnos para el finde YA disponibles 🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18139118536557556.jpg",
+   "texto": "Nos teníamos que ir rápido 🙂",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18120982780739579.jpg",
+   "texto": "Increíble la mano que tiene @anthony_german23 🤩 Quedan pocos turnos para este finde, aprovechen porque VUELAAN 🤟🏼🚀",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17890322658376818.jpg",
+   "texto": "permiso, terminó mi turno 👋🏻",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17860876227636561.jpg",
+   "texto": "este antes y después es una cosa de locos, permiso😮‍💨",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18103981076057112.jpg",
+   "texto": "Desliza para ver el proceso en fotos de @r.maxi_gomezz 🚀🤩",
+   "barbero": "r.maxi_gomezz"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18080292029442155.jpg",
+   "texto": "a pura máquina y tijera 🚀✂️ Quedan POCOS turnos para este findeee 🫣",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17857878258649251.jpg",
+   "texto": "Cositas de @stefa.acosta_ 🚀✂️",
+   "barbero": "stefa.acosta_"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18375106597160574.jpg",
+   "texto": "Las cosas como son.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18125017024718953.jpg",
+   "texto": "BASTA de estas peleas, como se para esto? 🫠",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18423253165130318.jpg",
+   "texto": "había que rebuscársela.",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17947532457169977.jpg",
+   "texto": "Desliza para ver otra obra de arte hecha por @anthony_german23 🚀",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17849153475696252.jpg",
+   "texto": "Procesos que SI 😮‍💨 @anthony_german23 siempre con la mejor ✂️🚀",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17915790420165464.jpg",
+   "texto": "cositas de @anthony_german23 💥🚀",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18090584348224514.jpg",
+   "texto": "Aprender un buen degradé no es magia, es técnica ✂️ Acá te mostramos cómo lo trabajamos en SB, paso a paso.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18098808155287812.jpg",
+   "texto": "Obvio que para los más peques también hay. En SB no hay edad para salir bien impecable.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17868567960512109.jpg",
+   "texto": "El nuevo refuerzo (ya no tan nuevo), es un poco perfeccionista…. Demasiado, creo 🫣",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18078892358427268.jpg",
+   "texto": "Imagen clara y decisión tomada 🤝🏼💈 Otro proceso de un buen corte 😏",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18098864543013687.jpg",
+   "texto": "Semanita nueva, cortes nuevos. Quien se viene ésta semana?",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18109938364848366.jpg",
+   "texto": "Y pero si, ustedes que hubiesen hecho??",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18113207518703520.jpg",
+   "texto": "El detalle no es un extra, es lo que define el estilo. Diseño preciso, líneas limpias y un corte pensado para destacar.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18099968992949514.jpg",
+   "texto": "Fino, sencillito y a casa 💥 Uno de los tantos cortes que hizo @stefa.acosta_ en SB 🙌🏼",
+   "barbero": "stefa.acosta_"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18383547838092336.jpg",
+   "texto": "Calidad que se construye paso a paso. Porque un corte profesional empieza mucho antes del resultado final 🚀",
+   "barbero": "baauti.23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18358690621227512.jpg",
+   "texto": "Un corte con Tony en SB Barber 💈 Precisión, técnica y detalle en cada pasada.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18012222578684130.jpg",
+   "texto": "Diseño en proceso 🔥 Cuidamos cada línea para que el resultado quede prolijo y dure.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18136163095508380.jpg",
+   "texto": "El corte es clave, pero el producto hace la diferencia 🤩 Acá no usamos cualquier cosa: usamos lo que TU pelo necesita.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18082552631363643.jpg",
+   "texto": "Un segundo estás caminando tranquilo… y al otro ya estás en la silla 😏✂️",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18098775086317227.jpg",
+   "texto": "Caos, risas y contenido 🎬 un día en sb es básicamente esto: ideas en el aire, tomas que no salen, otras que sí y muchos ",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17864056134605188.jpg",
+   "texto": "Del antes al resultado final. ✂️ Un poco del proceso, detalle y trabajo de este corte que hizo @anthony_german23",
+   "barbero": "anthony_german23"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18060493355348504.jpg",
+   "texto": "Un poquito de lo que son los sábados con nuestro team en SB BARBER. Gracias a todos los que vienen siempre, los esperamo",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17867433426580778.jpg",
+   "texto": "El ganador del primer premio ya pasó por la silla. 🎉 Ayer vino a SB Barber a hacerse su global y este fue el resultado. ",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18032972252786091.jpg",
+   "texto": "un antes y después que 😮‍💨😮‍💨 Quien se pasa el finde? 💈",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17977075130823206.jpg",
+   "texto": "Un corte que mantiene la forma, la línea y el nivel en cada toma 🤝🏼😮‍💨",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18105796789839687.jpg",
+   "texto": "Diseño, precisión y DETALLE😮‍💨 En SB cada dibujo, cada determinación, cada corte, está pensado para que el resultado hab",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18105937321767403.jpg",
+   "texto": "El refuerzo rompiendo las expectativas de todos 🫣 Y si no nos crees, podes pasarte por DÁVILA 951 a confirmarlo 😏",
+   "barbero": "stefa.acosta_"
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18102272620684879.jpg",
+   "texto": "Se firma contrato y se arranca una nueva etapa🖊️🔓 Sumamos un barbero al equipo para seguir subiendo el nivel 📈",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18562615786063523.jpg",
+   "texto": "SORTEEOOO 🚨 Querés salir de la barbería como un campeón? Mirá:",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17906271348180865.jpg",
+   "texto": "Todos los cortes se ven bien desde lejos, peeero… de cerca es donde se nota el laburo posta.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17986062038779271.jpg",
+   "texto": "Ésto también es SB. ✌🏼 No solo es cortar, es mantener, cuidar y  dejar todo listo.",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17939898408126562.jpg",
+   "texto": "No es magia, es laburo bien hecho. Del antes al después, con proceso real en el medio.",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18140225929428534.jpg",
+   "texto": "Cuando el corte queda tan bien que la sonrisa sale sola ✂️ SB BARBER vibes 💈",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17945633967096527.jpg",
+   "texto": "detalles, tiempo y paciencia 💈🪄",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18093868678750837.jpg",
+   "texto": "Esto NO es apto para TIBIOS. Así que te esperamos para vengas a romperla con tu nuevo look 🫣",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18079247579006252.jpg",
+   "texto": "100% chequeado (dicho por ustedes) que hacemos los mejores cortes de: 📍 PARQUE CHACABUCO",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17935903911130772.jpg",
+   "texto": "Un corte completo para que veas el laburazo que hacen nuestros barbers y te den más ganas de venir a SB 🤟🏼🫣",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/17891933100259871.jpg",
+   "texto": "te mostramos estos dos global que salieron el mismo día, y si, son un 🔥 Y vos, que esperas para venir y hacértelo? 🥶",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17895973074376182.jpg",
+   "texto": "Gracias a todos por este 2025, a cada uno de ustedes que viene con la mejor de las ondas y nos apoyan siempre. Esperamos",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17981369960946133.jpg",
+   "texto": "Gracias a todos los que se pasaron este 24 de diciembre! Gracias por acompañarnos y elegirnos día a día🙌🏼",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18078110144466065.jpg",
+   "texto": "Te traemos este proceso de antes y después que es 😮‍💨 La dedicación de nuestros cortes se ve reflejada en cada resultado",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17871815196472487.jpg",
+   "texto": "Así de completos. Para que no solo te vayas renovado, sino que también te lleves los mejores productos para cuidar tu pe",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18050358620424386.jpg",
+   "texto": "Claro que si, todo en orden. Todo en orden porque te estamos esperando a VOS🫡",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/17904064839304083.jpg",
+   "texto": "Nos definen dos palabras: detalles y precisión. Y no se trata del resultado, sino que cada proceso sea como tiene que se",
+   "barbero": ""
+  },
+  {
+   "tipo": "reel",
+   "img": "g/18176017963367853.jpg",
+   "texto": "Cada vez son más los que se animan a pasar el verano 100% renovados 🤩 Vos que esperas para venir y hacerte un buen cambi",
+   "barbero": ""
+  },
+  {
+   "tipo": "foto",
+   "img": "g/18089592841940689.jpg",
+   "texto": "seguimos fuulll con los global 🥶😮‍💨 Si vos queres ser el próximo que se vaya con un buen cambio de look, pásate por:",
+   "barbero": ""
+  }
+ ]
+}
