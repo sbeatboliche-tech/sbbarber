@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SB Barber — Las teles</title>
+<!-- Vista previa de las teles verticales de 32" (1080×1920) una al lado de la otra, para mirarlas desde la compu.
+     Cada una es la página real (pantalla/?modo=...) a su tamaño de tele, achicada para que entre en el monitor. -->
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; background:#141414; color:#eee; font-family:'Inter Tight', Arial, sans-serif; overflow:hidden; }
+  .fila { height:100%; display:flex; justify-content:center; align-items:center; gap:3vw; padding:2vh 2vw; }
+  figure { display:flex; flex-direction:column; align-items:center; gap:1.2vh; }
+  .tele { position:relative; background:#000; border-radius:10px; overflow:hidden;
+          box-shadow:0 0 0 8px #050505, 0 0 0 10px #2c2c2c, 0 24px 60px rgba(0,0,0,.7); }
+  .tele iframe { position:absolute; left:0; top:0; width:1080px; height:1920px; border:0; transform-origin:0 0; }
+  figcaption { font-weight:700; font-size:clamp(12px, 1.6vh, 18px); letter-spacing:.04em; text-transform:uppercase; color:#aaa; }
+  figcaption b { color:#fff; }
+</style>
+</head>
+<body>
+<div class="fila">
+  <figure><div class="tele"><iframe src="./?modo=precios" title="Precios"></iframe></div><figcaption><b>Precios</b> · ?modo=precios</figcaption></figure>
+  <figure><div class="tele"><iframe src="./?modo=vidriera" title="Vidriera"></iframe></div><figcaption><b>Vidriera</b> · ?modo=vidriera</figcaption></figure>
+  <figure><div class="tele"><iframe src="./?modo=instagram" title="Instagram"></iframe></div><figcaption><b>Instagram</b> · ?modo=instagram</figcaption></figure>
+</div>
+<script>
+  // Cada tele: 1080×1920 real, achicada para que las tres entren a lo alto y a lo ancho de la pantalla
+  function ajustar() {
+    const alto = innerHeight * 0.86, ancho = (innerWidth * 0.9) / 3;
+    const k = Math.min(alto / 1920, ancho / 1080);
+    document.querySelectorAll('.tele').forEach(t => {
+      t.style.width = 1080 * k + 'px'; t.style.height = 1920 * k + 'px';
+      t.querySelector('iframe').style.transform = `scale(${k})`;
+    });
+  }
+  addEventListener('resize', ajustar); ajustar();
+</script>
+</body>
+</html>
