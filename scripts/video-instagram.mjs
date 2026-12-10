@@ -60,12 +60,22 @@ const reels = ids.map(tok => {
 });
 console.log('Elegidos:', reels.map(r => r.tipo === 'post' ? `${r.id} (${r.fotos.length} fotos)` : `${r.id} (${r.dur.toFixed(1)}s)`).join(', '));
 
+// Escalado de los reels (vienen en 720p): lanczos de precisión + un toque de nitidez para la tele
+const ESCALA = 'flags=lanczos+accurate_rnd+full_chroma_int';
+const AJUSTE = r => (r.w > r.h ? `scale=${W}:-2:${ESCALA},pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:black`
+    : `scale=${W}:${H}:force_original_aspect_ratio=increase:${ESCALA},crop=${W}:${H}`) + ',unsharp=5:5:0.45:5:5:0';
+for (const r of reels) if (r.tipo === 'reel') {
+    ff(['-i', r.src, '-vf', AJUSTE(r), '-frames:v', '1', path.join(TMP, `${r.id}-a.png`)]);
+    ff(['-sseof', '-0.6', '-i', r.src, '-vf', AJUSTE(r), '-update', '1', path.join(TMP, `${r.id}-z.png`)]);
+}
+
 // --- servidor local del repo (sin rangos: acá no se reproduce video en el navegador) ---
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.css': 'text/css' };
 const srv = http.createServer((q, s) => {
     const ruta = decodeURIComponent(new URL(q.url, 'http://x').pathname);
-    const raiz = ruta.startsWith('/exp/') ? path.resolve(EXP) : REPO; // /exp/... = fotos de la exportación
-    let f = path.join(raiz, ruta.startsWith('/exp/') ? ruta.slice(5) : ruta);
+    const pre = ['/exp/', '/tmp/'].find(x => ruta.startsWith(x)); // /exp/... = fotos de la exportación; /tmp/... = cuadros de los reels
+    const raiz = pre === '/exp/' ? path.resolve(EXP) : pre === '/tmp/' ? path.resolve(TMP) : REPO;
+    let f = path.join(raiz, pre ? ruta.slice(5) : ruta);
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
     if (!f.startsWith(raiz) || !fs.existsSync(f)) { s.writeHead(404); return s.end(); }
     s.writeHead(200, { 'Content-Type': TIPOS[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(s);
@@ -175,6 +185,9 @@ await ev(`(() => {
     if (s.zoom) {
       if (!z) { z = document.createElement('div'); z.id = 'r-zoom'; z.className = 'ig-zoom'; lienzo.appendChild(z); }
       z.style.backgroundImage = s.zoom.img;
+      let z2 = z.firstChild;
+      if (!z2) { z2 = document.createElement('div'); z2.style.cssText = 'position:absolute;inset:0;background:center/cover no-repeat'; z.appendChild(z2); }
+      z2.style.backgroundImage = s.zoom.img2 || 'none'; z2.style.opacity = s.zoom.mix || 0;
       z.style.left = s.zoom.x + 'px'; z.style.top = s.zoom.y + 'px'; z.style.width = s.zoom.w + 'px'; z.style.height = s.zoom.h + 'px';
     } else if (z) z.remove();
     IG.posts.forEach((d, i) => {
@@ -216,8 +229,8 @@ const zoomFuera = async r => {
         const img = urlFoto(r.fotos[r.fotos.length - 1]);
         tramo(.72, s => { st.zoom = { ...lerpR(RFOTO, c, eZoom(cl(s / .7))), img }; st.post = s < .4 ? { ...st.post, op: 1 - s / .4 } : null; });
     } else {
-        const img = await ev(`IG.img(${r.k})`);
-        tramo(.72, s => { st.zoom = { ...lerpR(FULL, c, eZoom(cl(s / .7))), img }; });
+        const img = await ev(`IG.img(${r.k})`), img2 = `url("/tmp/${r.id}-z.png")`;
+        tramo(.72, s => { const e = eZoom(cl(s / .7)); st.zoom = { ...lerpR(FULL, c, e), img, img2, mix: 1 - e }; });
     }
     st.zoom = null; st.post = null;
 };
@@ -241,7 +254,8 @@ for (const [j, r] of reels.entries()) {
     tramo(.72, s => {
         st.cop = 1 - cl(s / .4); const so = s + .41;
         st.onda = so < .5 ? { ...onda, p: eOut(cl(so / .5)) } : null;
-        st.zoom = { ...lerpR(c, post ? RFOTO : FULL, eZoom(cl(s / .7))), img };
+        const e = eZoom(cl(s / .7));
+        st.zoom = { ...lerpR(c, post ? RFOTO : FULL, e), img, ...(post ? {} : { img2: `url("/tmp/${r.id}-a.png")`, mix: e }) };
         if (post) st.post = { i: r.ip, x: 0, op: eZoom(cl(s / .7)) };
     });
     st.onda = null; st.cop = 0;
@@ -299,7 +313,7 @@ for (const [p, parte] of partes.entries()) {
 ws.close(); chrome.kill(); srv.close();
 
 // --- armar los tramos ---
-const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-an'];
+const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-qp', '0', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-an']; // sin pérdida: se comprime una sola vez al final
 const tramos = [];
 for (const [p, parte] of partes.entries()) {
     const out = path.join(TMP, `t${String(p).padStart(3, '0')}.mp4`);
@@ -311,8 +325,7 @@ for (const [p, parte] of partes.entries()) {
         parte.ultimo = path.join(parte.dir, parte.lineas[parte.lineas.length - 1].f);
     } else {
         const { r } = parte, D = r.dur, horiz = r.w > r.h;
-        const ajuste = horiz ? `scale=${W}:-2:flags=lanczos,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:black`
-            : `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`;
+        const ajuste = AJUSTE(r);
         const miniatura = partes[p - 1].ultimo; // la miniatura ya agrandada, igual a como termina el zoom
         const fc = [
             `[0:v]setpts=PTS-STARTPTS,fps=${FPS},${ajuste},setsar=1,format=rgba[v]`,
@@ -321,13 +334,11 @@ for (const [p, parte] of partes.entries()) {
             `color=c=white:s=${W}x2:r=${FPS}:d=${D},format=rgba[fill]`,
             `[a][bg]overlay=0:${H - 2}[b]`,
             `[b][fill]overlay=x='-${W}+${W}*t/${D}':y=${H - 2}[c]`,
-            // entra: la miniatura se funde con el video; sale: el último cuadro se funde con la miniatura para el zoom de vuelta
-            `[2:v]format=rgba,fade=out:st=0.05:d=0.45:alpha=1[m1]`,
-            `[3:v]format=rgba,fade=in:st=${Math.max(0, D - 0.35).toFixed(3)}:d=0.3:alpha=1[m2]`,
-            `[c][m1]overlay=0:0:eof_action=pass[d]`,
-            `[d][m2]overlay=0:0:shortest=1,format=yuv420p[o]`,
+            // el zoom termina en el primer cuadro del video: se funde y aparece la interfaz de Reels
+            `[2:v]format=rgba,fade=out:st=0:d=0.3:alpha=1[m1]`,
+            `[c][m1]overlay=0:0:eof_action=pass,format=yuv420p[o]`,
         ].join(';');
-        ff(['-i', r.src, '-loop', '1', '-i', parte.ui, '-loop', '1', '-t', '0.6', '-i', miniatura, '-loop', '1', '-t', String(D), '-i', miniatura,
+        ff(['-i', r.src, '-loop', '1', '-i', parte.ui, '-loop', '1', '-t', '0.6', '-i', miniatura,
             '-filter_complex', fc, '-map', '[o]', '-t', String(D), ...ENC, out]);
     }
     tramos.push(out);
@@ -335,10 +346,14 @@ for (const [p, parte] of partes.entries()) {
 }
 fs.writeFileSync(path.join(TMP, 'tramos.txt'), tramos.map(t => `file '${t.replace(/\\/g, '/')}'`).join('\n'));
 const vertical = path.join(OUT, 'instagram-vertical.mp4');
-const FIN = ['-c:v', 'libx264', '-profile:v', 'high', '-level', '4.0', '-pix_fmt', 'yuv420p', '-crf', '18', '-r', String(FPS), '-an', '-movflags', '+faststart'];
-console.log('final 1/3'); ff(['-f', 'concat', '-safe', '0', '-i', path.join(TMP, 'tramos.txt'), ...FIN, vertical]);
-console.log('final 2/3'); ff(['-i', vertical, '-vf', 'transpose=1', ...FIN, path.join(OUT, 'tele-instagram-reels.mp4')]);
+// Calidad alta pero que cualquier tele lea del pendrive: H.264 High 4.1, tope 20 Mbps
+const FIN = ['-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-crf', '14',
+    '-maxrate', '20M', '-bufsize', '40M', '-r', String(FPS), '-an', '-movflags', '+faststart'];
+const master = path.join(TMP, 'master.mkv');
+ff(['-f', 'concat', '-safe', '0', '-i', path.join(TMP, 'tramos.txt'), '-c', 'copy', master]);
+console.log('final 1/3'); ff(['-i', master, ...FIN, vertical]);
+console.log('final 2/3'); ff(['-i', master, '-vf', 'transpose=1', ...FIN, path.join(OUT, 'tele-instagram-reels.mp4')]);
 fs.mkdirSync(path.join(OUT, 'si-queda-dado-vuelta'), { recursive: true });
-console.log('final 3/3'); ff(['-i', vertical, '-vf', 'transpose=1,hflip,vflip', ...FIN, path.join(OUT, 'si-queda-dado-vuelta', 'tele-instagram-reels.mp4')]);
+console.log('final 3/3'); ff(['-i', master, '-vf', 'transpose=1,hflip,vflip', ...FIN, path.join(OUT, 'si-queda-dado-vuelta', 'tele-instagram-reels.mp4')]);
 fs.rmSync(TMP, { recursive: true, force: true }); fs.rmSync(perfilChrome, { recursive: true, force: true });
 console.log('listo:', OUT);

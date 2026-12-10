@@ -176,7 +176,7 @@ async function seguir() {
     $('prog').style.display = d.corriendo || d.etapa ? 'block' : 'none';
     $('pb').style.width = d.pct + '%';
     const min = d.inicio ? Math.floor((Date.now() - d.inicio) / 60000) : 0;
-    $('pt').textContent = d.corriendo ? `${d.etapa} · ${min} min (tarda unos 2 min por reel)` : d.etapa;
+    $('pt').textContent = d.corriendo ? `${d.etapa} · ${min} min (tarda unos 4 min por reel)` : d.etapa;
     $('crear').disabled = d.corriendo || !sel.length;
     if (d.error) $('err').textContent = d.error;
     if (d.existe && (!vistoListo || d.listo)) {
