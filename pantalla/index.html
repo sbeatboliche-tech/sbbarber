@@ -480,6 +480,8 @@ async function renderInstagram() {
     };
     // Reproduce un reel entero; si el video no arranca o se traba, sigue igual (la tele nunca queda colgada)
     // Carga el reel antes del clic, así al agrandarse no queda la pantalla en negro
+    // Los reels horizontales se ven enteros con franjas negras (como en la app); los verticales llenan la pantalla
+    video.addEventListener('loadedmetadata', () => { video.style.objectFit = video.videoWidth > video.videoHeight ? 'contain' : 'cover'; });
     const precargar = r => new Promise(res => {
         const url = REELS + r.video;
         if (video.getAttribute('src') !== url) { video.src = url; video.load(); }
