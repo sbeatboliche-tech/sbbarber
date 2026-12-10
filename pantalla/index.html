@@ -36,7 +36,16 @@
     body.rot-90 #lienzo { transform:translateY(100vh) rotate(-90deg); }
     #lienzo { --u: 1vh; } body.rot #lienzo { --u: 1vw; } /* unidad = 1% del alto del lienzo */
     /* ?vista=1: para mirarla desde la compu, la tele parada (9:16) en el centro de la pantalla */
-    body.vista { background:#1a1a1a; }
+    body.vista { background:#1a1a1a; cursor:auto; }
+    body.vista * { cursor:auto; }
+    body.vista .ig-prog { height:calc(var(--u)*.9); cursor:pointer !important; background:rgba(255,255,255,.2); }
+    body.vista .ig-reel video { cursor:pointer !important; }
+    .ig-ayuda { position:fixed; left:16px; bottom:16px; color:#9a9a9a; font:13px/1.7 'Inter Tight', Arial, sans-serif; z-index:50; }
+    .ig-ayuda b { color:#eee; font-weight:700; display:inline-block; min-width:4.2em; }
+    .ig-pausa { position:absolute; left:50%; top:45%; transform:translate(-50%,-50%); width:calc(var(--u)*9); height:calc(var(--u)*9); border-radius:50%;
+                background:rgba(0,0,0,.45); display:none; align-items:center; justify-content:center; z-index:4; pointer-events:none; }
+    .ig-pausa::before, .ig-pausa::after { content:''; width:calc(var(--u)*1.1); height:calc(var(--u)*3.6); background:#fff; margin:0 calc(var(--u)*.5); border-radius:2px; }
+    body.vista .ig-reel.pausado .ig-pausa { display:flex; }
     body.vista #lienzo { left:50%; width:calc(100vh * 9 / 16); transform:translateX(-50%);
                          box-shadow:0 0 0 10px #000, 0 0 0 12px #333, 0 20px 60px rgba(0,0,0,.8); }
 
@@ -253,6 +262,7 @@ const LOGO = '../assets/logo-sb-circulo.png'; // círculo centrado con fondo tra
 const params = new URLSearchParams(location.search);
 const MODO = ['vidriera', 'instagram'].includes(params.get('modo')) ? params.get('modo') : 'precios';
 const ROT = params.get('rotar');
+const VISTA = !!params.get('vista') && !(params.get('rotar') === '90' || params.get('rotar') === '-90');
 if (ROT === '90' || ROT === '-90') document.body.classList.add('rot', ROT === '90' ? 'rot90' : 'rot-90');
 else if (params.get('vista')) document.body.classList.add('vista');
 const CLASICO = params.get('estilo') === 'clasico';
@@ -426,7 +436,7 @@ async function renderInstagram() {
             ${navIG()}
         </div>
         <div class="ig-reel ig-oculto" id="ig-reel">
-            <video id="ig-video" muted playsinline preload="auto"></video><div class="som"></div>
+            <video id="ig-video" muted playsinline preload="auto"></video><div class="som"></div><div class="ig-pausa"></div>
             <div class="ig-rtop"><b>Reels</b>${SVG.cam}</div>
             <div class="ig-acc">${SVG.cora}${SVG.coment}${SVG.enviar}${SVG.puntos}<div class="disco" style="background-image:url(${LOGO})"></div></div>
             <div class="ig-info">
@@ -492,14 +502,14 @@ async function renderInstagram() {
     });
     const reproducir = (r, z) => new Promise(res => {
         let listo = false; const fin = () => { if (!listo) { listo = true; clearInterval(t); res(); } };
-        video.onended = fin; video.onerror = fin;
+        video.onended = fin; video.onerror = fin; saltar = fin;
         video.currentTime = 0;
         // La miniatura agrandada se funde con el video recién cuando el video ya está andando
         const fundir = () => { z.style.transition = 'opacity .45s ease'; z.style.opacity = '0'; setTimeout(() => z.remove(), 500); };
         video.addEventListener('playing', fundir, { once: true });
         setTimeout(() => { if (z.isConnected) fundir(); }, 2500);
         video.play().catch(fin);
-        const tope = setTimeout(fin, 90000);
+        const tope = VISTA ? 0 : setTimeout(fin, 90000); // en la compu se puede pausar: sin tope
         const t = setInterval(() => { if (video.duration) prog.style.width = (video.currentTime / video.duration * 100) + '%'; }, 200);
         video.addEventListener('ended', () => clearTimeout(tope), { once: true });
     });
@@ -520,6 +530,30 @@ async function renderInstagram() {
         await espera(160); cursor.classList.remove('clic');
         await espera(250); cursor.style.opacity = '0';
     };
+    // Controles para mirarla desde la compu (&vista=1); en la tele no hacen nada
+    let saltar = null;
+    if (VISTA) {
+        document.body.insertAdjacentHTML('beforeend', `<div class="ig-ayuda"><div><b>Clic / Espacio</b> pausa</div><div><b>← →</b> 2 segundos</div><div><b>, .</b> cuadro por cuadro</div><div><b>N</b> reel siguiente</div><div><b>Barra</b> clic para saltar</div></div>`);
+        const pausa = v => { if (v ?? !video.paused) video.pause(); else video.play().catch(() => {}); reel.classList.toggle('pausado', video.paused); };
+        video.addEventListener('click', () => pausa());
+        video.addEventListener('play', () => reel.classList.remove('pausado'));
+        prog.parentElement.addEventListener('click', e => {
+            const b = prog.parentElement.getBoundingClientRect(), rot = document.body.classList.contains('rot');
+            const f = rot ? (e.clientY - b.top) / b.height : (e.clientX - b.left) / b.width;
+            if (video.duration) { video.currentTime = Math.max(0, Math.min(.999, f)) * video.duration; prog.style.width = f * 100 + '%'; }
+        });
+        addEventListener('keydown', e => {
+            if (reel.classList.contains('ig-oculto')) return;
+            const k = e.key.toLowerCase();
+            if (k === ' ') { e.preventDefault(); pausa(); }
+            else if (k === 'arrowright') video.currentTime = Math.min(video.duration - .05, video.currentTime + 2);
+            else if (k === 'arrowleft') video.currentTime = Math.max(0, video.currentTime - 2);
+            else if (k === '.' || k === ',') { pausa(true); video.currentTime = Math.max(0, video.currentTime + (k === '.' ? 1 : -1) / 30); }
+            else if (k === 'n' && saltar) saltar();
+            else return;
+            if (video.duration) prog.style.width = (video.currentTime / video.duration * 100) + '%';
+        });
+    }
     let i = Math.min(lista.length - 1, Math.max(0, (parseInt(params.get('desde')) || 1) - 1)); // &desde=N para probar desde el reel N
     while (true) {
         const r = lista[i], celda = celdas[r.k];
