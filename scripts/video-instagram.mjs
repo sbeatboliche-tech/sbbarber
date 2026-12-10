@@ -20,7 +20,10 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const [EXP, OUT, IDS] = process.argv.slice(2);
 if (!EXP || !OUT) { console.log('uso: node scripts/video-instagram.mjs <exportación IG> <salida> [ids]'); process.exit(1); }
 const REPO = path.resolve(import.meta.dirname, '..');
-const TMP = path.join(OUT, '_tmp'); fs.rmSync(TMP, { recursive: true, force: true }); fs.mkdirSync(TMP, { recursive: true });
+// Temporales fuera de OneDrive (son ~1-2 GB sin comprimir: OneDrive los sube y los bloquea)
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sbvideo-'));
+const borrar = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (e) { console.log('aviso: no se pudo borrar', d); } };
+process.on('exit', () => borrar(TMP));
 const W = 1080, H = 1920, FPS = 30;
 const ff = args => execFileSync(FF, ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -355,5 +358,5 @@ console.log('final 1/3'); ff(['-i', master, ...FIN, vertical]);
 console.log('final 2/3'); ff(['-i', master, '-vf', 'transpose=1', ...FIN, path.join(OUT, 'tele-instagram-reels.mp4')]);
 fs.mkdirSync(path.join(OUT, 'si-queda-dado-vuelta'), { recursive: true });
 console.log('final 3/3'); ff(['-i', master, '-vf', 'transpose=1,hflip,vflip', ...FIN, path.join(OUT, 'si-queda-dado-vuelta', 'tele-instagram-reels.mp4')]);
-fs.rmSync(TMP, { recursive: true, force: true }); fs.rmSync(perfilChrome, { recursive: true, force: true });
+borrar(perfilChrome);
 console.log('listo:', OUT);
