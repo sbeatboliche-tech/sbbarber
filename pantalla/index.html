@@ -141,8 +141,21 @@
     .ig-av { width:calc(var(--u)*11); height:calc(var(--u)*11); border-radius:50%; padding:calc(var(--u)*.45);
              background:conic-gradient(#fff, #6b6b6b, #fff, #9a9a9a, #fff); flex:none; }
     .ig-av img { width:100%; height:100%; border-radius:50%; border:calc(var(--u)*.4) solid #000; background:#fff; display:block; }
-    .ig-nom { font-weight:700; font-size:calc(var(--u)*2.3); }
+    .ig-nom { font-weight:700; font-size:calc(var(--u)*2.1); }
     .ig-cat { color:#a8a8a8; font-size:calc(var(--u)*1.8); margin-top:calc(var(--u)*.3); }
+    .ig-der { flex:1; min-width:0; }
+    .ig-stats { display:flex; justify-content:space-between; margin-top:calc(var(--u)*1.2); padding-right:calc(var(--u)*1); }
+    .ig-stats div { display:flex; flex-direction:column; font-size:calc(var(--u)*1.75); line-height:1.25; }
+    .ig-stats b { font-weight:700; font-size:calc(var(--u)*2.2); }
+    .verif { width:calc(var(--u)*2.2) !important; height:calc(var(--u)*2.2) !important; flex:none; }
+    .ig-bio .ig-cat { font-size:inherit; margin:0; }
+    .ig-bio a svg { width:1em; height:1em; vertical-align:-.15em; margin-right:.3em; }
+    .ig-quien .verif { width:calc(var(--u)*1.9) !important; height:calc(var(--u)*1.9) !important; margin-left:calc(var(--u)*-.5); }
+    .ig-dest { display:flex; gap:calc(var(--u)*1.6); padding:calc(var(--u)*2) calc(var(--u)*2.2) 0; overflow:hidden; }
+    .ig-dest div { display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*.7); flex:none; }
+    .ig-dest i { width:calc(var(--u)*8); height:calc(var(--u)*8); border-radius:50%; background:#111 center/cover;
+                 box-shadow:0 0 0 calc(var(--u)*.35) #000, 0 0 0 calc(var(--u)*.6) #3a3a3a; }
+    .ig-dest span { font-size:calc(var(--u)*1.5); }
     .ig-bio { padding:calc(var(--u)*1.6) calc(var(--u)*2.2) 0; font-size:calc(var(--u)*1.85); line-height:1.4; }
     .ig-bio a { color:#e0f1ff; text-decoration:none; font-weight:600; }
     .ig-btns { display:grid; grid-template-columns:1fr 1fr; gap:calc(var(--u)*.9); padding:calc(var(--u)*1.8) calc(var(--u)*2.2) 0; }
@@ -360,6 +373,8 @@ const SVG = {
     grilla: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>',
     insta: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="2.5" width="19" height="19" rx="5.5"/><circle cx="12" cy="12" r="4.3"/><circle cx="17.4" cy="6.6" r="1.1" fill="currentColor" stroke="none"/></svg>',
     persona: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="9" cy="8" r="4"/><path d="M2 21c.8-3.8 3.6-6 7-6s6.2 2.2 7 6M19 8v6M16 11h6"/></svg>',
+    verif: '<svg class="verif" viewBox="0 0 40 40"><path fill="#0095f6" d="M19.998 3.094 14.638 0l-2.972 5.15H5.432v6.354L0 14.64 3.094 20 0 25.359l5.432 3.137v5.905h5.975L14.638 40l5.36-3.094L25.358 40l3.232-5.6h6.162v-6.01L40 25.359 36.905 20 40 14.641l-5.248-3.03v-6.46h-6.419L25.358 0l-5.36 3.094Z"/><path fill="#fff" d="m17.204 27.632-6.97-6.977 2.123-2.122 4.847 4.85 10.444-10.45 2.122 2.12z"/></svg>',
+    link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4l-1.1 1.1M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.1-1.1"/></svg>',
     tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21c1-3 3-4.5 5.5-4.5s4.5 1.5 5.5 4.5"/></svg>',
     menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
     mas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg>',
@@ -374,6 +389,9 @@ const SVG = {
     lupa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
 };
 const REELS = 'reels/';
+// Datos del perfil tal cual están en Instagram (10/12/2026). Los números no se actualizan solos: cambiarlos acá.
+const PERFIL = { publicaciones: '131', seguidores: '4129', seguidos: '11',
+                 destacadas: ['Santi', 'Tony', 'Santi F', 'Stefa', 'Info', 'Diseños', 'Cortes'] };
 function navIG() {
     return `<div class="ig-nav">${SVG.casa}${SVG.lupa}${SVG.mas}${SVG.reel}<div class="yo" style="background-image:url(${LOGO})"></div></div>`;
 }
@@ -387,11 +405,13 @@ async function renderInstagram() {
     lienzo.querySelector('.contenido').style.display = 'none';
     lienzo.insertAdjacentHTML('beforeend', `
         <div class="ig-perfil" id="ig-perfil">
-            <div class="ig-top"><div class="ig-user">sbbaarber ${SVG.flecha}</div>${SVG.menu}</div>
+            <div class="ig-top"><div class="ig-user">sbbaarber ${SVG.verif}${SVG.flecha}</div>${SVG.menu}</div>
             <div class="ig-cab"><div class="ig-av"><img src="${LOGO}" alt=""></div>
-                <div><div class="ig-nom">SB Studio</div><div class="ig-cat">Barbería</div></div></div>
-            <div class="ig-bio">Barbería en Parque Chacabuco, CABA<br>Dávila 951 · Turnos online 👇<br><a>sbbarber.com.ar</a></div>
+                <div class="ig-der"><div class="ig-nom">💈SB BARBER💈</div>
+                    <div class="ig-stats"><div><b>${PERFIL.publicaciones}</b>publicaciones</div><div><b>${PERFIL.seguidores}</b>seguidores</div><div><b>${PERFIL.seguidos}</b>seguidos</div></div></div></div>
+            <div class="ig-bio"><span class="ig-cat">Creador digital</span><br>Donde el barrio se corta 🙌🏼<br>⏰Martes a Sábado | 11:00hs a 20:00hs<br>📍Dávila 951, Parque Chacabuco<br>Turnos 👇🏼<br><a>${SVG.link}sbbarber.com.ar</a></div>
             <div class="ig-btns"><div class="seg">Seguir</div><div>Mensaje</div></div>
+            <div class="ig-dest">${PERFIL.destacadas.map((t, k) => `<div><i style="background-image:url('${REELS}dest${k + 1}.jpg')"></i><span>${t}</span></div>`).join('')}</div>
             <div class="ig-tabs"><div class="on">${SVG.grilla}</div><div>${SVG.reel}</div><div>${SVG.tag}</div></div>
             <div class="ig-grid" id="ig-grid">${lista.map(r => `<div style="background-image:url('${REELS}${esc(r.video.replace('.mp4', '.jpg'))}')">${SVG.reel}</div>`).join('')}</div>
             ${navIG()}
@@ -401,7 +421,7 @@ async function renderInstagram() {
             <div class="ig-rtop"><b>Reels</b>${SVG.cam}</div>
             <div class="ig-acc">${SVG.cora}${SVG.coment}${SVG.enviar}${SVG.puntos}<div class="disco" style="background-image:url(${LOGO})"></div></div>
             <div class="ig-info">
-                <div class="ig-quien"><img src="${LOGO}" alt="">sbbaarber<span>Seguir</span></div>
+                <div class="ig-quien"><img src="${LOGO}" alt="">sbbaarber${SVG.verif}<span>Seguir</span></div>
                 <div class="ig-txt" id="ig-txt"></div>
                 <div class="ig-audio">${SVG.nota}<span id="ig-audio"></span></div>
             </div>
