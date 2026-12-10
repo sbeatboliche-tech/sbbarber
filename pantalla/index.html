@@ -14,7 +14,7 @@
   &estilo=clasico, el primero que se hizo (Bebas Neue en mayúscula, con puntitos y "Lista de precios").
     https://sbbarber.com.ar/pantalla/?modo=instagram  → el perfil de @sbbaarber entrando a cada reel (videos en reels/,
                                                           lista y textos en reels/lista.json; &azul=1 deja el botón Seguir azul)
-  Navidad: guirnalda de luces arriba sola del 1/12 al 6/1 (&navidad=0 la saca, &navidad=1 la muestra fuera de fecha).
+  Navidad: guirnalda de luces arriba solo con &navidad=1 (el dueño no la quiso por defecto).
   Si la tele no deja girar la imagen desde su menú (queda acostada), agregar &rotar=90 (o &rotar=-90).
   Datos: tienda.sbbarber.com.ar/api/catalogo?pantalla=1 (lib/pantalla.js, caché de 15 min). Se refresca sola.
 -->
@@ -211,7 +211,7 @@
     .ig-fin .qr img { width:calc(var(--u)*20); display:block; }
     .ig-fin small { color:#a8a8a8; font-size:calc(var(--u)*1.9); }
 
-    /* ---- NAVIDAD: guirnalda de luces arriba (sola del 1/12 al 6/1; &navidad=1 la fuerza, &navidad=0 la saca) ---- */
+    /* ---- NAVIDAD: guirnalda de luces arriba, solo con &navidad=1 ---- */
     .guirnalda { position:absolute; left:0; right:0; top:0; height:calc(var(--u)*6.5); z-index:20; pointer-events:none; }
     .guirnalda svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
     .foco { position:absolute; width:calc(var(--u)*1.25); height:calc(var(--u)*2); margin-left:calc(var(--u)*-.625);
@@ -496,8 +496,8 @@ async function actualizar() {
 // Cable que cuelga en curvas entre ganchos y focos de colores que titilan a destiempo.
 function guirnalda() {
     const n = params.get('navidad'), hoy = new Date(), m = hoy.getMonth() + 1, d = hoy.getDate();
-    const temporada = m === 12 || (m === 1 && d <= 6);
-    if (n === '0' || (!temporada && n !== '1')) return;
+    // Sacada por pedido del dueño (10/12/2026): solo aparece si el link trae &navidad=1
+    if (n !== '1') return;
     document.body.classList.add('navidad');
     const lienzo = document.getElementById('lienzo');
     const g = document.createElement('div'); g.className = 'guirnalda';
