@@ -12,6 +12,8 @@
   dos columnas (Efectivo / Transf.) y en la vidriera el de transferencia abajo, más chico.
   Dos estilos de letra: el de ahora (Inter Tight en negrita, como las historias de @sbbaarber) y
   &estilo=clasico, el primero que se hizo (Bebas Neue en mayúscula, con puntitos y "Lista de precios").
+    https://sbbarber.com.ar/pantalla/?modo=instagram  → el perfil de @sbbaarber entrando a cada reel (videos en reels/,
+                                                          lista y textos en reels/lista.json; &azul=1 deja el botón Seguir azul)
   Si la tele no deja girar la imagen desde su menú (queda acostada), agregar &rotar=90 (o &rotar=-90).
   Datos: tienda.sbbarber.com.ar/api/catalogo?pantalla=1 (lib/pantalla.js, caché de 15 min). Se refresca sola.
 -->
@@ -124,6 +126,71 @@
     body.clasico .srv-nom { font-size:calc(var(--u)*12); letter-spacing:.03em; }
     body.clasico .prod-pre { font-size:calc(var(--u)*13); letter-spacing:0; }
 
+
+    /* ---- INSTAGRAM (?modo=instagram): perfil de @sbbaarber que entra a cada reel, como la app (sin números ni likes) ---- */
+    body.ig .fondo, body.ig .grano { display:none; }
+    body.ig #lienzo { background:#000; font-family:-apple-system, 'Segoe UI', Roboto, 'Inter Tight', Arial, sans-serif; }
+    .ig-perfil, .ig-reel, .ig-fin { position:absolute; inset:0; transition:opacity .6s ease; }
+    .ig-oculto { opacity:0; pointer-events:none; }
+    .ig-perfil { padding-top:calc(var(--u)*4); display:flex; flex-direction:column; }
+    .ig-top { display:flex; align-items:center; justify-content:space-between; padding:0 calc(var(--u)*2.2) calc(var(--u)*1.6); }
+    .ig-user { font-weight:700; font-size:calc(var(--u)*3); letter-spacing:-.01em; display:flex; align-items:center; gap:calc(var(--u)*.6); }
+    .ig-user svg, .ig-top > svg { width:calc(var(--u)*2.8); height:calc(var(--u)*2.8); }
+    .ig-cab { display:flex; align-items:center; gap:calc(var(--u)*3); padding:0 calc(var(--u)*2.2); }
+    .ig-av { width:calc(var(--u)*11); height:calc(var(--u)*11); border-radius:50%; padding:calc(var(--u)*.45);
+             background:conic-gradient(#fff, #6b6b6b, #fff, #9a9a9a, #fff); flex:none; }
+    .ig-av img { width:100%; height:100%; border-radius:50%; border:calc(var(--u)*.4) solid #000; background:#fff; display:block; }
+    .ig-nom { font-weight:700; font-size:calc(var(--u)*2.3); }
+    .ig-cat { color:#a8a8a8; font-size:calc(var(--u)*1.8); margin-top:calc(var(--u)*.3); }
+    .ig-bio { padding:calc(var(--u)*1.6) calc(var(--u)*2.2) 0; font-size:calc(var(--u)*1.85); line-height:1.4; }
+    .ig-bio a { color:#e0f1ff; text-decoration:none; font-weight:600; }
+    .ig-btns { display:grid; grid-template-columns:1fr 1fr; gap:calc(var(--u)*.9); padding:calc(var(--u)*1.8) calc(var(--u)*2.2) 0; }
+    .ig-btns div { border-radius:calc(var(--u)*1); text-align:center; font-weight:600; font-size:calc(var(--u)*1.8); padding:calc(var(--u)*1.05) 0; background:#262626; }
+    .ig-btns .seg { background:#0095f6; }
+    body.ig.bn .ig-btns .seg { background:#efefef; color:#000; }
+    .ig-tabs { display:flex; margin-top:calc(var(--u)*2.2); border-bottom:1px solid #262626; }
+    .ig-tabs div { flex:1; display:flex; justify-content:center; padding:calc(var(--u)*1.2) 0; color:#737373; }
+    .ig-tabs .on { color:#fff; box-shadow:inset 0 -2px #fff; }
+    .ig-tabs svg { width:calc(var(--u)*2.6); height:calc(var(--u)*2.6); }
+    .ig-grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:2px; margin-top:2px; flex:1; min-height:0; overflow:hidden; align-content:start; }
+    .ig-grid div { aspect-ratio:3/4; background:#111 center/cover; position:relative; }
+    .ig-grid div svg { position:absolute; top:calc(var(--u)*.8); right:calc(var(--u)*.8); width:calc(var(--u)*2.2); height:calc(var(--u)*2.2); filter:drop-shadow(0 1px 3px rgba(0,0,0,.7)); }
+    .ig-grid div.toca::after { content:''; position:absolute; left:50%; top:50%; width:calc(var(--u)*8); height:calc(var(--u)*8); margin:calc(var(--u)*-4) 0 0 calc(var(--u)*-4);
+             border-radius:50%; background:rgba(255,255,255,.35); animation:ig-toque .9s ease-out forwards; }
+    @keyframes ig-toque { from { transform:scale(.3); opacity:1; } to { transform:scale(1.4); opacity:0; } }
+    .ig-zoom { position:absolute; background:#000 center/cover; z-index:5; transition:all .7s cubic-bezier(.4,0,.2,1); }
+    .ig-nav { display:flex; justify-content:space-around; align-items:center; padding:calc(var(--u)*1.3) 0 calc(var(--u)*2); background:#000; border-top:1px solid #1f1f1f; }
+    .ig-nav svg { width:calc(var(--u)*3); height:calc(var(--u)*3); }
+    .ig-nav .yo { width:calc(var(--u)*3.2); height:calc(var(--u)*3.2); border-radius:50%; border:2px solid #fff; background:#fff center/cover; }
+    /* Reel */
+    .ig-reel video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#000; }
+    .ig-reel .som { position:absolute; inset:0; pointer-events:none;
+                    background:linear-gradient(to bottom, rgba(0,0,0,.45), transparent 14%, transparent 62%, rgba(0,0,0,.65)); }
+    .ig-reel .ig-rtop { position:absolute; top:calc(var(--u)*4); left:calc(var(--u)*2.2); right:calc(var(--u)*2.2); display:flex; justify-content:space-between; align-items:center; }
+    .ig-reel .ig-rtop b { font-size:calc(var(--u)*3); font-weight:700; }
+    .ig-reel .ig-rtop svg { width:calc(var(--u)*3); height:calc(var(--u)*3); }
+    .ig-acc { position:absolute; right:calc(var(--u)*1.8); bottom:calc(var(--u)*12.5); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*3.2); }
+    .ig-acc svg { width:calc(var(--u)*3.6); height:calc(var(--u)*3.6); filter:drop-shadow(0 1px 4px rgba(0,0,0,.5)); }
+    .ig-acc .disco { width:calc(var(--u)*3.6); height:calc(var(--u)*3.6); border-radius:calc(var(--u)*.8); border:2px solid #fff; background:#fff center/cover; }
+    .ig-info { position:absolute; left:calc(var(--u)*2.2); right:calc(var(--u)*9); bottom:calc(var(--u)*11.5); }
+    .ig-quien { display:flex; align-items:center; gap:calc(var(--u)*1.1); font-weight:700; font-size:calc(var(--u)*2); }
+    .ig-quien img { width:calc(var(--u)*4.2); height:calc(var(--u)*4.2); border-radius:50%; background:#fff; }
+    .ig-quien span { border:1px solid rgba(255,255,255,.8); border-radius:calc(var(--u)*.9); padding:calc(var(--u)*.4) calc(var(--u)*1.3); font-size:calc(var(--u)*1.7); font-weight:600; }
+    .ig-txt { margin-top:calc(var(--u)*1.3); font-size:calc(var(--u)*1.9); line-height:1.35; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; text-shadow:0 1px 3px rgba(0,0,0,.5); }
+    .ig-audio { margin-top:calc(var(--u)*1.1); font-size:calc(var(--u)*1.6); display:flex; align-items:center; gap:calc(var(--u)*.7); opacity:.95; }
+    .ig-audio svg { width:calc(var(--u)*1.8); height:calc(var(--u)*1.8); }
+    .ig-prog { position:absolute; left:0; right:0; bottom:calc(var(--u)*8.3); height:2px; background:rgba(255,255,255,.25); }
+    .ig-prog i { display:block; height:100%; width:0; background:#fff; }
+    .ig-reel .ig-nav { position:absolute; left:0; right:0; bottom:0; }
+    /* Cierre con QR */
+    .ig-fin { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(var(--u)*3); text-align:center;
+              background:radial-gradient(60% 40% at 50% 38%, #222, #000 70%); }
+    .ig-fin img.l { width:calc(var(--u)*18); height:calc(var(--u)*18); border-radius:50%; box-shadow:0 0 calc(var(--u)*5) rgba(255,255,255,.25); }
+    .ig-fin h2 { font-family:'Inter Tight', Arial, sans-serif; font-weight:900; font-size:calc(var(--u)*6.4); letter-spacing:-.035em; line-height:.9; text-transform:uppercase; }
+    .ig-fin p { font-weight:700; font-size:calc(var(--u)*3.6); margin-top:calc(var(--u)*1); }
+    .ig-fin .qr { background:#fff; padding:calc(var(--u)*1.4); border-radius:calc(var(--u)*2); }
+    .ig-fin .qr img { width:calc(var(--u)*20); display:block; }
+    .ig-fin small { color:#a8a8a8; font-size:calc(var(--u)*1.9); }
     .aviso { margin:auto; color:var(--gris); font-size:calc(var(--u)*2); text-align:center; }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } .fila { opacity:1; transform:none; } }
 </style>
@@ -138,7 +205,7 @@ const API = 'https://tienda.sbbarber.com.ar/api/catalogo?pantalla=1';
 const CACHE = 'sb_pantalla_datos';
 const LOGO = '../assets/logo-sb-studio.png';
 const params = new URLSearchParams(location.search);
-const MODO = params.get('modo') === 'vidriera' ? 'vidriera' : 'precios';
+const MODO = ['vidriera', 'instagram'].includes(params.get('modo')) ? params.get('modo') : 'precios';
 const ROT = params.get('rotar');
 if (ROT === '90' || ROT === '-90') document.body.classList.add('rot', ROT === '90' ? 'rot90' : 'rot-90');
 else if (params.get('vista')) document.body.classList.add('vista');
@@ -251,6 +318,111 @@ function renderVidriera(d) {
     timerSlide = setInterval(mostrar, DURA);
 }
 
+
+// ---------- INSTAGRAM ----------
+// Perfil de @sbbaarber → "toca" un reel → se agranda y se reproduce entero → vuelve al perfil → el siguiente.
+// Al terminar la ronda, 8 s con el QR para seguir la cuenta. Videos sin sonido (las teles no tienen audio).
+const SVG = {
+    reel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="2.5" width="19" height="19" rx="5"/><path d="M2.5 8h19M9 2.5 12 8M15 2.5 18 8"/><path d="m10 11.5 5 3-5 3z" fill="currentColor" stroke="none"/></svg>',
+    grilla: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>',
+    tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.5 21c1-3 3-4.5 5.5-4.5s4.5 1.5 5.5 4.5"/></svg>',
+    menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
+    mas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/></svg>',
+    flecha: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="m7 10 5 5 5-5"/></svg>',
+    cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6" width="19" height="14" rx="3"/><circle cx="12" cy="13" r="3.6"/><path d="M8 6l1.5-2.5h5L16 6"/></svg>',
+    cora: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.3 4.5 6.8 4.5c2.1 0 3.6 1.2 5.2 3.2 1.6-2 3.1-3.2 5.2-3.2 3.5 0 5.4 3.5 4.1 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>',
+    coment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20.7 16.5A9 9 0 1 0 17 20.3l4.2 1.2z"/></svg>',
+    enviar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M22 3 9.2 10.1M22 3l-6.5 18-4.3-9.4L2 7.3z"/></svg>',
+    puntos: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+    nota: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 17.5a2.5 2.5 0 1 1-2.5-2.5c.5 0 1 .1 1.5.4V5l11-2v11.5a2.5 2.5 0 1 1-2.5-2.5c.5 0 1 .1 1.5.4V7.2l-9 1.7z"/></svg>',
+    casa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>',
+    lupa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+};
+const REELS = 'reels/';
+function navIG() {
+    return `<div class="ig-nav">${SVG.casa}${SVG.lupa}${SVG.mas}${SVG.reel}<div class="yo" style="background-image:url(${LOGO})"></div></div>`;
+}
+async function renderInstagram() {
+    document.body.classList.add('ig');
+    if (!params.get('azul')) document.body.classList.add('bn');
+    let lista = [];
+    try { lista = await (await fetch(REELS + 'lista.json', { cache: 'no-store' })).json(); } catch {}
+    if (!lista.length) { document.getElementById('app').innerHTML = '<div class="aviso">Sin reels cargados</div>'; return; }
+    const lienzo = document.getElementById('lienzo');
+    lienzo.querySelector('.contenido').style.display = 'none';
+    lienzo.insertAdjacentHTML('beforeend', `
+        <div class="ig-perfil" id="ig-perfil">
+            <div class="ig-top"><div class="ig-user">sbbaarber ${SVG.flecha}</div>${SVG.menu}</div>
+            <div class="ig-cab"><div class="ig-av"><img src="${LOGO}" alt=""></div>
+                <div><div class="ig-nom">SB Studio</div><div class="ig-cat">Barbería</div></div></div>
+            <div class="ig-bio">Barbería en Parque Chacabuco, CABA<br>Dávila 951 · Turnos online 👇<br><a>sbbarber.com.ar</a></div>
+            <div class="ig-btns"><div class="seg">Seguir</div><div>Mensaje</div></div>
+            <div class="ig-tabs"><div class="on">${SVG.grilla}</div><div>${SVG.reel}</div><div>${SVG.tag}</div></div>
+            <div class="ig-grid" id="ig-grid">${lista.map(r => `<div style="background-image:url('${REELS}${esc(r.video.replace('.mp4', '.jpg'))}')">${SVG.reel}</div>`).join('')}</div>
+            ${navIG()}
+        </div>
+        <div class="ig-reel ig-oculto" id="ig-reel">
+            <video id="ig-video" muted playsinline preload="auto"></video><div class="som"></div>
+            <div class="ig-rtop"><b>Reels</b>${SVG.cam}</div>
+            <div class="ig-acc">${SVG.cora}${SVG.coment}${SVG.enviar}${SVG.puntos}<div class="disco" style="background-image:url(${LOGO})"></div></div>
+            <div class="ig-info">
+                <div class="ig-quien"><img src="${LOGO}" alt="">sbbaarber<span>Seguir</span></div>
+                <div class="ig-txt" id="ig-txt"></div>
+                <div class="ig-audio">${SVG.nota}<span id="ig-audio"></span></div>
+            </div>
+            <div class="ig-prog"><i id="ig-prog"></i></div>
+            ${navIG()}
+        </div>
+        <div class="ig-fin ig-oculto" id="ig-fin">
+            <img class="l" src="${LOGO}" alt=""><div><h2>Seguinos</h2><p>@sbbaarber</p></div>
+            <div class="qr"><img src="${REELS}qr.png" alt=""></div><small>Escaneá con la cámara del celu</small>
+        </div>`);
+
+    const perfil = document.getElementById('ig-perfil'), reel = document.getElementById('ig-reel'), fin = document.getElementById('ig-fin');
+    const video = document.getElementById('ig-video'), prog = document.getElementById('ig-prog');
+    const celdas = [...document.querySelectorAll('#ig-grid div')];
+    const espera = ms => new Promise(r => setTimeout(r, ms));
+    const ver = el => [perfil, reel, fin].forEach(x => x.classList.toggle('ig-oculto', x !== el));
+    // Posición de un elemento en coordenadas del lienzo (sirve también con el lienzo girado)
+    const caja = el => { let x = 0, y = 0, e = el; while (e && e !== lienzo) { x += e.offsetLeft; y += e.offsetTop; e = e.offsetParent; } return { x, y, w: el.offsetWidth, h: el.offsetHeight }; };
+    const zoom = async (celda, entrar) => {
+        const c = caja(celda), z = document.createElement('div');
+        z.className = 'ig-zoom'; z.style.backgroundImage = celda.style.backgroundImage;
+        const chico = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px`, grande = 'left:0;top:0;width:100%;height:100%';
+        z.style.cssText += entrar ? chico : grande; lienzo.appendChild(z); void z.offsetWidth;
+        z.style.cssText += entrar ? grande : chico;
+        await espera(720); return z;
+    };
+    // Reproduce un reel entero; si el video no arranca o se traba, sigue igual (la tele nunca queda colgada)
+    const reproducir = r => new Promise(res => {
+        let listo = false; const fin = () => { if (!listo) { listo = true; clearInterval(t); res(); } };
+        video.onended = fin; video.onerror = fin;
+        video.src = REELS + r.video; video.currentTime = 0;
+        video.play().catch(fin);
+        const tope = setTimeout(fin, 90000);
+        const t = setInterval(() => { if (video.duration) prog.style.width = (video.currentTime / video.duration * 100) + '%'; }, 200);
+        video.addEventListener('ended', () => clearTimeout(tope), { once: true });
+    });
+    let i = 0;
+    while (true) {
+        const r = lista[i], celda = celdas[i];
+        ver(perfil);
+        await espera(i === 0 ? 3500 : 2200);
+        celda.classList.remove('toca'); void celda.offsetWidth; celda.classList.add('toca');
+        await espera(650);
+        document.getElementById('ig-txt').textContent = r.texto || '';
+        document.getElementById('ig-audio').textContent = r.barbero ? `Audio original · ${r.barbero}` : 'Audio original · sbbaarber';
+        prog.style.width = '0';
+        const z = await zoom(celda, true);
+        ver(reel); z.remove();
+        await reproducir(r);
+        ver(perfil);
+        const z2 = await zoom(celda, false); z2.remove();
+        celda.classList.remove('toca');
+        i = (i + 1) % lista.length;
+        if (i === 0) { ver(fin); await espera(8000); }
+    }
+}
 async function actualizar() {
     const d = await cargar();
     if (!d) {
@@ -264,8 +436,8 @@ async function actualizar() {
     MODO === 'vidriera' ? renderVidriera(d) : renderPrecios(d);
 }
 
-actualizar();
-setInterval(actualizar, 10 * 60 * 1000);             // precios nuevos cada 10 min
+if (MODO === 'instagram') renderInstagram();
+else { actualizar(); setInterval(actualizar, 10 * 60 * 1000); }             // precios nuevos cada 10 min
 setTimeout(() => location.reload(), 6 * 3600 * 1000); // y se recarga entera cada 6 h (cambios de diseño, memoria)
 
 // Que la tele no apague la pantalla (donde el navegador lo permite)

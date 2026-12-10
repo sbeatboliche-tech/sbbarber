@@ -78,6 +78,10 @@ Precios de servicios: `config_precios/servicios` (`{ servicio: precio }` = efect
 
 `mayorista/index.html` (GitHub Pages) es la lista para barberías (A4 imprimible, fotos en base64: editar con reemplazos puntuales, no leerla entera). Envío gratis desde $50.000 (independiente de `FREE_SHIP_THRESHOLD` de la tienda). Con `?v=nico` queda guardado el vendedor y "Hacer pedido" abre el WhatsApp del vendedor (`wa` en `VENDEDORES`; sin vendedor, el del local) con "vengo de parte de Nico". `vendedores/index.html?v=nico` es el panel del vendedor: barberías a contactar, saludo sin link (rota 3 textos), lista con su link, un recordatorio a los 3 días, ventas y cupo diario (15 la primera semana, después 30). Los datos quedan en el celu del vendedor (`localStorage`, con copia de seguridad en JSON); no toca Firestore. Vendedores nuevos: sumarlos a `VENDEDORES` en las dos páginas.
 
+## Pantallas del local (`pantalla/`)
+
+`pantalla/index.html` (GitHub Pages) es lo que muestran las teles verticales: `?modo=precios|vidriera` (servicios de `/api/catalogo?pantalla=1`) y `?modo=instagram`, que imita la app de Instagram en negro: el perfil de @sbbaarber "toca" cada reel de la grilla, lo agranda y lo pasa entero sin sonido, con la pantalla de Reels (sin likes ni números) y al final de la ronda 8 s con el QR. Los reels están en `pantalla/reels/` (`reelNN.mp4` 720×1280 sin audio, `reelNN.jpg` de la grilla y `lista.json` con orden, texto y barbero), sacados de la exportación de datos de Instagram: para cambiarlos se reemplazan esos archivos. `&rotar=90|-90` gira todo para teles que no rotan la imagen; `&vista=1` la muestra como tele parada en la compu.
+
 ## Convenciones del repo
 
 - Antes de trabajar: `git fetch` (el `main` local puede estar atrasado).
