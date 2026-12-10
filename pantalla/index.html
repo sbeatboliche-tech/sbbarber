@@ -416,7 +416,7 @@ async function renderInstagram() {
         const d = await (await fetch(REELS + 'lista.json', { cache: 'no-store' })).json();
         grilla = Array.isArray(d) ? d.map(r => ({ tipo: 'reel', video: r.video, img: r.video.replace('.mp4', '.jpg'), texto: r.texto, barbero: r.barbero })) : (d.grilla || []);
     } catch {}
-    const lista = grilla.map((g, k) => ({ ...g, k })).filter(g => g.tipo === 'reel');
+    const lista = grilla.map((g, k) => ({ ...g, k })).filter(g => g.tipo === 'reel' && g.video); // solo los que tienen video (los últimos 7)
     if (!lista.length) { document.getElementById('app').innerHTML = '<div class="aviso">Sin reels cargados</div>'; return; }
     const lienzo = document.getElementById('lienzo');
     lienzo.querySelector('.contenido').style.display = 'none';
