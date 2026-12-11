@@ -80,8 +80,13 @@ const mandar = (q, s, f) => {
 const json = (s, o, code = 200) => { s.writeHead(code, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(o)); };
 const dentro = (raiz, rel) => { const f = path.resolve(raiz, rel); return f.startsWith(path.resolve(raiz) + path.sep) ? f : null; };
 
+// Solo este menú puede mandar órdenes (crear, cancelar, abrir carpeta): nada de pedidos desde otras páginas del navegador
+const LOCAL = new Set([`localhost:${PUERTO}`, `127.0.0.1:${PUERTO}`]);
+const deAca = q => LOCAL.has(q.headers.host) && (!q.headers.origin || LOCAL.has(q.headers.origin.replace(/^https?:\/\//, '')));
 http.createServer(async (q, s) => {
     const u = new URL(q.url, 'http://x'), ruta = decodeURIComponent(u.pathname);
+    if (!LOCAL.has(q.headers.host)) { s.writeHead(403); return s.end(); }
+    if (q.method === 'POST' && !deAca(q)) return json(s, { error: 'Solo desde el menú' }, 403);
     try {
         if (ruta === '/') return mandar(q, s, path.join(import.meta.dirname, 'menu.html'));
         if (ruta === '/lista') {
@@ -122,7 +127,8 @@ http.createServer(async (q, s) => {
             // items en orden: reels ("ID"), fotos ("p:ID@1;3") y pantallas ("pan:N", N = posición en paneles)
             const paneles = limpiarPaneles(cuerpo.paneles), media = items.filter(t => !t.startsWith('pan:'));
             if (!media.length || media.length > 25 || !media.every(t => /^(p:)?\d{5,25}(@\d+(;\d+)*)?$/.test(t))) return json(s, { error: 'Elegí entre 1 y 25 publicaciones' }, 400);
-            if (!items.every(t => !t.startsWith('pan:') || (/^pan:\d$/.test(t) && +t.slice(4) < paneles.length))) return json(s, { error: 'Pantalla inválida' }, 400);
+            const pans = items.filter(t => t.startsWith('pan:'));
+            if (!pans.every(t => /^pan:\d$/.test(t) && +t.slice(4) < paneles.length) || new Set(pans).size !== pans.length) return json(s, { error: 'Pantalla inválida' }, 400);
             crear(items, !!cuerpo.dadoVuelta, paneles, cuerpo.cine !== false);
             return json(s, { ok: true });
         }

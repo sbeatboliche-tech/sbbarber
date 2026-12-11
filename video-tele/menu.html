@@ -138,7 +138,7 @@ const MODELOS = [
 ];
 const POR_DEFECTO = {
     instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'QR al perfil de Instagram' },
-    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: 'Escribinos por WhatsApp', accion: 'Escaneá y reservá', qr: 'QR al WhatsApp del local' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: '', accion: 'Escaneá y reservá', qr: 'QR al WhatsApp del local' },
 };
 const MAX_PANTALLAS = 6;
 
@@ -323,7 +323,7 @@ function pintarEditor() {
     const campo = (txt, nodo, cls) => { const l = el('label', cls, txt); l.append(nodo); campos.append(l); return nodo; };
     const texto = (k, tag, ph) => { const t = el(tag); t.value = p[k] || ''; t.placeholder = ph; t.oninput = () => { p[k] = t.value; guardar(); pintarLinea(); pintarEditor(); }; return t; };
     campo('Título (Enter = otra línea; vacío = el de siempre)', texto('titulo', 'textarea', def.titulo[p.tema] || def.titulo.navidad), 'ancho');
-    campo('Texto chico', texto('destacado', 'input', def.destacado));
+    campo('Texto chico (dorado)', texto('destacado', 'input', def.destacado || 'vacío = sin texto'));
     campo('Texto de abajo', texto('accion', 'input', def.accion));
     const tema = el('select'); Object.entries(TEMA_TXT).forEach(([v, t]) => { const o = el('option', null, t); o.value = v; tema.append(o); });
     tema.value = p.tema; tema.onchange = () => { p.tema = tema.value; cambio(); };

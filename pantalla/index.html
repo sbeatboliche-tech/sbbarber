@@ -414,7 +414,7 @@ const PERFIL = { publicaciones: '131', seguidores: '4129', seguidos: '11',
 // sin eso: "Seguinos en Instagram" navideño. Textos vacíos = los de acá. En el título, salto de línea = \n.
 const PANELES_DEF = {
     instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'qr.png' },
-    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: 'Escribinos por WhatsApp', accion: 'Escaneá y reservá', qr: 'qr-whatsapp.png' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: '', accion: 'Escaneá y reservá', qr: 'qr-whatsapp.png' },
 };
 const panelesPedidos = () => {
     try { const l = JSON.parse(params.get('paneles') || 'null'); if (Array.isArray(l) && l.length) return l.slice(0, 6); } catch {}
@@ -428,7 +428,7 @@ function armarPanel(p) {
     return `<div class="ig-panel t-${tema}">${adornos(tema)}
         <img class="nv-logo" src="${LOGO}" alt="">
         <div class="nv-titulo">${titulo}</div>
-        <div class="nv-usuario">${destacado}${p.tipo === 'turno' ? '' : SVG.verif}</div>
+        ${destacado ? `<div class="nv-usuario">${destacado}${p.tipo === 'turno' ? '' : SVG.verif}</div>` : ''}
         <div class="ig-tarjeta"><div class="qr"><img src="${REELS}${d.qr}" alt=""><img class="centro" src="${LOGO}" alt=""></div></div>
         <div class="nv-escanea">${esc(p.accion || d.accion)}</div>
     </div>`;
