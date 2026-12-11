@@ -108,17 +108,16 @@ async function getProduct(id) {
 }
 
 async function todosLosProductos() {
-    const [over, custom, kits] = await Promise.all([
+    // Solo productos sueltos: los combos no van al sitemap ni al catálogo de Meta/Google (decisión del dueño)
+    const [over, custom] = await Promise.all([
         listFirestoreCollection('tienda_productos'),
-        listFirestoreCollection('tienda_productos_custom'),
-        listFirestoreCollection('tienda_kits_custom')
+        listFirestoreCollection('tienda_productos_custom')
     ]);
     const cfg = Object.fromEntries(over.map(d => [d.id, d]));
     const customIds = new Set(custom.map(p => p.id));
     return [
         ...getBaseProducts().filter(p => !customIds.has(p.id) && !(cfg[p.id] || {}).hidden).map(p => armar(p, cfg[p.id])),
-        ...custom.filter(p => !p.hidden).map(p => armar(p, cfg[p.id], true)),
-        ...kits.filter(kitVisible).map(armarKit)
+        ...custom.filter(p => !p.hidden).map(p => armar(p, cfg[p.id], true))
     ].filter(p => p.name && p.price > 0);
 }
 
