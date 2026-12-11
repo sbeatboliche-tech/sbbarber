@@ -17,11 +17,11 @@ import os from 'node:os';
 const FFDIR = process.env.FFMPEG_DIR || 'C:/Users/abalo/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin';
 const FF = path.join(FFDIR, 'ffmpeg.exe'), FP = path.join(FFDIR, 'ffprobe.exe');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const [EXP, OUT, IDS] = process.argv.slice(2);
+const [EXP, OUT, IDS, OPC = ''] = process.argv.slice(2); // OPC: 'dadovuelta' = hacer también la versión girada al revés
 if (!EXP || !OUT) { console.log('uso: node scripts/video-instagram.mjs <exportación IG> <salida> [ids]'); process.exit(1); }
 const REPO = path.resolve(import.meta.dirname, '..');
 // Temporales fuera de OneDrive (son ~1-2 GB sin comprimir: OneDrive los sube y los bloquea)
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sbvideo-'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'sbvideo-')); fs.mkdirSync(OUT, { recursive: true });
 const borrar = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }); } catch (e) { console.log('aviso: no se pudo borrar', d); } };
 process.on('exit', () => borrar(TMP));
 const W = 1080, H = 1920, FPS = 30;
@@ -105,7 +105,7 @@ const ev = async expr => {
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
     return r.result.value;
 };
-const foto = async file => fs.writeFileSync(file, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+const foto = async file => fs.writeFileSync(file, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data, 'base64'));
 
 await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
 await cdp('Page.navigate', { url: `http://127.0.0.1:${PUERTO}/pantalla/?modo=instagram&render=1` });
@@ -316,7 +316,7 @@ for (const [p, parte] of partes.entries()) {
 ws.close(); chrome.kill(); srv.close();
 
 // --- armar los tramos ---
-const ENC = ['-c:v', 'libx264', '-preset', 'veryfast', '-qp', '0', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-an']; // sin pérdida: se comprime una sola vez al final
+const ENC = ['-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-pix_fmt', 'yuv420p', '-r', String(FPS), '-an']; // sin pérdida: se comprime una sola vez al final
 const tramos = [];
 for (const [p, parte] of partes.entries()) {
     const out = path.join(TMP, `t${String(p).padStart(3, '0')}.mp4`);
@@ -348,15 +348,22 @@ for (const [p, parte] of partes.entries()) {
     console.log(`tramo ${p + 1}/${partes.length}`);
 }
 fs.writeFileSync(path.join(TMP, 'tramos.txt'), tramos.map(t => `file '${t.replace(/\\/g, '/')}'`).join('\n'));
-const vertical = path.join(OUT, 'instagram-vertical.mp4');
-// Calidad alta pero que cualquier tele lea del pendrive: H.264 High 4.1, tope 20 Mbps
-const FIN = ['-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-crf', '14',
+// Calidad alta pero que cualquier tele lea del pendrive: H.264 High 4.1, tope 20 Mbps.
+// Se comprime una sola vez y solo lo que va a la tele (preset medium: misma calidad que slow a crf 14, la mitad de tiempo)
+const FIN = ['-c:v', 'libx264', '-preset', 'medium', '-profile:v', 'high', '-level', '4.1', '-pix_fmt', 'yuv420p', '-crf', '14',
     '-maxrate', '20M', '-bufsize', '40M', '-r', String(FPS), '-an', '-movflags', '+faststart'];
 const master = path.join(TMP, 'master.mkv');
 ff(['-f', 'concat', '-safe', '0', '-i', path.join(TMP, 'tramos.txt'), '-c', 'copy', master]);
-console.log('final 1/3'); ff(['-i', master, ...FIN, vertical]);
-console.log('final 2/3'); ff(['-i', master, '-vf', 'transpose=1', ...FIN, path.join(OUT, 'tele-instagram-reels.mp4')]);
-fs.mkdirSync(path.join(OUT, 'si-queda-dado-vuelta'), { recursive: true });
-console.log('final 3/3'); ff(['-i', master, '-vf', 'transpose=1,hflip,vflip', ...FIN, path.join(OUT, 'si-queda-dado-vuelta', 'tele-instagram-reels.mp4')]);
+const dado = OPC.includes('dadovuelta'), N = dado ? 2 : 1;
+console.log(`final 1/${N}`); ff(['-i', master, '-vf', 'transpose=1', ...FIN, path.join(OUT, 'tele-instagram-reels.mp4')]);
+const alReves = path.join(OUT, 'si-queda-dado-vuelta', 'tele-instagram-reels.mp4');
+if (dado) {
+    fs.mkdirSync(path.dirname(alReves), { recursive: true });
+    console.log(`final 2/${N}`); ff(['-i', master, '-vf', 'transpose=1,hflip,vflip', ...FIN, alReves]);
+} else fs.rmSync(alReves, { force: true }); // no dejar uno viejo que no coincide con el video nuevo
+// Vista previa vertical chiquita para el menú (rápida, no es la que va a la tele)
+console.log('previa');
+ff(['-i', master, '-vf', 'scale=540:960', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', path.join(OUT, 'vista-previa.mp4')]);
+fs.rmSync(path.join(OUT, 'instagram-vertical.mp4'), { force: true });
 borrar(perfilChrome);
 console.log('listo:', OUT);

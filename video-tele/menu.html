@@ -68,7 +68,7 @@
         <ol>
             <li>Abrí la carpeta <b>videos-teles</b> del Escritorio.</li>
             <li>Copiá <b>tele-instagram-reels.mp4</b> al pendrive (reemplazá el anterior).</li>
-            <li>Si en la tele se ve al revés, usá el de la carpeta <b>si-queda-dado-vuelta</b>.</li>
+            <li>Si en la tele se ve al revés, volvé a crearlo tildando <b>"versión dada vuelta"</b> y usá el de la carpeta <b>si-queda-dado-vuelta</b>.</li>
         </ol>
         <button class="btn" id="carpeta">Abrir la carpeta</button>
         <button class="btn sec" id="editar">Editar este video</button>
@@ -80,6 +80,7 @@
     <div class="acciones">
         <button class="btn" id="crear">Crear video</button>
         <button class="btn sec" id="limpiar">Vaciar</button>
+        <label class="gris" style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="dado"> Hacer también la versión dada vuelta (tarda el doble)</label>
         <div class="prog" id="prog"><div class="b"><i id="pb"></i></div><div class="t" id="pt"></div></div>
         <div class="error" id="err"></div>
     </div>
@@ -157,7 +158,7 @@ $('carpeta').onclick = () => fetch('/carpeta', { method: 'POST' });
 $('crear').onclick = async () => {
     $('err').textContent = '';
     const items = sel.map(s => (porId[s.id].tipo === 'foto' ? 'p:' : '') + s.id + (s.usar ? '@' + s.usar.join(';') : ''));
-    const r = await fetch('/crear', { method: 'POST', body: JSON.stringify({ items }) });
+    const r = await fetch('/crear', { method: 'POST', body: JSON.stringify({ items, dadoVuelta: $('dado').checked }) });
     const d = await r.json();
     if (!r.ok) { $('err').textContent = d.error || 'No se pudo'; return; }
     $('listo').style.display = 'none'; seguir();
@@ -176,7 +177,7 @@ async function seguir() {
     $('prog').style.display = d.corriendo || d.etapa ? 'block' : 'none';
     $('pb').style.width = d.pct + '%';
     const min = d.inicio ? Math.floor((Date.now() - d.inicio) / 60000) : 0;
-    $('pt').textContent = d.corriendo ? `${d.etapa} · ${min} min (tarda unos 4 min por reel)` : d.etapa;
+    $('pt').textContent = d.corriendo ? `${d.etapa} · ${min} min (tarda unos 2 min por reel)` : d.etapa;
     $('crear').disabled = d.corriendo || !sel.length;
     if (d.error) $('err').textContent = d.error;
     if (d.existe && (!vistoListo || d.listo)) {

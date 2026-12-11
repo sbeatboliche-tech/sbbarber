@@ -28,18 +28,19 @@ const publicaciones = exp => {
 };
 
 let trabajo = { corriendo: false, etapa: '', pct: 0, error: '', listo: false, log: [] };
-const crear = items => {
+const crear = (items, dadoVuelta) => {
     const exp = exportacion();
     if (!exp) throw new Error('No encuentro la exportación de Instagram en Descargas');
     trabajo = { corriendo: true, etapa: 'Preparando…', pct: 1, error: '', listo: false, log: [], inicio: Date.now() };
-    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(',')], { cwd: REPO });
+    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), dadoVuelta ? 'dadovuelta' : ''], { cwd: REPO });
     let total = 0;
     const leer = d => d.toString().split(/\r?\n/).filter(Boolean).forEach(l => {
         trabajo.log.push(l); if (trabajo.log.length > 60) trabajo.log.shift();
         let m;
         if ((m = l.match(/^cuadros (\d+)/))) { trabajo.etapa = `Dibujando la animación (${m[1]} cuadros)`; trabajo.pct = Math.min(30, 2 + m[1] / 40); }
         else if ((m = l.match(/^tramo (\d+)\/(\d+)/))) { total = +m[2]; trabajo.etapa = `Armando las partes ${m[1]} de ${m[2]}`; trabajo.pct = 30 + 45 * m[1] / total; }
-        else if ((m = l.match(/^final (\d)\/3/))) { trabajo.etapa = ['Juntando todo en un video', 'Girando para la tele', 'Versión por si queda dado vuelta'][m[1] - 1]; trabajo.pct = 75 + 8 * (m[1] - 1); }
+        else if ((m = l.match(/^final (\d)\/(\d)/))) { trabajo.etapa = m[1] === '1' ? 'Armando el video final para la tele' : 'Versión por si queda dado vuelta'; trabajo.pct = 75 + 20 * (m[1] - 1) / m[2]; }
+        else if (l === 'previa') { trabajo.etapa = 'Vista previa'; trabajo.pct = 97; }
     });
     p.stdout.on('data', leer); p.stderr.on('data', leer);
     p.on('close', code => {
@@ -82,12 +83,12 @@ http.createServer(async (q, s) => {
         }
         if (ruta.startsWith('/g/')) { const f = dentro(path.join(REPO, 'pantalla/reels/g'), ruta.slice(3)); return f ? mandar(q, s, f) : json(s, {}, 404); }
         if (ruta.startsWith('/exp/')) { const exp = exportacion(), f = exp && dentro(exp, ruta.slice(5)); return f && f.endsWith('.jpg') ? mandar(q, s, f) : json(s, {}, 404); }
-        if (ruta === '/video') return mandar(q, s, path.join(SALIDA, 'instagram-vertical.mp4'));
+        if (ruta === '/video') { const f = ['vista-previa.mp4', 'instagram-vertical.mp4'].map(n => path.join(SALIDA, n)).find(x => fs.existsSync(x)); return f ? mandar(q, s, f) : json(s, {}, 404); }
         if (ruta === '/estado') {
             // el video que está hecho ahora (lo que va al pendrive) y con qué se armó, para poder editarlo
             const fa = path.join(SALIDA, 'video-actual.json');
             const actual = fs.existsSync(fa) ? JSON.parse(fs.readFileSync(fa, 'utf8')) : null;
-            return json(s, { ...trabajo, existe: fs.existsSync(path.join(SALIDA, 'instagram-vertical.mp4')), actual });
+            return json(s, { ...trabajo, existe: fs.existsSync(path.join(SALIDA, 'tele-instagram-reels.mp4')), actual });
         }
         if (ruta === '/carpeta' && q.method === 'POST') { execFile('explorer.exe', [SALIDA], () => {}); return json(s, { ok: true }); }
         if (ruta === '/crear' && q.method === 'POST') {
@@ -95,7 +96,7 @@ http.createServer(async (q, s) => {
             let b = ''; for await (const c of q) b += c;
             const items = (JSON.parse(b).items || []).map(String);
             if (!items.length || items.length > 25 || !items.every(t => /^(p:)?\d{5,25}(@\d+(;\d+)*)?$/.test(t))) return json(s, { error: 'Elegí entre 1 y 25 publicaciones' }, 400);
-            crear(items);
+            crear(items, !!JSON.parse(b).dadoVuelta);
             return json(s, { ok: true });
         }
         json(s, {}, 404);
