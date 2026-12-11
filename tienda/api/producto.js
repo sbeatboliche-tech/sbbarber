@@ -80,11 +80,27 @@ function armar(p, cfg = {}, custom = false) {
     };
 }
 
+// Combos del admin (tienda_kits_custom): se muestran si tienen precio (como en la tienda) y no tienen stock propio.
+function armarKit(k) {
+    return {
+        id: k.id,
+        name: k.name || '',
+        description: [k.subtitle, k.desc].filter(Boolean).join('. ') || (k.items || []).map(it => it.name).filter(Boolean).join(' + '),
+        price: Number(k.price) || 0,
+        image: conLinks('tienda_kits_custom', k).image || '',
+        agotado: false,
+        categoria: 'combos'
+    };
+}
+const kitVisible = k => k && !k.hidden && k.price != null;
+
 async function getProduct(id) {
-    const [custom, cfg] = await Promise.all([
+    const [custom, cfg, kit] = await Promise.all([
         fetchFirestoreDoc(`tienda_productos_custom/${encodeURIComponent(id)}`),
-        fetchFirestoreDoc(`tienda_productos/${encodeURIComponent(id)}`)
+        fetchFirestoreDoc(`tienda_productos/${encodeURIComponent(id)}`),
+        fetchFirestoreDoc(`tienda_kits_custom/${encodeURIComponent(id)}`)
     ]);
+    if (kitVisible(kit)) return armarKit({ ...kit, id });
     if (custom && !custom.hidden) return armar({ ...custom, id }, cfg || {}, true);
     if (custom || (cfg && cfg.hidden)) return null;
     const base = getBaseProducts().find(x => x.id === id);
@@ -92,15 +108,17 @@ async function getProduct(id) {
 }
 
 async function todosLosProductos() {
-    const [over, custom] = await Promise.all([
+    const [over, custom, kits] = await Promise.all([
         listFirestoreCollection('tienda_productos'),
-        listFirestoreCollection('tienda_productos_custom')
+        listFirestoreCollection('tienda_productos_custom'),
+        listFirestoreCollection('tienda_kits_custom')
     ]);
     const cfg = Object.fromEntries(over.map(d => [d.id, d]));
     const customIds = new Set(custom.map(p => p.id));
     return [
         ...getBaseProducts().filter(p => !customIds.has(p.id) && !(cfg[p.id] || {}).hidden).map(p => armar(p, cfg[p.id])),
-        ...custom.filter(p => !p.hidden).map(p => armar(p, cfg[p.id], true))
+        ...custom.filter(p => !p.hidden).map(p => armar(p, cfg[p.id], true)),
+        ...kits.filter(kitVisible).map(armarKit)
     ].filter(p => p.name && p.price > 0);
 }
 

@@ -1085,7 +1085,7 @@ function openItemDetail(id, type, silent) {
 
     // URL compartible: permite mandar el link directo de un producto por WhatsApp/redes
     // (/p/<id> lo resuelve api/producto.js con las meta tags para la vista previa).
-    if (type === 'product' && !silent) {
+    if ((type === 'product' || type === 'combo') && !silent) {
         history.pushState({ p: id }, '', `/p/${encodeURIComponent(id)}`);
     }
     document.title = _dlgTitleName ? `${_dlgTitleName} · SB Barber Tienda` : DEFAULT_TIENDA_TITLE;
@@ -1157,7 +1157,7 @@ function closeItemDetail(e, silent) {
     if(e && e.target !== document.getElementById('item-detail-modal')) return;
     document.getElementById('item-detail-modal').classList.remove('show');
     document.body.style.overflow = '';
-    const wasProduct = _detailType === 'product';
+    const wasProduct = _detailType === 'product' || _detailType === 'combo';
     _detailId = null; _detailType = null;
     document.title = DEFAULT_TIENDA_TITLE;
     if (wasProduct && !silent && _deepLinkIdFromLocation()) {
@@ -1172,13 +1172,20 @@ function _handleDeepLinkOnce() {
     _deepLinkHandled = true;
     const id = _deepLinkIdFromLocation();
     if (!id) return;
-    const exists = getAllProducts().some(p => p.id === id);
-    if (exists) openItemDetail(id, 'product', true);
+    const tipo = _tipoDeLink(id);
+    if (tipo) openItemDetail(id, tipo, true);
+}
+// /p/<id> sirve para productos y combos (api/producto.js arma la página de los dos)
+function _tipoDeLink(id) {
+    if (getAllProducts().some(p => p.id === id)) return 'product';
+    if (getAllKits().some(k => k.id === id && kitHasPrice(k))) return 'combo';
+    return null;
 }
 window.addEventListener('popstate', () => {
     const id = _deepLinkIdFromLocation();
     if (id) {
-        if (id !== _detailId) openItemDetail(id, 'product', true);
+        const tipo = _tipoDeLink(id);
+        if (id !== _detailId && tipo) openItemDetail(id, tipo, true);
     } else if (_detailId) {
         closeItemDetail(null, true);
     }
