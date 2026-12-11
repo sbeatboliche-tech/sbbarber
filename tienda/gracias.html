@@ -137,10 +137,19 @@
     try { yaContada = !!ord && localStorage.getItem('sb_purchase_' + ord) === '1'; localStorage.setItem('sb_purchase_' + ord, '1'); } catch (e) {}
     if (['success', 'transfer'].includes(p.get('status')) && !yaContada && typeof fbq === 'function') {
         const purchaseTotal = parseInt(p.get('total'), 10);
+        // Qué productos se compraron (el carrito se borra más abajo): Meta los cruza con el catálogo
+        // (feed.xml, mismo id) para Instagram Shopping y los anuncios de catálogo.
+        let items = [];
+        try { items = (JSON.parse(localStorage.getItem('sb_cart') || '[]') || []).filter(x => x && x.id); } catch (e) {}
         fbq('track', 'Purchase', {
             value: purchaseTotal > 0 ? purchaseTotal : 0,
             currency: 'ARS',
             content_type: 'product',
+            ...(items.length ? {
+                content_ids: items.map(x => x.id),
+                contents: items.map(x => ({ id: x.id, quantity: x.qty || 1, item_price: x.price || 0 })),
+                num_items: items.reduce((s, x) => s + (x.qty || 1), 0)
+            } : {}),
             ...(ord ? { order_id: ord } : {})
         });
     }

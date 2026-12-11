@@ -949,7 +949,12 @@ const DEFAULT_TIENDA_TITLE = document.title;
 
 function openItemDetail(id, type, silent) {
     _detailId = id; _detailType = type;
-    if (!silent && typeof fbq === 'function') fbq('track', 'ViewContent', { content_ids:[id], content_type:'product' });
+    // También al entrar por link directo (/p/id: Instagram Shopping, Google), que abre "silent"
+    if (typeof fbq === 'function') {
+        const _k = type === 'product' ? null : getAllKits().find(k => k.id === id);
+        const _v = _k ? kitPrice(_k) : prodPriceLive(id);
+        fbq('track', 'ViewContent', { content_ids:[id], content_type:'product', ...(_v ? { value:_v, currency:'ARS' } : {}) });
+    }
     let _dlgTitleName = '';
     const modal = document.getElementById('item-detail-modal');
 
