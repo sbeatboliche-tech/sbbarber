@@ -1,12 +1,27 @@
 import fs from 'fs';
 import path from 'path';
 import { conLinks } from '../lib/fotos.js';
-import { fetchFirestoreDoc } from '../lib/firestore.js';
+import { fetchFirestoreDoc, listFirestoreCollection } from '../lib/firestore.js';
+
+// Páginas de producto y lo que lee Google (va todo acá por el límite de 12 funciones de Vercel Hobby):
+//   /p/:id        → la tienda (index.html) con título, descripción, foto y datos de producto (JSON-LD) de ese
+//                   producto. Es la misma página para todos: la tienda abre sola el producto (deep link /p/).
+//                   Antes redirigía a /?p=id y Google no tenía una página por producto para mostrar.
+//   /sitemap.xml  → ?sitemap=1: inicio + /p/ de cada producto visible
+//   /feed.xml     → ?feed=1: listado para Google Merchant Center (aparecer gratis en Google Shopping)
 
 const SITE_URL = 'https://tienda.sbbarber.com.ar';
 const FALLBACK_IMAGE = 'https://i.imgur.com/PzcD4W2.jpeg';
 
 export default async function handler(req, res) {
+    try {
+        if (req.query.sitemap) return await sitemap(res);
+        if (req.query.feed) return await feed(res);
+    } catch (e) {
+        console.error('producto.js sitemap/feed:', e);
+        return res.status(500).send('error');
+    }
+
     const id = String(req.query.id || '').trim();
     if (!id) return res.redirect(302, '/');
 
@@ -23,14 +38,20 @@ export default async function handler(req, res) {
     }
 }
 
-// El catálogo "de la web" vive hardcodeado en index.html (PRODUCTS). Lo leemos y evaluamos
-// una sola vez por instancia de la función para no duplicar esa lista acá y que se desincronice.
-let _baseCache = null;
+// index.html se lee una vez por instancia: de ahí salen los productos base (PRODUCTS, para no duplicar esa
+// lista acá) y la página que se devuelve en /p/:id.
+let _html = null, _baseCache = null;
+function getIndexHtml() {
+    if (_html == null) {
+        try { _html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8'); }
+        catch (e) { console.error('No se pudo leer index.html:', e); _html = ''; }
+    }
+    return _html;
+}
 function getBaseProducts() {
     if (_baseCache) return _baseCache;
     try {
-        const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
-        const match = html.match(/const PRODUCTS = (\[[\s\S]*?\n\]);/);
+        const match = getIndexHtml().match(/const PRODUCTS = (\[[\s\S]*?\n\]);/);
         _baseCache = match ? new Function('return ' + match[1])() : [];
     } catch (e) {
         console.error('No se pudo leer PRODUCTS de index.html:', e);
@@ -39,53 +60,133 @@ function getBaseProducts() {
     return _baseCache;
 }
 
-async function getProduct(id) {
-    const custom = await fetchFirestoreDoc(`tienda_productos_custom/${encodeURIComponent(id)}`);
-    let p = (custom && !custom.hidden) ? { ...custom, id } : getBaseProducts().find(x => x.id === id);
-    if (!p) return null;
-
-    const cfg = await fetchFirestoreDoc(`tienda_productos/${encodeURIComponent(id)}`) || {};
+// Mismo criterio que la tienda (getAllProducts): un producto del admin pisa al base con el mismo id,
+// los ocultos no van, y el stock es el del producto o, si no tiene, el de tienda_productos.
+function armar(p, cfg = {}, custom = false) {
+    const stock = p.stock != null ? p.stock : cfg.stock;
     return {
-        id,
+        id: p.id,
         name: cfg.name || p.name || '',
         description: cfg.description || p.description || '',
-        price: p.price || 0,
-        // La vista previa de WhatsApp/Instagram necesita un link, no la foto en base64
-        image: custom && p.image ? conLinks('tienda_productos_custom', { id, image: p.image }).image : (p.image || '')
+        price: Number(p.price) || 0,
+        image: (custom ? conLinks('tienda_productos_custom', p).image : p.image) || '',
+        agotado: stock === 0 || stock === '0',
+        categoria: p.categoria || ''
     };
+}
+
+async function getProduct(id) {
+    const [custom, cfg] = await Promise.all([
+        fetchFirestoreDoc(`tienda_productos_custom/${encodeURIComponent(id)}`),
+        fetchFirestoreDoc(`tienda_productos/${encodeURIComponent(id)}`)
+    ]);
+    if (custom && !custom.hidden) return armar({ ...custom, id }, cfg || {}, true);
+    if (custom || (cfg && cfg.hidden)) return null;
+    const base = getBaseProducts().find(x => x.id === id);
+    return base ? armar(base, cfg || {}) : null;
+}
+
+async function todosLosProductos() {
+    const [over, custom] = await Promise.all([
+        listFirestoreCollection('tienda_productos'),
+        listFirestoreCollection('tienda_productos_custom')
+    ]);
+    const cfg = Object.fromEntries(over.map(d => [d.id, d]));
+    const customIds = new Set(custom.map(p => p.id));
+    return [
+        ...getBaseProducts().filter(p => !customIds.has(p.id) && !(cfg[p.id] || {}).hidden).map(p => armar(p, cfg[p.id])),
+        ...custom.filter(p => !p.hidden).map(p => armar(p, cfg[p.id], true))
+    ].filter(p => p.name && p.price > 0);
 }
 
 function esc(s = '') {
     return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+const urlDe = id => `${SITE_URL}/p/${encodeURIComponent(id)}`;
+const recorte = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+
+// Cambia el content="..." de un <meta> de index.html (si no está, no hace nada)
+function ponerMeta(html, attr, nombre, valor) {
+    const re = new RegExp(`(<meta ${attr}="${nombre}" content=")[^"]*(")`);
+    return html.replace(re, (_, a, b) => a + esc(valor) + b);
+}
 
 function renderHtml(p, id) {
-    const title = `${p.name} · SB Barber Tienda`;
-    const price = p.price ? `$${Number(p.price).toLocaleString('es-AR')}` : '';
-    const desc = (p.description || 'Productos profesionales de barbería SB Barber.') + (price ? ` — ${price}` : '');
+    const html = getIndexHtml();
+    const url = urlDe(id);
+    const precio = p.price ? `$${Number(p.price).toLocaleString('es-AR')}` : '';
+    const title = `${p.name}${precio ? ' — ' + precio : ''} | SB Barber Tienda`;
+    const desc = recorte(`${p.description || 'Producto profesional de barbería.'} ${precio ? precio + '. ' : ''}10% off por transferencia. Envío a todo el país.`, 300);
     const image = p.image || FALLBACK_IMAGE;
-    const url = `${SITE_URL}/p/${encodeURIComponent(id)}`;
-    const target = `/?p=${encodeURIComponent(id)}`;
-    return `<!DOCTYPE html><html lang="es"><head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${esc(title)}</title>
-<meta name="description" content="${esc(desc)}">
-<meta property="og:type" content="product">
-<meta property="og:site_name" content="SB Barber">
-<meta property="og:title" content="${esc(title)}">
-<meta property="og:description" content="${esc(desc)}">
-<meta property="og:image" content="${esc(image)}">
-<meta property="og:url" content="${esc(url)}">
-${p.price ? `<meta property="product:price:amount" content="${p.price}">\n<meta property="product:price:currency" content="ARS">` : ''}
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${esc(title)}">
-<meta name="twitter:description" content="${esc(desc)}">
-<meta name="twitter:image" content="${esc(image)}">
-<link rel="canonical" href="${esc(target)}">
-<meta http-equiv="refresh" content="0; url=${esc(target)}">
-<script>location.replace(${JSON.stringify(target)});</script>
-</head><body>
-<p>Redirigiendo a <a href="${esc(target)}">${esc(p.name)}</a>…</p>
-</body></html>`;
+    const ld = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: p.name,
+        description: p.description || undefined,
+        image: [image],
+        sku: id,
+        url,
+        ...(p.categoria ? { category: p.categoria } : {}),
+        offers: {
+            '@type': 'Offer',
+            url,
+            priceCurrency: 'ARS',
+            price: p.price,
+            availability: p.agotado ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            seller: { '@type': 'Organization', name: 'SB Barber' }
+        }
+    };
+    const extra = [
+        p.price ? `<meta property="product:price:amount" content="${p.price}">\n<meta property="product:price:currency" content="ARS">` : '',
+        `<script type="application/ld+json">${JSON.stringify(ld).replace(/</g, '\\u003c')}</script>`
+    ].join('\n');
+
+    let out = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>`);
+    out = ponerMeta(out, 'name', 'description', desc);
+    out = ponerMeta(out, 'property', 'og:type', 'product');
+    out = ponerMeta(out, 'property', 'og:title', title);
+    out = ponerMeta(out, 'property', 'og:description', desc);
+    out = ponerMeta(out, 'property', 'og:url', url);
+    out = ponerMeta(out, 'property', 'og:image', image);
+    out = ponerMeta(out, 'name', 'twitter:title', title);
+    out = ponerMeta(out, 'name', 'twitter:description', desc);
+    out = ponerMeta(out, 'name', 'twitter:image', image);
+    out = out.replace(/<link rel="canonical" href="[^"]*">/, `<link rel="canonical" href="${esc(url)}">`);
+    return out.replace('</head>', extra + '\n</head>');
+}
+
+async function sitemap(res) {
+    const productos = await todosLosProductos();
+    const urls = [`${SITE_URL}/`, ...productos.map(p => urlDe(p.id))];
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + urls.map(u => `  <url><loc>${esc(u)}</loc></url>`).join('\n') + '\n</urlset>\n';
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=3600');
+    return res.status(200).send(xml);
+}
+
+// Formato RSS 2.0 de Google Merchant Center. Sin código de barras: identifier_exists = no.
+async function feed(res) {
+    const productos = await todosLosProductos();
+    const item = p => [
+        '  <item>',
+        `    <g:id>${esc(p.id)}</g:id>`,
+        `    <title>${esc(recorte(p.name, 150))}</title>`,
+        `    <description>${esc(recorte(p.description || p.name, 5000))}</description>`,
+        `    <link>${esc(urlDe(p.id))}</link>`,
+        `    <g:image_link>${esc(p.image || FALLBACK_IMAGE)}</g:image_link>`,
+        `    <g:availability>${p.agotado ? 'out_of_stock' : 'in_stock'}</g:availability>`,
+        `    <g:price>${p.price.toFixed(2)} ARS</g:price>`,
+        '    <g:condition>new</g:condition>',
+        '    <g:identifier_exists>no</g:identifier_exists>',
+        '    <g:google_product_category>486</g:google_product_category>',
+        '  </item>'
+    ].join('\n');
+    const xml = '<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">\n<channel>\n'
+        + `  <title>SB Barber Tienda</title>\n  <link>${SITE_URL}</link>\n  <description>Productos profesionales de barbería</description>\n`
+        + productos.map(item).join('\n') + '\n</channel>\n</rss>\n';
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 's-maxage=3600, stale-while-revalidate=3600');
+    return res.status(200).send(xml);
 }

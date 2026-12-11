@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+Allow: /api/catalogo
+
+Sitemap: https://tienda.sbbarber.com.ar/sitemap.xml
