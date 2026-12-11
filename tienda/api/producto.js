@@ -14,6 +14,7 @@ const SITE_URL = 'https://tienda.sbbarber.com.ar';
 const FALLBACK_IMAGE = 'https://i.imgur.com/PzcD4W2.jpeg';
 
 export default async function handler(req, res) {
+    await cargarIndex();
     try {
         if (req.query.sitemap) return await sitemap(res);
         if (req.query.feed) return await feed(res);
@@ -39,15 +40,19 @@ export default async function handler(req, res) {
 }
 
 // index.html se lee una vez por instancia: de ahí salen los productos base (PRODUCTS, para no duplicar esa
-// lista acá) y la página que se devuelve en /p/:id.
+// lista acá) y la página que se devuelve en /p/:id. Va en la función por includeFiles (vercel.json); si
+// igual no está, se baja la página publicada (la raíz no pasa por esta función).
 let _html = null, _baseCache = null;
-function getIndexHtml() {
-    if (_html == null) {
-        try { _html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8'); }
-        catch (e) { console.error('No se pudo leer index.html:', e); _html = ''; }
+async function cargarIndex() {
+    if (_html) return;
+    try { _html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8'); }
+    catch (e) {
+        try { _html = await (await fetch(`${SITE_URL}/`)).text(); }
+        catch (e2) { console.error('No se pudo leer index.html:', e.message, e2.message); _html = ''; }
     }
-    return _html;
+    if (!/const PRODUCTS = /.test(_html)) _html = '';
 }
+function getIndexHtml() { return _html || ''; }
 function getBaseProducts() {
     if (_baseCache) return _baseCache;
     try {
@@ -114,6 +119,10 @@ function ponerMeta(html, attr, nombre, valor) {
 function renderHtml(p, id) {
     const html = getIndexHtml();
     const url = urlDe(id);
+    // Sin la página de la tienda, al menos que el link lleve al producto
+    if (!html) return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${esc(p.name)} | SB Barber Tienda</title>`
+        + `<link rel="canonical" href="${esc(url)}"><meta http-equiv="refresh" content="0; url=/?p=${encodeURIComponent(id)}"></head>`
+        + `<body><a href="/?p=${encodeURIComponent(id)}">${esc(p.name)}</a></body></html>`;
     const precio = p.price ? `$${Number(p.price).toLocaleString('es-AR')}` : '';
     const title = `${p.name}${precio ? ' — ' + precio : ''} | SB Barber Tienda`;
     const desc = recorte(`${p.description || 'Producto profesional de barbería.'} ${precio ? precio + '. ' : ''}10% off por transferencia. Envío a todo el país.`, 300);

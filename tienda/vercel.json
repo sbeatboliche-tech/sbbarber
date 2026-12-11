@@ -26,5 +26,10 @@
       "source": "/feed.xml",
       "destination": "/api/producto?feed=1"
     }
-  ]
+  ],
+  "functions": {
+    "api/producto.js": {
+      "includeFiles": "index.html"
+    }
+  }
 }
