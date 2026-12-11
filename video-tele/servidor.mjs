@@ -27,12 +27,14 @@ const publicaciones = exp => {
     return m;
 };
 
+let proceso = null;
 let trabajo = { corriendo: false, etapa: '', pct: 0, error: '', listo: false, log: [] };
 const crear = (items, dadoVuelta) => {
     const exp = exportacion();
     if (!exp) throw new Error('No encuentro la exportación de Instagram en Descargas');
     trabajo = { corriendo: true, etapa: 'Preparando…', pct: 1, error: '', listo: false, log: [], inicio: Date.now() };
     const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), dadoVuelta ? 'dadovuelta' : ''], { cwd: REPO });
+    proceso = p;
     let total = 0;
     const leer = d => d.toString().split(/\r?\n/).filter(Boolean).forEach(l => {
         trabajo.log.push(l); if (trabajo.log.length > 60) trabajo.log.shift();
@@ -44,7 +46,8 @@ const crear = (items, dadoVuelta) => {
     });
     p.stdout.on('data', leer); p.stderr.on('data', leer);
     p.on('close', code => {
-        trabajo.corriendo = false;
+        trabajo.corriendo = false; proceso = null;
+        if (trabajo.cancelado) { trabajo.etapa = 'Cancelado'; trabajo.pct = 0; return; }
         if (code === 0) {
             trabajo.listo = true; trabajo.pct = 100; trabajo.etapa = 'Listo';
             fs.writeFileSync(path.join(SALIDA, 'video-actual.json'), JSON.stringify({ items, fecha: new Date().toISOString() }));
@@ -91,6 +94,11 @@ http.createServer(async (q, s) => {
             return json(s, { ...trabajo, existe: fs.existsSync(path.join(SALIDA, 'tele-instagram-reels.mp4')), actual });
         }
         if (ruta === '/carpeta' && q.method === 'POST') { execFile('explorer.exe', [SALIDA], () => {}); return json(s, { ok: true }); }
+        if (ruta === '/cancelar' && q.method === 'POST') {
+            // corta el armado entero (node + Chrome + ffmpeg); el video anterior queda como estaba
+            if (proceso) { trabajo.cancelado = true; execFile('taskkill', ['/PID', String(proceso.pid), '/T', '/F'], () => {}); }
+            return json(s, { ok: true });
+        }
         if (ruta === '/crear' && q.method === 'POST') {
             if (trabajo.corriendo) return json(s, { error: 'Ya se está armando un video' }, 409);
             let b = ''; for await (const c of q) b += c;
