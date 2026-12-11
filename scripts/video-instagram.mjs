@@ -17,9 +17,13 @@ import os from 'node:os';
 const FFDIR = process.env.FFMPEG_DIR || 'C:/Users/abalo/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin';
 const FF = path.join(FFDIR, 'ffmpeg.exe'), FP = path.join(FFDIR, 'ffprobe.exe');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const [EXP, OUT, IDS, OPC = '', PANELES = ''] = process.argv.slice(2); // OPC: 'dadovuelta' = hacer también la versión girada al revés
-// PANELES: JSON [{tipo:'instagram'|'turno', tema:'navidad'|'normal', titulo, destacado, accion, seg}] = pantallas del final, en orden
-const paneles = (() => { try { const l = JSON.parse(PANELES || 'null'); if (Array.isArray(l) && l.length) return l; } catch {} return [{ tipo: 'instagram', tema: 'navidad' }]; })();
+const [EXP, OUT, IDS, OPC = '', PANELES = ''] = process.argv.slice(2);
+// OPC: 'dadovuelta' = hacer también la versión girada al revés; 'sincine' = sin la cinemática del perfil de Instagram
+//      (los reels y fotos entran y salen con un fundido a negro, sin perfil ni mouse)
+// PANELES: JSON [{tipo:'instagram'|'turno', tema:'navidad'|'normal', titulo, destacado, accion, seg}] = pantallas; en IDS
+//      "pan:N" pone la pantalla N en ese lugar. Sin ningún "pan:" van todas al final (sin PANELES: "Seguinos" navideño).
+const CINE = !OPC.includes('sincine');
+const paneles = (() => { try { const l = JSON.parse(PANELES || 'null'); if (Array.isArray(l)) return l; } catch {} return null; })() || [{ tipo: 'instagram', tema: 'navidad' }];
 if (!EXP || !OUT) { console.log('uso: node scripts/video-instagram.mjs <exportación IG> <salida> [ids]'); process.exit(1); }
 const REPO = path.resolve(import.meta.dirname, '..');
 // Temporales fuera de OneDrive (son ~1-2 GB sin comprimir: OneDrive los sube y los bloquea)
@@ -32,7 +36,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // --- reels elegidos ---
 const lista = JSON.parse(fs.readFileSync(path.join(REPO, 'pantalla/reels/lista.json'), 'utf8')).grilla;
-const ids = IDS ? IDS.split(',').map(s => s.trim()).filter(Boolean) : lista.filter(g => g.video).map(g => path.basename(g.video, '.mp4'));
+const tokens = IDS ? IDS.split(',').map(s => s.trim()).filter(Boolean) : lista.filter(g => g.video).map(g => path.basename(g.video, '.mp4'));
+// orden del video: { tok } = reel o publicación; { pan } = pantalla
+const orden = tokens.map(t => /^pan:\d+$/.test(t) ? { pan: +t.slice(4) } : { tok: t });
+if (!orden.some(o => o.pan != null)) orden.push(...paneles.map((_, i) => ({ pan: i })));
+for (const o of orden) if (o.pan != null && !paneles[o.pan]) throw new Error('No existe la pantalla ' + o.pan);
+const ids = orden.filter(o => o.tok).map(o => o.tok);
 const buscar = id => {
     const base = path.join(EXP, 'media/reels');
     for (const d of fs.readdirSync(base)) { const f = path.join(base, d, id + '.mp4'); if (fs.existsSync(f)) return f; }
@@ -63,6 +72,13 @@ const reels = ids.map(tok => {
     const [w, h, dur] = execFileSync(FP, ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:format=duration', '-of', 'csv=p=0:s=,', src]).toString().trim().split(/\s+/).join(',').split(',').map(Number);
     return { ...base, tipo: 'reel', src, w, h, dur };
 });
+// bloques: un reel/publicación, o un grupo de pantallas seguidas (pasan deslizando entre ellas)
+const bloques = []; { let ri = 0;
+    for (const o of orden) {
+        if (o.tok) { bloques.push({ tipo: 'media', r: reels[ri++] }); continue; }
+        const u = bloques[bloques.length - 1];
+        if (u?.tipo === 'grupo') u.idx.push(o.pan); else bloques.push({ tipo: 'grupo', idx: [o.pan] });
+    } }
 console.log('Elegidos:', reels.map(r => r.tipo === 'post' ? `${r.id} (${r.fotos.length} fotos)` : `${r.id} (${r.dur.toFixed(1)}s)`).join(', '));
 
 // Escalado de los reels (vienen en 720p): lanczos de precisión + un toque de nitidez para la tele
@@ -194,6 +210,7 @@ await ev(`(() => {
       if (!z2) { z2 = document.createElement('div'); z2.style.cssText = 'position:absolute;inset:0;background:center/cover no-repeat'; z.appendChild(z2); }
       z2.style.backgroundImage = s.zoom.img2 || 'none'; z2.style.opacity = s.zoom.mix || 0;
       z.style.left = s.zoom.x + 'px'; z.style.top = s.zoom.y + 'px'; z.style.width = s.zoom.w + 'px'; z.style.height = s.zoom.h + 'px';
+      z.style.opacity = s.zoom.op == null ? 1 : s.zoom.op;
     } else if (z) z.remove();
     IG.posts.forEach((d, i) => {
       const on = s.post && s.post.i === i; d.style.display = on ? '' : 'none'; if (!on) return;
@@ -241,29 +258,37 @@ const zoomFuera = async r => {
 };
 st.post = null;
 for (const r of reels) if (r.tipo === 'post') r.ip = await ev(`IG.armarPost(${JSON.stringify(r.fotos.map(f => '/exp/' + f))}, ${JSON.stringify(r.texto)})`);
-const eDesliza = bez(.25, .1, .25, 1);
-for (const [j, r] of reels.entries()) {
-    abrir();
-    if (j > 0) await zoomFuera(reels[j - 1]);
-    tramo(j === 0 ? 3 : 1.6, () => {});
-    const dest = await ev(`IG.destino(${r.k}, ${st.scroll})`), desde = st.scroll;
-    if (Math.abs(dest - desde) >= 2) tramo(1, s => { st.scroll = lerp(desde, dest, eScroll(cl(s / .7))); });
-    st.scroll = dest;
-    const c = await ev(`IG.rect(${r.k}, ${st.scroll})`), img = r.tipo === 'post' ? urlFoto(r.fotos[0]) : await ev(`IG.img(${r.k})`);
-    const x0 = st.cx, y0 = st.cy, x1 = c.x + c.w * .5, y1 = c.y + c.h * .5;
-    tramo(1.15, s => { st.cop = cl(s / .4); st.cx = lerp(x0, x1, eCursor(cl(s))); st.cy = lerp(y0, y1, eCursor(cl(s))); });
-    const onda = { x: x1 + TAM_CURSOR * .15, y: y1 + TAM_CURSOR * .1 };
-    // clic: la flecha se achica, sale la onda; a los .41 s arranca el zoom mientras el mouse se apaga
-    tramo(.41, s => { st.cs = s < .16 ? lerp(1, .82, cl(s / .12)) : lerp(.82, 1, cl((s - .16) / .12)); st.onda = { ...onda, p: eOut(cl(s / .5)) }; });
+const eDesliza = bez(.25, .1, .25, 1), ePanel = bez(.65, 0, .25, 1);
+const FUNDIDO = .35; // sin cinemática: entrar/salir de cada reel o publicación con fundido a negro
+let inicio = true;
+// Entra a un reel o publicación. Con cinemática: desde el perfil (deslizar hasta la miniatura, mouse, clic y zoom).
+const entrar = async r => {
     const post = r.tipo === 'post';
-    tramo(.72, s => {
-        st.cop = 1 - cl(s / .4); const so = s + .41;
-        st.onda = so < .5 ? { ...onda, p: eOut(cl(so / .5)) } : null;
-        const e = eZoom(cl(s / .7));
-        st.zoom = { ...lerpR(c, post ? RFOTO : FULL, e), img, ...(post ? {} : { img2: `url("/tmp/${r.id}-a.png")`, mix: e }) };
-        if (post) st.post = { i: r.ip, x: 0, op: eZoom(cl(s / .7)) };
-    });
-    st.onda = null; st.cop = 0;
+    if (!CINE) {
+        st.po = 0;
+        if (post) tramo(FUNDIDO, s => { st.post = { i: r.ip, x: 0, op: cl(s / FUNDIDO) }; });
+        else tramo(.2, () => {}); // negro: el reel arranca con un fundido desde acá
+    } else {
+        tramo(inicio ? 3 : 1.6, () => {});
+        const dest = await ev(`IG.destino(${r.k}, ${st.scroll})`), desde = st.scroll;
+        if (Math.abs(dest - desde) >= 2) tramo(1, s => { st.scroll = lerp(desde, dest, eScroll(cl(s / .7))); });
+        st.scroll = dest;
+        const c = await ev(`IG.rect(${r.k}, ${st.scroll})`), img = post ? urlFoto(r.fotos[0]) : await ev(`IG.img(${r.k})`);
+        const x0 = st.cx, y0 = st.cy, x1 = c.x + c.w * .5, y1 = c.y + c.h * .5;
+        tramo(1.15, s => { st.cop = cl(s / .4); st.cx = lerp(x0, x1, eCursor(cl(s))); st.cy = lerp(y0, y1, eCursor(cl(s))); });
+        const onda = { x: x1 + TAM_CURSOR * .15, y: y1 + TAM_CURSOR * .1 };
+        // clic: la flecha se achica, sale la onda; a los .41 s arranca el zoom mientras el mouse se apaga
+        tramo(.41, s => { st.cs = s < .16 ? lerp(1, .82, cl(s / .12)) : lerp(.82, 1, cl((s - .16) / .12)); st.onda = { ...onda, p: eOut(cl(s / .5)) }; });
+        tramo(.72, s => {
+            st.cop = 1 - cl(s / .4); const so = s + .41;
+            st.onda = so < .5 ? { ...onda, p: eOut(cl(so / .5)) } : null;
+            const e = eZoom(cl(s / .7));
+            st.zoom = { ...lerpR(c, post ? RFOTO : FULL, e), img, ...(post ? {} : { img2: `url("/tmp/${r.id}-a.png")`, mix: e }) };
+            if (post) st.post = { i: r.ip, x: 0, op: eZoom(cl(s / .7)) };
+        });
+        st.onda = null; st.cop = 0;
+    }
+    inicio = false;
     if (post) { // se queda en la publicación y desliza las fotos como en la app
         st.zoom = null; st.post = { i: r.ip, x: 0, op: 1 };
         for (let n = 0; n < r.fotos.length; n++) {
@@ -271,25 +296,52 @@ for (const [j, r] of reels.entries()) {
             if (n < r.fotos.length - 1) tramo(.55, s => { st.post.x = n + eDesliza(cl(s / .5)); });
             st.post.x = n + 1 < r.fotos.length ? n + 1 : n;
         }
-        continue;
+        return;
     }
     partes.push({ tipo: 'reel', r, desde: cuadros[cuadros.length - 1] });
+};
+// Sale de un reel o publicación: con cinemática vuelve a su lugar en la grilla; sin, se funde a negro
+const salir = async r => {
+    if (CINE) return zoomFuera(r);
+    if (r.tipo === 'post') { const op0 = st.post.op; tramo(FUNDIDO, s => { st.post = { ...st.post, op: op0 * (1 - cl(s / FUNDIDO)) }; }); st.post = null; return; }
+    const img = `url("/tmp/${r.id}-z.png")`;
+    tramo(FUNDIDO, s => { st.zoom = { ...FULL, img, op: 1 - cl(s / FUNDIDO) }; });
+    st.zoom = null;
+};
+// Grupo de pantallas: entran con fundido (desde el perfil o el negro), pasan deslizando hacia arriba y salen con fundido
+const pantallas = idx => {
+    if (inicio && CINE) tramo(1.5, () => {}); // el video arranca mostrando el perfil un momento
+    st.pn = idx[0];
+    tramo(.6, s => { st.fo = s / .6; if (CINE) st.po = 1 - st.fo; });
+    st.cx = W * .78; st.cy = H * .3;
+    idx.forEach((n, j) => {
+        if (j === 0 && CINE) st.scroll = 0; // detrás de la pantalla el perfil vuelve arriba
+        const seg = Math.max(3, Math.min(20, Number(paneles[n].seg) || 7));
+        tramo(Math.max(.5, seg - (j === 0 ? .6 : 0) - (j === idx.length - 1 ? .6 : 0)), () => {});
+        if (j < idx.length - 1) { const a = n, b = idx[j + 1]; tramo(.9, s => { st.pn = a + (b - a) * ePanel(cl(s / .87)); }); st.pn = b; }
+    });
+    tramo(.6, s => { st.fo = 1 - s / .6; if (CINE) st.po = s / .6; });
+    st.fo = 0; if (CINE) st.po = 1;
+    inicio = false;
+};
+// Recorre los bloques en orden. Después de un reel (que es video aparte) hace falta un tramo animado nuevo.
+const tras = () => { if (!partes.length || partes[partes.length - 1].tipo === 'reel') abrir(); };
+st.po = CINE ? 1 : 0;
+let previo = null;
+for (const b of bloques) {
+    tras();
+    if (previo?.tipo === 'media') await salir(previo.r);
+    if (b.tipo === 'grupo') pantallas(b.idx); else await entrar(b.r);
+    previo = b;
 }
-// cierre: vuelve al perfil, pasan los paneles del final (cada uno `seg` segundos, deslizando hacia arriba como en Reels)
-// y se funde al perfil de arriba (así el video queda en loop sin salto)
-abrir();
-await zoomFuera(reels[reels.length - 1]);
-st.pn = 0;
-tramo(.6, s => { st.fo = s / .6; st.po = 1 - st.fo; });
-st.scroll = 0; st.cx = W * .78; st.cy = H * .3;
-const ePanel = bez(.65, 0, .25, 1);
-for (const [i, pnl] of paneles.entries()) {
-    const seg = Math.max(3, Math.min(20, Number(pnl.seg) || 7));
-    tramo(seg - (i === 0 ? .6 : 0) - (i === paneles.length - 1 ? .6 : 0), () => {});
-    if (i < paneles.length - 1) { tramo(.9, s => { st.pn = i + ePanel(cl(s / .87)); }); st.pn = i + 1; }
+// cierre: si terminó en un reel o publicación, sale y (con cinemática) el perfil vuelve arriba, así el video queda en loop sin salto
+tras();
+if (previo?.tipo === 'media') {
+    await salir(previo.r);
+    if (CINE && st.scroll > 1) { const d = st.scroll; tramo(1, s => { st.scroll = lerp(d, 0, eScroll(cl(s / .9))); }); }
+    st.scroll = 0; tramo(.4, () => {});
 }
-tramo(.6, s => { st.po = s / .6; st.fo = 1 - st.po; });
-st.po = 1; st.fo = 0; st.pn = 0;
+st.po = CINE ? 1 : 0; st.fo = 0; st.pn = 0;
 
 // --- dibujar los cuadros (los iguales se repiten sin volver a sacar foto) ---
 let nfoto = 0;

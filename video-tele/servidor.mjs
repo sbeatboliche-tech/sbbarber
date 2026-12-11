@@ -31,17 +31,17 @@ let proceso = null;
 let trabajo = { corriendo: false, etapa: '', pct: 0, error: '', listo: false, log: [] };
 // Paneles del final: tipo, tema, textos (vacío = el de siempre) y segundos. Se limpian antes de pasarlos al script.
 const PANEL_TIPOS = ['instagram', 'turno'], PANEL_TEMAS = ['navidad', 'normal'];
-const limpiarPaneles = l => (Array.isArray(l) ? l : []).slice(0, 4).map(p => ({
+const limpiarPaneles = l => (Array.isArray(l) ? l : []).slice(0, 6).map(p => ({
     tipo: PANEL_TIPOS.includes(p?.tipo) ? p.tipo : 'instagram',
     tema: PANEL_TEMAS.includes(p?.tema) ? p.tema : 'navidad',
     ...Object.fromEntries(['titulo', 'destacado', 'accion'].map(k => [k, String(p?.[k] || '').slice(0, 80)]).filter(([, v]) => v.trim())),
     seg: Math.max(3, Math.min(20, Math.round(Number(p?.seg) || 7))),
 }));
-const crear = (items, dadoVuelta, paneles) => {
+const crear = (items, dadoVuelta, paneles, cine) => {
     const exp = exportacion();
     if (!exp) throw new Error('No encuentro la exportación de Instagram en Descargas');
     trabajo = { corriendo: true, etapa: 'Preparando…', pct: 1, error: '', listo: false, log: [], inicio: Date.now() };
-    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), dadoVuelta ? 'dadovuelta' : '', JSON.stringify(paneles)], { cwd: REPO });
+    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), [dadoVuelta && 'dadovuelta', !cine && 'sincine'].filter(Boolean).join(' '), JSON.stringify(paneles)], { cwd: REPO });
     proceso = p;
     let total = 0;
     const leer = d => d.toString().split(/\r?\n/).filter(Boolean).forEach(l => {
@@ -58,7 +58,7 @@ const crear = (items, dadoVuelta, paneles) => {
         if (trabajo.cancelado) { trabajo.etapa = 'Cancelado'; trabajo.pct = 0; return; }
         if (code === 0) {
             trabajo.listo = true; trabajo.pct = 100; trabajo.etapa = 'Listo';
-            fs.writeFileSync(path.join(SALIDA, 'video-actual.json'), JSON.stringify({ items, paneles, fecha: new Date().toISOString() }));
+            fs.writeFileSync(path.join(SALIDA, 'video-actual.json'), JSON.stringify({ items, paneles, cine, fecha: new Date().toISOString() }));
         }
         else { trabajo.error = trabajo.log.slice(-4).join('\n') || 'Falló'; trabajo.etapa = 'Error'; }
     });
@@ -119,8 +119,11 @@ http.createServer(async (q, s) => {
             if (trabajo.corriendo) return json(s, { error: 'Ya se está armando un video' }, 409);
             let b = ''; for await (const c of q) b += c;
             const cuerpo = JSON.parse(b), items = (cuerpo.items || []).map(String);
-            if (!items.length || items.length > 25 || !items.every(t => /^(p:)?\d{5,25}(@\d+(;\d+)*)?$/.test(t))) return json(s, { error: 'Elegí entre 1 y 25 publicaciones' }, 400);
-            crear(items, !!cuerpo.dadoVuelta, limpiarPaneles(cuerpo.paneles));
+            // items en orden: reels ("ID"), fotos ("p:ID@1;3") y pantallas ("pan:N", N = posición en paneles)
+            const paneles = limpiarPaneles(cuerpo.paneles), media = items.filter(t => !t.startsWith('pan:'));
+            if (!media.length || media.length > 25 || !media.every(t => /^(p:)?\d{5,25}(@\d+(;\d+)*)?$/.test(t))) return json(s, { error: 'Elegí entre 1 y 25 publicaciones' }, 400);
+            if (!items.every(t => !t.startsWith('pan:') || (/^pan:\d$/.test(t) && +t.slice(4) < paneles.length))) return json(s, { error: 'Pantalla inválida' }, 400);
+            crear(items, !!cuerpo.dadoVuelta, paneles, cuerpo.cine !== false);
             return json(s, { ok: true });
         }
         json(s, {}, 404);
