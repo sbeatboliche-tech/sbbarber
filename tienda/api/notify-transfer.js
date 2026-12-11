@@ -82,7 +82,7 @@ function buyerHtml(name, items, total, discount, orderId, ship) {
         : '';
     const entrega = ship.mode === 'delivery' ? `Envío a: ${esc(ship.address)}` : 'Retiro en local · Dávila 951, CABA';
     const waMsg = encodeURIComponent(`Hola! Te paso la captura de mi pago. Pedido: ${orderLabel(orderId)}`);
-    const waLink = `https://wa.me/541170583352?text=${waMsg}`;
+    const waLink = `https://wa.me/5491170583352?text=${waMsg}`;
 
     const body = `
     <p style="color:#18181b;margin:0 0 16px;font-size:15px;font-weight:700;">¡Pedido reservado, ${esc(name)}!</p>

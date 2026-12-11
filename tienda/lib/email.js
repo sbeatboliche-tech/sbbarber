@@ -20,7 +20,7 @@ export function emailShell(bodyHtml, { eyebrow = 'TIENDA', title } = {}) {
     ${bodyHtml}
   </div>
   <div style="background:#fafafa;border-top:1px solid #eee;padding:16px 28px;text-align:center;">
-    <p style="margin:0;font-size:11px;color:#71717a;">SB Barber · Dávila 951, CABA · <a href="https://wa.me/541170583352" style="color:#16a34a;text-decoration:none;font-weight:700;">WhatsApp</a></p>
+    <p style="margin:0;font-size:11px;color:#71717a;">SB Barber · Dávila 951, CABA · <a href="https://wa.me/5491170583352" style="color:#16a34a;text-decoration:none;font-weight:700;">WhatsApp</a></p>
   </div>
 </div>
 </body></html>`;
