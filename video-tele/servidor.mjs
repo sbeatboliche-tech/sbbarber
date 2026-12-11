@@ -94,7 +94,10 @@ http.createServer(async (q, s) => {
         }
         // la página de la tele, para la vista previa de los paneles del final
         if (ruta.startsWith('/pantalla/') || ruta.startsWith('/assets/')) {
-            let f = dentro(REPO, ruta.slice(1)); if (f && fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
+            // cada prefijo solo ve su carpeta (nada de ../ hacia el resto del repo)
+            const base = path.join(REPO, ruta.startsWith('/pantalla/') ? 'pantalla' : 'assets');
+            let f = dentro(base, ruta.replace(/^\/(pantalla|assets)\//, '') || 'index.html');
+            if (f && fs.existsSync(f) && fs.statSync(f).isDirectory()) f = dentro(base, path.relative(base, path.join(f, 'index.html')));
             return f ? mandar(q, s, f) : json(s, {}, 404);
         }
         if (ruta.startsWith('/g/')) { const f = dentro(path.join(REPO, 'pantalla/reels/g'), ruta.slice(3)); return f ? mandar(q, s, f) : json(s, {}, 404); }
