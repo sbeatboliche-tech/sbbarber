@@ -1,4 +1,4 @@
-// Menú para armar el video de Instagram del pendrive (corre en la compu, http://localhost:3940).
+// Menú para armar el video de Instagram del pendrive (corre en la compu, http://localhost:3940/edicion).
 // Se eligen reels y publicaciones de fotos de la grilla, en orden, y "Crear video" corre scripts/video-instagram.mjs.
 // El video queda en Escritorio/videos-teles (tele-instagram-reels.mp4 y si-queda-dado-vuelta/), listo para el pendrive.
 import http from 'node:http';
@@ -88,7 +88,8 @@ http.createServer(async (q, s) => {
     if (!LOCAL.has(q.headers.host)) { s.writeHead(403); return s.end(); }
     if (q.method === 'POST' && !deAca(q)) return json(s, { error: 'Solo desde el menú' }, 403);
     try {
-        if (ruta === '/') return mandar(q, s, path.join(import.meta.dirname, 'menu.html'));
+        if (ruta === '/') { s.writeHead(302, { Location: '/edicion' }); return s.end(); }
+        if (ruta === '/edicion' || ruta === '/edicion/') return mandar(q, s, path.join(import.meta.dirname, 'menu.html'));
         if (ruta === '/lista') {
             const exp = exportacion(), posts = publicaciones(exp);
             const grilla = JSON.parse(fs.readFileSync(path.join(REPO, 'pantalla/reels/lista.json'), 'utf8')).grilla;
