@@ -29,11 +29,19 @@ const publicaciones = exp => {
 
 let proceso = null;
 let trabajo = { corriendo: false, etapa: '', pct: 0, error: '', listo: false, log: [] };
-const crear = (items, dadoVuelta) => {
+// Paneles del final: tipo, tema, textos (vacío = el de siempre) y segundos. Se limpian antes de pasarlos al script.
+const PANEL_TIPOS = ['instagram', 'turno'], PANEL_TEMAS = ['navidad', 'normal'];
+const limpiarPaneles = l => (Array.isArray(l) ? l : []).slice(0, 4).map(p => ({
+    tipo: PANEL_TIPOS.includes(p?.tipo) ? p.tipo : 'instagram',
+    tema: PANEL_TEMAS.includes(p?.tema) ? p.tema : 'navidad',
+    ...Object.fromEntries(['titulo', 'destacado', 'accion'].map(k => [k, String(p?.[k] || '').slice(0, 80)]).filter(([, v]) => v.trim())),
+    seg: Math.max(3, Math.min(20, Math.round(Number(p?.seg) || 7))),
+}));
+const crear = (items, dadoVuelta, paneles) => {
     const exp = exportacion();
     if (!exp) throw new Error('No encuentro la exportación de Instagram en Descargas');
     trabajo = { corriendo: true, etapa: 'Preparando…', pct: 1, error: '', listo: false, log: [], inicio: Date.now() };
-    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), dadoVuelta ? 'dadovuelta' : ''], { cwd: REPO });
+    const p = spawn(process.execPath, [path.join(REPO, 'scripts/video-instagram.mjs'), exp, SALIDA, items.join(','), dadoVuelta ? 'dadovuelta' : '', JSON.stringify(paneles)], { cwd: REPO });
     proceso = p;
     let total = 0;
     const leer = d => d.toString().split(/\r?\n/).filter(Boolean).forEach(l => {
@@ -50,13 +58,13 @@ const crear = (items, dadoVuelta) => {
         if (trabajo.cancelado) { trabajo.etapa = 'Cancelado'; trabajo.pct = 0; return; }
         if (code === 0) {
             trabajo.listo = true; trabajo.pct = 100; trabajo.etapa = 'Listo';
-            fs.writeFileSync(path.join(SALIDA, 'video-actual.json'), JSON.stringify({ items, fecha: new Date().toISOString() }));
+            fs.writeFileSync(path.join(SALIDA, 'video-actual.json'), JSON.stringify({ items, paneles, fecha: new Date().toISOString() }));
         }
         else { trabajo.error = trabajo.log.slice(-4).join('\n') || 'Falló'; trabajo.etapa = 'Error'; }
     });
 };
 
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.mp4': 'video/mp4' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.json': 'application/json', '.mp4': 'video/mp4', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const mandar = (q, s, f) => {
     if (!fs.existsSync(f)) { s.writeHead(404); return s.end(); }
     const tam = fs.statSync(f).size, tipo = TIPOS[path.extname(f)] || 'application/octet-stream';
@@ -84,6 +92,11 @@ http.createServer(async (q, s) => {
                 grilla: grilla.map(g => { const id = path.basename(g.img, '.jpg'); return { id, tipo: g.tipo, texto: g.texto, fotos: g.tipo === 'foto' ? (posts[id] || []) : undefined, web: !!g.video }; }),
             });
         }
+        // la página de la tele, para la vista previa de los paneles del final
+        if (ruta.startsWith('/pantalla/') || ruta.startsWith('/assets/')) {
+            let f = dentro(REPO, ruta.slice(1)); if (f && fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
+            return f ? mandar(q, s, f) : json(s, {}, 404);
+        }
         if (ruta.startsWith('/g/')) { const f = dentro(path.join(REPO, 'pantalla/reels/g'), ruta.slice(3)); return f ? mandar(q, s, f) : json(s, {}, 404); }
         if (ruta.startsWith('/exp/')) { const exp = exportacion(), f = exp && dentro(exp, ruta.slice(5)); return f && f.endsWith('.jpg') ? mandar(q, s, f) : json(s, {}, 404); }
         if (ruta === '/video') { const f = ['vista-previa.mp4', 'instagram-vertical.mp4'].map(n => path.join(SALIDA, n)).find(x => fs.existsSync(x)); return f ? mandar(q, s, f) : json(s, {}, 404); }
@@ -102,9 +115,9 @@ http.createServer(async (q, s) => {
         if (ruta === '/crear' && q.method === 'POST') {
             if (trabajo.corriendo) return json(s, { error: 'Ya se está armando un video' }, 409);
             let b = ''; for await (const c of q) b += c;
-            const items = (JSON.parse(b).items || []).map(String);
+            const cuerpo = JSON.parse(b), items = (cuerpo.items || []).map(String);
             if (!items.length || items.length > 25 || !items.every(t => /^(p:)?\d{5,25}(@\d+(;\d+)*)?$/.test(t))) return json(s, { error: 'Elegí entre 1 y 25 publicaciones' }, 400);
-            crear(items, !!JSON.parse(b).dadoVuelta);
+            crear(items, !!cuerpo.dadoVuelta, limpiarPaneles(cuerpo.paneles));
             return json(s, { ok: true });
         }
         json(s, {}, 404);

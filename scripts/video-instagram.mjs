@@ -17,7 +17,9 @@ import os from 'node:os';
 const FFDIR = process.env.FFMPEG_DIR || 'C:/Users/abalo/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin';
 const FF = path.join(FFDIR, 'ffmpeg.exe'), FP = path.join(FFDIR, 'ffprobe.exe');
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const [EXP, OUT, IDS, OPC = ''] = process.argv.slice(2); // OPC: 'dadovuelta' = hacer también la versión girada al revés
+const [EXP, OUT, IDS, OPC = '', PANELES = ''] = process.argv.slice(2); // OPC: 'dadovuelta' = hacer también la versión girada al revés
+// PANELES: JSON [{tipo:'instagram'|'turno', tema:'navidad'|'normal', titulo, destacado, accion, seg}] = pantallas del final, en orden
+const paneles = (() => { try { const l = JSON.parse(PANELES || 'null'); if (Array.isArray(l) && l.length) return l; } catch {} return [{ tipo: 'instagram', tema: 'navidad' }]; })();
 if (!EXP || !OUT) { console.log('uso: node scripts/video-instagram.mjs <exportación IG> <salida> [ids]'); process.exit(1); }
 const REPO = path.resolve(import.meta.dirname, '..');
 // Temporales fuera de OneDrive (son ~1-2 GB sin comprimir: OneDrive los sube y los bloquea)
@@ -108,7 +110,7 @@ const ev = async expr => {
 const foto = async file => fs.writeFileSync(file, Buffer.from((await cdp('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data, 'base64'));
 
 await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-await cdp('Page.navigate', { url: `http://127.0.0.1:${PUERTO}/pantalla/?modo=instagram&render=1` });
+await cdp('Page.navigate', { url: `http://127.0.0.1:${PUERTO}/pantalla/?modo=instagram&render=1&paneles=${encodeURIComponent(JSON.stringify(paneles))}` });
 for (let n = 0; !(await ev('!!window.IG').catch(() => false)); n++) { if (n > 100) throw new Error('La página no cargó'); await sleep(200); }
 await ev(`Promise.all([...document.querySelectorAll('#ig-grid div, .ig-dest i')].map(d => new Promise(r => {
     const im = new Image(); im.onload = im.onerror = r; im.src = getComputedStyle(d).backgroundImage.slice(5, -2); })))
@@ -175,7 +177,7 @@ await ev(`(() => {
     return Promise.all([...d.querySelectorAll('img')].map(i => i.complete ? 1 : new Promise(r => i.onload = i.onerror = r))).then(() => IG.posts.length - 1);
   };
   window.P = s => {
-    perfil.style.opacity = s.po; fin.style.opacity = s.fo; reel.classList.add('ig-oculto');
+    perfil.style.opacity = s.po; fin.style.opacity = s.fo; reel.classList.add('ig-oculto'); IG.moverPaneles(s.pn || 0);
     scroll.scrollTop = s.scroll;
     cursor.style.opacity = s.cop; cursor.style.transform = 'translate(' + s.cx + 'px,' + s.cy + 'px)';
     svg.style.transform = 'scale(' + s.cs + ')';
@@ -221,7 +223,7 @@ const lerpR = (a, b, p) => ({ x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), w: ler
 const FULL = { x: 0, y: 0, w: W, h: H };
 
 // --- línea de tiempo: tramos animados (cuadros) y reels (ffmpeg), en orden ---
-const st = { po: 1, fo: 0, scroll: 0, cx: W * .78, cy: H * .3, cop: 0, cs: 1, onda: null, zoom: null, t: 0 };
+const st = { po: 1, fo: 0, pn: 0, scroll: 0, cx: W * .78, cy: H * .3, cop: 0, cs: 1, onda: null, zoom: null, t: 0 };
 const partes = []; let cuadros = null;
 const abrir = () => { cuadros = []; partes.push({ tipo: 'anim', cuadros }); };
 const tramo = (seg, fn) => { const n = Math.round(seg * FPS); for (let f = 0; f < n; f++) { fn(f / FPS, n > 1 ? f / (n - 1) : 1); cuadros.push({ ...st, onda: st.onda && { ...st.onda }, zoom: st.zoom && { ...st.zoom }, post: st.post && { ...st.post } }); st.t += 1 / FPS; } };
@@ -273,14 +275,21 @@ for (const [j, r] of reels.entries()) {
     }
     partes.push({ tipo: 'reel', r, desde: cuadros[cuadros.length - 1] });
 }
-// cierre: vuelve al perfil, tarjeta "Seguinos" 8 s y se funde al perfil de arriba (así el video queda en loop sin salto)
+// cierre: vuelve al perfil, pasan los paneles del final (cada uno `seg` segundos, deslizando hacia arriba como en Reels)
+// y se funde al perfil de arriba (así el video queda en loop sin salto)
 abrir();
 await zoomFuera(reels[reels.length - 1]);
+st.pn = 0;
 tramo(.6, s => { st.fo = s / .6; st.po = 1 - st.fo; });
 st.scroll = 0; st.cx = W * .78; st.cy = H * .3;
-tramo(7.4, () => {});
+const ePanel = bez(.65, 0, .25, 1);
+for (const [i, pnl] of paneles.entries()) {
+    const seg = Math.max(3, Math.min(20, Number(pnl.seg) || 7));
+    tramo(seg - (i === 0 ? .6 : 0) - (i === paneles.length - 1 ? .6 : 0), () => {});
+    if (i < paneles.length - 1) { tramo(.9, s => { st.pn = i + ePanel(cl(s / .87)); }); st.pn = i + 1; }
+}
 tramo(.6, s => { st.po = s / .6; st.fo = 1 - st.po; });
-st.po = 1; st.fo = 0;
+st.po = 1; st.fo = 0; st.pn = 0;
 
 // --- dibujar los cuadros (los iguales se repiten sin volver a sacar foto) ---
 let nfoto = 0;

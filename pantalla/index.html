@@ -211,28 +211,34 @@
     .ig-audio svg { width:calc(var(--u)*1.8); height:calc(var(--u)*1.8); }
     .ig-prog { position:absolute; left:0; right:0; bottom:0; height:2px; background:rgba(255,255,255,.25); }
     .ig-prog i { display:block; height:100%; width:0; background:#fff; }
-    /* Cierre con QR */
-    .ig-fin { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(var(--u)*3); text-align:center;
-              background:radial-gradient(60% 40% at 50% 38%, #222, #000 70%); }
-    .ig-marca { display:flex; align-items:center; gap:calc(var(--u)*1.4); font-weight:700; font-size:calc(var(--u)*3.2); letter-spacing:-.01em; }
-    .ig-marca svg { width:calc(var(--u)*5); height:calc(var(--u)*5); }
-    .ig-tarjeta { background:#fff; color:#000; border-radius:calc(var(--u)*3); padding:calc(var(--u)*2.6) calc(var(--u)*2.6) calc(var(--u)*2);
-                  box-shadow:0 0 calc(var(--u)*6) rgba(255,255,255,.18); display:flex; flex-direction:column; align-items:center; gap:calc(var(--u)*1.4); }
-    .ig-tarjeta .qr { position:relative; padding:0; background:none; }
+    /* Paneles del final (se eligen en el menú del video: tipo, tema y textos). Cada panel ocupa la pantalla entera;
+       el paso de uno a otro desliza hacia arriba, como en Reels. */
+    .ig-fin { background:#000; overflow:hidden; }
+    .ig-panel { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; overflow:hidden;
+                --acento:#f0c75e; transition:transform .9s cubic-bezier(.65,0,.25,1); }
+    body.render .ig-panel { transition:none; }
+    .ig-panel > * { position:relative; z-index:2; }
+    .ig-panel.t-navidad { background:radial-gradient(90% 60% at 50% 42%, #56647f 0%, #34405a 38%, #1b2234 72%, #10151f 100%); }
+    .ig-panel.t-normal { --acento:#fff; background:radial-gradient(90% 60% at 50% 42%, #2b2b2b 0%, #161616 42%, #070707 78%, #000 100%); }
+    .nv-capa { position:absolute !important; inset:0; z-index:1 !important; pointer-events:none; }
+    .nv-capa svg { position:absolute; overflow:visible; }
+    .nv-bokeh i { position:absolute; border-radius:50%; filter:blur(calc(var(--u)*.35)); animation:nv-tit 3.2s ease-in-out infinite; }
+    .nv-luz { animation:nv-tit 2.4s ease-in-out infinite; }
+    @keyframes nv-tit { 50% { opacity:.35; } }
+    .nv-logo { width:calc(var(--u)*20); height:calc(var(--u)*20); border-radius:50%; display:block;
+               box-shadow:0 0 0 calc(var(--u)*.6) rgba(255,255,255,.9), 0 calc(var(--u)*1) calc(var(--u)*4) rgba(0,0,0,.55); }
+    .nv-titulo { margin-top:calc(var(--u)*2.2); font-weight:800; font-size:calc(var(--u)*5.2); line-height:1.02; letter-spacing:-.025em; color:#fff;
+                 text-shadow:0 calc(var(--u)*.3) calc(var(--u)*1.4) rgba(0,0,0,.45); }
+    .nv-usuario { display:flex; align-items:center; gap:calc(var(--u)*.8); margin-top:calc(var(--u)*1.4); font-weight:700; font-size:calc(var(--u)*3); color:var(--acento); }
+    .nv-usuario .verif { width:calc(var(--u)*3) !important; height:calc(var(--u)*3) !important; flex:none; }
+    .ig-tarjeta { margin-top:calc(var(--u)*2.6); background:#fff; border-radius:calc(var(--u)*2.8); padding:calc(var(--u)*2.2);
+                  box-shadow:0 calc(var(--u)*1.2) calc(var(--u)*4) rgba(0,0,0,.45); }
+    .ig-tarjeta .qr { position:relative; }
     .ig-tarjeta .qr img { width:calc(var(--u)*26); display:block; }
-    .ig-tarjeta .qr img.centro { position:absolute; left:50%; top:50%; width:calc(var(--u)*6.4); height:calc(var(--u)*6.4); transform:translate(-50%,-50%);
-                                 border-radius:50%; border:calc(var(--u)*.6) solid #fff; background:#fff; }
-    .ig-tarjeta .usuario { font-weight:800; font-size:calc(var(--u)*3.4); letter-spacing:-.02em; }
-    .ig-seguir { display:flex; align-items:center; gap:calc(var(--u)*1.2); background:#fff; color:#000; font-weight:700; font-size:calc(var(--u)*2.8);
-                 padding:calc(var(--u)*1.4) calc(var(--u)*5); border-radius:calc(var(--u)*1.4); animation:ig-late 2.4s ease-in-out infinite; }
-    .ig-seguir svg { width:calc(var(--u)*3); height:calc(var(--u)*3); }
-    @keyframes ig-late { 50% { transform:scale(1.05); box-shadow:0 0 calc(var(--u)*3) rgba(255,255,255,.45); } }
-    .ig-fin img.l { width:calc(var(--u)*18); height:calc(var(--u)*18); border-radius:50%; box-shadow:0 0 calc(var(--u)*5) rgba(255,255,255,.25); }
-    .ig-fin h2 { font-family:'Inter Tight', Arial, sans-serif; font-weight:900; font-size:calc(var(--u)*6.4); letter-spacing:-.035em; line-height:.9; text-transform:uppercase; }
-    .ig-fin p { font-weight:700; font-size:calc(var(--u)*3.6); margin-top:calc(var(--u)*1); }
-    .ig-fin .qr { background:#fff; padding:calc(var(--u)*1.4); border-radius:calc(var(--u)*2); }
-    .ig-fin .qr img { width:calc(var(--u)*20); display:block; }
-    .ig-fin small { color:#a8a8a8; font-size:calc(var(--u)*1.9); }
+    .ig-tarjeta .qr img.centro { position:absolute; left:50%; top:50%; width:calc(var(--u)*7.4); height:calc(var(--u)*7.4); transform:translate(-50%,-50%);
+                                 border-radius:50%; border:calc(var(--u)*.7) solid #fff; background:#fff; }
+    .nv-escanea { margin-top:calc(var(--u)*2.6); font-weight:900; font-size:calc(var(--u)*4); letter-spacing:-.01em; text-transform:uppercase; color:#fff;
+                  text-shadow:0 calc(var(--u)*.3) calc(var(--u)*1.4) rgba(0,0,0,.45); }
 
     /* ---- NAVIDAD: guirnalda de luces arriba, solo con &navidad=1 ---- */
     .guirnalda { position:absolute; left:0; right:0; top:0; height:calc(var(--u)*6.5); z-index:20; pointer-events:none; }
@@ -404,6 +410,36 @@ const REELS = 'reels/';
 // Datos del perfil tal cual están en Instagram (10/12/2026). Los números no se actualizan solos: cambiarlos acá.
 const PERFIL = { publicaciones: '131', seguidores: '4129', seguidos: '11',
                  destacadas: ['Santi', 'Tony', 'Santi F', 'Stefa', 'Info', 'Diseños', 'Cortes'] };
+// Paneles del final. Los elige el menú del video (video-tele) y llegan en &paneles=[{tipo,tema,titulo,destacado,accion,seg}];
+// sin eso: "Seguinos en Instagram" navideño. Textos vacíos = los de acá. En el título, salto de línea = \n.
+const PANELES_DEF = {
+    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'qr.png' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: 'Escribinos por WhatsApp', accion: 'Escaneá y reservá', qr: 'qr-whatsapp.png' },
+};
+const panelesPedidos = () => {
+    try { const l = JSON.parse(params.get('paneles') || 'null'); if (Array.isArray(l) && l.length) return l.slice(0, 6); } catch {}
+    return [{ tipo: 'instagram', tema: 'navidad' }];
+};
+function armarPanel(p) {
+    const d = PANELES_DEF[p.tipo] || PANELES_DEF.instagram, tema = p.tema === 'normal' ? 'normal' : 'navidad';
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const titulo = esc(p.titulo || d.titulo[tema]).replace(/\\n|\n/g, '<br>');
+    const destacado = esc(p.destacado || d.destacado);
+    return `<div class="ig-panel t-${tema}">${adornos(tema)}
+        <img class="nv-logo" src="${LOGO}" alt="">
+        <div class="nv-titulo">${titulo}</div>
+        <div class="nv-usuario">${destacado}${p.tipo === 'turno' ? '' : SVG.verif}</div>
+        <div class="ig-tarjeta"><div class="qr"><img src="${REELS}${d.qr}" alt=""><img class="centro" src="${LOGO}" alt=""></div></div>
+        <div class="nv-escanea">${esc(p.accion || d.accion)}</div>
+    </div>`;
+}
+// Posición de los paneles: pos = índice del que se ve (con decimales mientras pasa de uno al otro)
+function moverPaneles(pos) {
+    document.querySelectorAll('.ig-panel').forEach((el, i) => {
+        const d = Math.max(-1, Math.min(1, pos - i)); // como pasar de un reel al otro: el que sale sube, el nuevo entra desde abajo
+        el.style.transform = `translateY(${(-d * 100).toFixed(3)}%)`;
+    });
+}
 function navIG() {
     return `<div class="ig-nav">${SVG.casa}${SVG.lupa}${SVG.mas}${SVG.reel}<div class="yo" style="background-image:url(${LOGO})"></div></div>`;
 }
@@ -418,6 +454,7 @@ async function renderInstagram() {
         grilla = Array.isArray(d) ? d.map(r => ({ tipo: 'reel', video: r.video, img: r.video.replace('.mp4', '.jpg'), texto: r.texto, barbero: r.barbero })) : (d.grilla || []);
     } catch {}
     const lista = grilla.map((g, k) => ({ ...g, k })).filter(g => g.tipo === 'reel' && g.video); // solo los que tienen video (los últimos 7)
+    const paneles = panelesPedidos();
     if (!lista.length) { document.getElementById('app').innerHTML = '<div class="aviso">Sin reels cargados</div>'; return; }
     const lienzo = document.getElementById('lienzo');
     lienzo.querySelector('.contenido').style.display = 'none';
@@ -448,14 +485,8 @@ async function renderInstagram() {
             <div class="ig-prog"><i id="ig-prog"></i></div>
         </div>
         <div class="ig-cursor" id="ig-cursor"><svg viewBox="0 0 24 24"><path d="M4 2.5v17.2l4.6-4.4 3 6.7 3-1.3-3-6.6h6.4z" fill="#fff" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
-        <div class="ig-fin ig-oculto" id="ig-fin">
-            <div class="ig-marca">${SVG.insta}<span>Seguinos en Instagram</span></div>
-            <div class="ig-tarjeta">
-                <div class="qr"><img src="${REELS}qr.png" alt=""><img class="centro" src="${LOGO}" alt=""></div>
-                <div class="usuario">@sbbaarber</div>
-            </div>
-            <div class="ig-seguir">${SVG.persona}Seguir</div>
-        </div>`);
+        <div class="ig-fin ig-oculto" id="ig-fin">${paneles.map(armarPanel).join('')}</div>`);
+    moverPaneles(0);
 
     const perfil = document.getElementById('ig-perfil'), reel = document.getElementById('ig-reel'), fin = document.getElementById('ig-fin');
     const video = document.getElementById('ig-video'), prog = document.getElementById('ig-prog');
@@ -558,7 +589,14 @@ async function renderInstagram() {
     // &render=1: no arranca la ronda; la maneja cuadro por cuadro el script que arma el video para el pendrive
     if (params.get('render')) {
         document.body.classList.add('render');
-        window.IG = { grilla, celdas, perfil, reel, fin, video, prog, cursor, scroll, caja, lienzo, ver, SVG, LOGO };
+        window.IG = { grilla, celdas, perfil, reel, fin, video, prog, cursor, scroll, caja, lienzo, ver, SVG, LOGO, moverPaneles, paneles };
+        return;
+    }
+    // &fin=1: deja quieta la tarjeta "Seguinos en Instagram" (para retocarla mirándola)
+    // &fin=1: solo los paneles del final, pasando de uno a otro (vista previa del menú del video)
+    if (params.get('fin')) {
+        ver(fin); cursor.style.display = 'none';
+        for (let k = 0; paneles.length > 1; k = (k + 1) % paneles.length) { moverPaneles(k); await espera((paneles[k].seg || 7) * 1000); }
         return;
     }
     let i = Math.min(lista.length - 1, Math.max(0, (parseInt(params.get('desde')) || 1) - 1)); // &desde=N para probar desde el reel N
@@ -579,7 +617,10 @@ async function renderInstagram() {
         ver(perfil);
         const z2 = await zoom(celda, false); z2.remove();
         i = (i + 1) % lista.length;
-        if (i === 0) { ver(fin); scroll.scrollTop = 0; await espera(8000); }
+        if (i === 0) {
+            moverPaneles(0); ver(fin); scroll.scrollTop = 0;
+            for (let k = 0; k < paneles.length; k++) { moverPaneles(k); await espera((paneles[k].seg || 7) * 1000 + (k ? 900 : 0)); }
+        }
     }
 }
 async function actualizar() {
@@ -597,6 +638,75 @@ async function actualizar() {
 
 
 // ---------- NAVIDAD ----------
+// Adornos de la tarjeta final "Seguinos": ramas de pino con piñas y lucecitas en las 4 esquinas + destellos de fondo.
+// Al azar pero con semilla fija: el video sale igual cada vez que se arma.
+function adornos(tema) {
+    let semilla = 7;
+    const rnd = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
+    const entre = (a, b) => a + rnd() * (b - a);
+    const VERDES = ['#173a24', '#1f4a2d', '#2a5e37', '#356f40', '#43824c', '#5a9a5c'];
+    // Una rama: tallo curvo desde la esquina y agujas a los dos lados, de oscuras (atrás) a claras (adelante)
+    const rama = (x0, y0, ang, largo) => {
+        const a = ang * Math.PI / 180, cx = x0 + Math.cos(a) * largo * .5 - Math.sin(a) * largo * .08,
+              cy = y0 + Math.sin(a) * largo * .5 + Math.cos(a) * largo * .08,
+              x1 = x0 + Math.cos(a) * largo, y1 = y0 + Math.sin(a) * largo;
+        const punto = t => [(1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1, (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t * t * y1];
+        const capas = VERDES.map(() => []);
+        for (let t = .04; t <= 1; t += .018) {
+            const [px, py] = punto(t), [qx, qy] = punto(Math.min(1, t + .01)), dir = Math.atan2(qy - py, qx - px);
+            for (const lado of [-1, 1]) for (let k = 0; k < 3; k++) {
+                const g = dir + lado * entre(.55, 1.05), l = entre(20, 34) * (1 - .45 * t);
+                const c = Math.min(VERDES.length - 1, Math.floor(entre(0, VERDES.length) * (.6 + .5 * t)));
+                capas[c].push(`M${px.toFixed(1)} ${py.toFixed(1)}l${(Math.cos(g) * l).toFixed(1)} ${(Math.sin(g) * l).toFixed(1)}`);
+            }
+        }
+        return `<path d="M${x0} ${y0}Q${cx.toFixed(1)} ${cy.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="#4a3322" stroke-width="4" fill="none"/>`
+            + capas.map((d, i) => d.length ? `<path d="${d.join('')}" stroke="${VERDES[i]}" stroke-width="2.8" stroke-linecap="round" fill="none"/>` : '').join('');
+    };
+    // Piña escarchada: escamas en filas, más chicas arriba
+    const pina = (x, y, rot) => {
+        let s = `<g transform="translate(${x} ${y}) rotate(${rot})"><path d="M0 -30V-40" stroke="#4a3322" stroke-width="3"/>`;
+        for (let f = 0; f < 7; f++) {
+            const yy = -26 + f * 8.5, ancho = 9 + Math.sin((f + 1) / 8 * Math.PI) * 11, n = f % 2 ? 3 : 4;
+            for (let j = 0; j < n; j++) {
+                const xx = (j - (n - 1) / 2) * (ancho * 2 / n);
+                s += `<ellipse cx="${xx.toFixed(1)}" cy="${yy}" rx="${(ancho / n + 2.5).toFixed(1)}" ry="6" fill="#7a5a3c" stroke="#efe6d6" stroke-width="2"/>`;
+            }
+        }
+        return s + '</g>';
+    };
+    // Lucecitas cálidas sobre un cable fino
+    const luces = (pts) => {
+        let s = `<path d="M${pts.map(p => p.join(' ')).join('L')}" stroke="#2b2b2b" stroke-width="1.6" fill="none" opacity=".8"/>`;
+        pts.forEach((p, i) => {
+            const dl = -(entre(0, 2.4)).toFixed(2);
+            s += `<g class="nv-luz" style="animation-delay:${dl}s"><circle cx="${p[0]}" cy="${p[1]}" r="28" fill="url(#nv-brillo)"/><circle cx="${p[0]}" cy="${p[1]}" r="6" fill="#fff6d8"/></g>`;
+        });
+        return s;
+    };
+    const esquina = () => `
+        <defs><radialGradient id="nv-brillo"><stop offset="0" stop-color="#ffd98a" stop-opacity=".95"/><stop offset=".35" stop-color="#ffb84d" stop-opacity=".45"/><stop offset="1" stop-color="#ffb84d" stop-opacity="0"/></radialGradient></defs>
+        ${rama(-20, 60, 18, 330)}${rama(-10, -10, 40, 300)}${rama(40, -20, 62, 300)}${rama(-30, 140, 5, 230)}${rama(120, -30, 80, 200)}
+        ${pina(150, 150, -20)}${pina(70, 230, 15)}
+        ${luces([[10, 40], [70, 95], [130, 120], [195, 175], [250, 205], [300, 260]])}`;
+    const svg = (estilo, tr) => `<svg viewBox="0 0 400 400" style="${estilo}"><g transform="${tr}">${esquina()}</g></svg>`;
+    const T = 'calc(var(--u)*25)', F = 'calc(var(--u)*-2.5)';
+    let bokeh = '';
+    const navidad = tema !== 'normal';
+    for (let i = 0; i < (navidad ? 46 : 30); i++) {
+        const t = entre(.3, i < 10 ? 3.2 : 1.1), dorado = navidad && rnd() < .6;
+        bokeh += `<i style="left:${entre(0, 100).toFixed(1)}%;top:${entre(0, 100).toFixed(1)}%;width:calc(var(--u)*${t.toFixed(2)});height:calc(var(--u)*${t.toFixed(2)});`
+              + `background:${dorado ? 'rgba(255,214,140,' : 'rgba(255,255,255,'}${entre(.18, .55).toFixed(2)});animation-delay:-${entre(0, 3.2).toFixed(2)}s"></i>`;
+    }
+    if (!navidad) return `<div class="nv-capa nv-bokeh" style="opacity:.55">${bokeh}</div>`;
+    return `<div class="nv-capa nv-bokeh">${bokeh}</div><div class="nv-capa">`
+        + svg(`left:${F};top:${F};width:${T};height:${T}`, '')
+        + svg(`right:${F};top:${F};width:${T};height:${T}`, 'translate(400 0) scale(-1 1)')
+        + svg(`left:${F};bottom:${F};width:${T};height:${T}`, 'translate(0 400) scale(1 -1)')
+        + svg(`right:${F};bottom:${F};width:${T};height:${T}`, 'translate(400 400) scale(-1 -1)')
+        + '</div>';
+}
+
 // Cable que cuelga en curvas entre ganchos y focos de colores que titilan a destiempo.
 function guirnalda() {
     const n = params.get('navidad'), hoy = new Date(), m = hoy.getMonth() + 1, d = hoy.getDate();

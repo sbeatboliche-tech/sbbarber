@@ -38,6 +38,20 @@
     .celda .n { position:absolute; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.45); font-size:38px; font-weight:800; }
     .celda.sel { outline:3px solid #fff; outline-offset:-3px; }
     .celda.sel .n { display:flex; }
+    /* Pantallas del final */
+    .finales { display:flex; gap:28px; padding:18px 28px; border-bottom:1px solid #262626; align-items:flex-start; flex-wrap:wrap; }
+    .finales h2 { margin:0 0 4px; font-size:18px; }
+    .paneles { flex:1; min-width:420px; display:flex; flex-direction:column; gap:10px; }
+    .panel { background:#121212; border:1px solid #262626; border-radius:12px; padding:12px 14px; display:grid; grid-template-columns:30px 1fr 1fr; gap:8px 12px; align-items:center; }
+    .panel .num { grid-row:span 4; align-self:start; background:#fff; color:#000; font-weight:800; border-radius:20px; text-align:center; padding:2px 0; }
+    .panel label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:#8e8e8e; }
+    .panel .ancho { grid-column:2 / 4; }
+    .panel select, .panel input, .panel textarea { background:#000; color:#fff; border:1px solid #363636; border-radius:8px; padding:8px 10px; font:inherit; font-size:14px; }
+    .panel textarea { resize:vertical; min-height:56px; }
+    .panel .mov { grid-column:2 / 4; display:flex; gap:8px; justify-content:flex-end; }
+    .panel .mov button { background:#262626; color:#fff; border:0; border-radius:8px; padding:6px 12px; cursor:pointer; }
+    .previa { flex:none; text-align:center; }
+    .previa iframe { width:270px; height:480px; border:0; border-radius:14px; background:#000; display:block; }
 </style>
 </head>
 <body>
@@ -63,6 +77,20 @@
             </ol>
             <button class="btn" id="carpeta">Abrir la carpeta</button>
         </div>
+    </div>
+</div>
+<div class="finales">
+    <div class="paneles">
+        <div>
+            <h2>Pantallas del final</h2>
+            <div class="gris">Salen después de los reels, una atrás de otra (deslizan hacia arriba como en Reels). Elegí el tema según la época: Navidad para las fiestas, Normal (blanco y negro) el resto del año. Si dejás un texto vacío va el de siempre; en el título, Enter = otra línea.</div>
+        </div>
+        <div id="paneles"></div>
+        <div><button class="btn sec" id="masPanel">+ Agregar pantalla</button></div>
+    </div>
+    <div class="previa">
+        <iframe id="previa" title="Vista previa"></iframe>
+        <div class="gris" style="margin-top:6px">Vista previa (se actualiza sola)</div>
     </div>
 </div>
 <div class="grilla" id="grilla"></div>
@@ -134,11 +162,61 @@ $('crear').onclick = async () => {
     $('err').textContent = '';
     if (!sel.length) { $('err').textContent = 'Elegí al menos un reel o una foto.'; return; }
     const items = sel.map(s => (porId[s.id].tipo === 'foto' ? 'p:' : '') + s.id + (s.usar ? '@' + s.usar.join(';') : ''));
-    const r = await fetch('/crear', { method: 'POST', body: JSON.stringify({ items, dadoVuelta: $('dado').checked }) });
+    const r = await fetch('/crear', { method: 'POST', body: JSON.stringify({ items, dadoVuelta: $('dado').checked, paneles }) });
     const d = await r.json();
     if (!r.ok) { $('err').textContent = d.error || 'No se pudo'; return; }
     $('listo').style.display = 'none'; $('prev').removeAttribute('src'); seguir();
 };
+// ---- Pantallas del final ----
+const TIPO_TXT = { instagram: 'Seguinos en Instagram (QR al perfil)', turno: 'Agendá tu turno (QR al WhatsApp)' };
+const POR_DEFECTO = {
+    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: 'Escribinos por WhatsApp', accion: 'Escaneá y reservá' },
+};
+const INICIALES = [{ tipo: 'instagram', tema: 'navidad', seg: 7 }, { tipo: 'turno', tema: 'navidad', seg: 7 }];
+let paneles = JSON.parse(localStorage.getItem('sb_video_paneles') || 'null');
+const guardarPaneles = () => { localStorage.setItem('sb_video_paneles', JSON.stringify(paneles)); previa(); };
+let tPrevia = null;
+function previa() {
+    clearTimeout(tPrevia);
+    tPrevia = setTimeout(() => { $('previa').src = '/pantalla/?modo=instagram&fin=1&paneles=' + encodeURIComponent(JSON.stringify(paneles)); }, 500);
+}
+function pintarPaneles() {
+    const c = $('paneles'); c.textContent = '';
+    paneles.forEach((p, i) => {
+        const d = el('div', 'panel'), def = POR_DEFECTO[p.tipo] || POR_DEFECTO.instagram;
+        d.append(el('div', 'num', i + 1));
+        const campo = (txt, nodo, cls) => { const l = el('label', cls, txt); l.append(nodo); d.append(l); return nodo; };
+        const sel = (opciones, valor, cambia) => { const s = el('select'); Object.entries(opciones).forEach(([v, t]) => { const o = el('option', null, t); o.value = v; s.append(o); }); s.value = valor; s.onchange = () => cambia(s.value); return s; };
+        campo('Pantalla', sel(TIPO_TXT, p.tipo, v => { p.tipo = v; guardarPaneles(); pintarPaneles(); }));
+        campo('Tema', sel({ navidad: 'Navidad (azul, pino y luces)', normal: 'Normal (blanco y negro)' }, p.tema, v => { p.tema = v; guardarPaneles(); pintarPaneles(); }));
+        const texto = (k, tag, ph) => { const n = el(tag); n.value = p[k] || ''; n.placeholder = ph; n.oninput = () => { p[k] = n.value; guardarPaneles(); }; return n; };
+        campo('Título', texto('titulo', 'textarea', def.titulo[p.tema] || def.titulo.navidad), 'ancho');
+        campo('Texto chico (dorado)', texto('destacado', 'input', def.destacado));
+        campo('Texto de abajo', texto('accion', 'input', def.accion));
+        const seg = el('input'); seg.type = 'number'; seg.min = 3; seg.max = 20; seg.value = p.seg || 7;
+        seg.oninput = () => { p.seg = Math.max(3, Math.min(20, +seg.value || 7)); guardarPaneles(); };
+        campo('Segundos en pantalla', seg);
+        const mov = el('div', 'mov');
+        const boton = (t, fn, ok = true) => { const b = el('button', null, t); b.disabled = !ok; b.onclick = () => { fn(); guardarPaneles(); pintarPaneles(); }; mov.append(b); };
+        boton('↑ Subir', () => paneles.splice(i - 1, 0, paneles.splice(i, 1)[0]), i > 0);
+        boton('↓ Bajar', () => paneles.splice(i + 1, 0, paneles.splice(i, 1)[0]), i < paneles.length - 1);
+        boton('✕ Sacar', () => paneles.splice(i, 1), paneles.length > 1);
+        d.append(mov);
+        c.append(d);
+    });
+    $('masPanel').disabled = paneles.length >= 4;
+}
+$('masPanel').onclick = () => { if (paneles.length < 4) { paneles.push({ tipo: 'turno', tema: paneles[paneles.length - 1]?.tema || 'navidad', seg: 7 }); guardarPaneles(); pintarPaneles(); } };
+async function cargarPaneles() {
+    if (!Array.isArray(paneles) || !paneles.length) {
+        const e = await (await fetch('/estado')).json();
+        paneles = e.actual?.paneles?.length ? e.actual.paneles : INICIALES.map(p => ({ ...p }));
+    }
+    pintarPaneles(); previa();
+}
+cargarPaneles();
+
 let tick = null;
 async function seguir() {
     clearTimeout(tick);
