@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { getAdminDb } from '../lib/firebaseAdmin.js';
 import { orderLabel, emailShell, itemRows, esc } from '../lib/email.js';
+import { descontarVentaTienda } from '../lib/stockTienda.js';
 
 export default async function handler(req, res) {
     // Se responde al FINAL, no al principio: en Vercel la función se congela apenas se
@@ -39,6 +40,14 @@ export default async function handler(req, res) {
             await getAdminDb().doc(`tienda_pedidos/${orderId}`).set({ aprobado: true, status: 'pagado' }, { merge: true });
         } catch (e) {
             console.error('No se pudo marcar el pedido como pagado en Firestore:', e);
+        }
+
+        // Stock único con el local y MercadoLibre: los productos enlazados se descuentan una sola vez por pedido
+        // (los items son los de la preferencia, que armó el servidor; no los que guarda el navegador).
+        try {
+            await descontarVentaTienda(orderId, pref.items || []);
+        } catch (e) {
+            console.error('No se pudo descontar el stock de la venta de la tienda:', orderId, e);
         }
 
         const transporter = nodemailer.createTransport({

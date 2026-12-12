@@ -9,6 +9,7 @@ import { fetchFirestoreDoc, listFirestoreCollection } from '../lib/firestore.js'
 //                   Antes redirigía a /?p=id y Google no tenía una página por producto para mostrar.
 //   /sitemap.xml  → ?sitemap=1: inicio + /p/ de cada producto visible
 //   /feed.xml     → ?feed=1: listado para Google Merchant Center (aparecer gratis en Google Shopping)
+//   ?lista=1      → [{id, name}] de los productos de la tienda, para enlazarlos al stock del local (recepcionista)
 
 const SITE_URL = 'https://tienda.sbbarber.com.ar';
 const FALLBACK_IMAGE = 'https://i.imgur.com/PzcD4W2.jpeg';
@@ -18,6 +19,11 @@ export default async function handler(req, res) {
     try {
         if (req.query.sitemap) return await sitemap(res);
         if (req.query.feed) return await feed(res);
+        if (req.query.lista) {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=60');
+            return res.json((await todosLosProductos()).map(p => ({ id: p.id, name: p.name })));
+        }
     } catch (e) {
         console.error('producto.js sitemap/feed:', e);
         return res.status(500).send('error');

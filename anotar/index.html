@@ -2914,7 +2914,8 @@ function listenToStockProductos() {
             const d = ch.doc.data();
             // Enlazado a ML: formato nuevo (mlEnlaces, varias publicaciones) o viejo (mlItemId)
             const conML = d.mlItemId || (Array.isArray(d.mlEnlaces) && d.mlEnlaces.length);
-            if (conML && prevStock[ch.doc.id]?.stock !== d.stock) queueMLSync(ch.doc.id);
+            // El mismo envío copia el stock a la tienda web si el producto está enlazado (tiendaId)
+            if ((conML || d.tiendaId) && prevStock[ch.doc.id]?.stock !== d.stock) queueMLSync(ch.doc.id);
         });
         stockProductosData = {};
         snap.docs.forEach(d => { stockProductosData[d.id] = { id: d.id, ...d.data() }; });

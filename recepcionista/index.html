@@ -3513,7 +3513,8 @@ async function listenToProductos() {
         snap.docChanges().forEach(ch => {
             if (ch.type === 'removed' || !ch.doc.metadata.hasPendingWrites) return;
             const d = ch.doc.data();
-            if (enlacesML(d).length && prevStock[ch.doc.id]?.stock !== d.stock) queueMLSync(ch.doc.id);
+            // El mismo envío copia el stock a ML y a la tienda web (productos enlazados con tiendaId)
+            if ((enlacesML(d).length || d.tiendaId) && prevStock[ch.doc.id]?.stock !== d.stock) queueMLSync(ch.doc.id);
         });
         productoStock = {};
         const customProds = [];
@@ -3673,6 +3674,79 @@ function mlLinkLine(p, data, safeName) {
     }
     return isAdmin ? `<button onclick="window.openMLLink('${p.id}')" class="mt-1 text-[10px] font-bold text-white/80 border border-white/15 rounded-md px-2 py-1 hover:bg-white/10 transition"><i class="fas fa-link mr-1"></i>Enlazar con ML</button>` : '';
 }
+
+// ---- Tienda web (tienda.sbbarber.com.ar): mismo stock que el local y ML ----
+// productos_barber/{id}.tiendaId = producto de la tienda. Cada cambio de stock se copia a la tienda (lib/ml.js
+// sincronizarStock): con 0 aparece "Sin stock" y no se puede comprar. Las ventas pagadas de la tienda descuentan de acá.
+const TIENDA_LISTA_URL = 'https://tienda.sbbarber.com.ar/api/producto?lista=1';
+function tiendaLinkLine(p, data) {
+    if (!ES_SB) return '';
+    if (data.tiendaId) {
+        const sync = data.tiendaSync;
+        const estado = sync?.ok === false
+            ? `<span class="text-red-400" title="${escHtml(sync.error || '')}">⚠ no se pudo copiar a la tienda</span>`
+            : sync?.ok ? '<span class="text-emerald-400">✓ tienda web al día</span>' : '<span class="text-gray-500">enlazado con la tienda web</span>';
+        return `<div class="text-[10px] mt-0.5 flex items-center gap-1.5 min-w-0"><i class="fas fa-store text-gray-500"></i>${estado}
+            <span class="truncate text-gray-500" title="${escHtml(data.tiendaNombre || data.tiendaId)}">· ${escHtml(data.tiendaNombre || data.tiendaId)}</span>
+            ${isAdmin ? `<button onclick="window.unlinkTienda('${p.id}')" class="text-gray-500 hover:text-red-400 flex-shrink-0" title="Desenlazar de la tienda web"><i class="fas fa-times"></i></button>` : ''}
+        </div>`;
+    }
+    return isAdmin ? `<button onclick="window.openTiendaLink('${p.id}')" class="mt-1 text-[10px] font-bold text-white/80 border border-white/15 rounded-md px-2 py-1 hover:bg-white/10 transition"><i class="fas fa-store mr-1"></i>Enlazar con la tienda web</button>` : '';
+}
+
+window.openTiendaLink = async (productoId) => {
+    const prod = productoStock[productoId] || {};
+    const fondo = document.createElement('div');
+    fondo.className = 'fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+    fondo.innerHTML = `<div class="w-full sm:max-w-md max-h-[85vh] flex flex-col bg-zinc-950 border border-white/15 rounded-t-2xl sm:rounded-2xl shadow-2xl">
+        <div class="flex items-center justify-between px-5 py-4 border-b border-white/10">
+            <div class="min-w-0"><h2 class="text-base font-bold text-white">Enlazar con la tienda web</h2>
+            <p class="text-xs text-gray-400 truncate">${escHtml(prod.name || productoId)}: ¿cuál es en la tienda?</p></div>
+            <button data-cerrar class="w-9 h-9 rounded-lg text-gray-400 hover:text-white hover:bg-white/10"><i class="fas fa-times"></i></button>
+        </div>
+        <div data-lista class="overflow-y-auto p-3 space-y-2 text-sm text-gray-400"><div class="p-4 text-center"><i class="fas fa-spinner fa-spin"></i></div></div>
+        <p class="px-5 py-3 border-t border-white/10 text-[11px] text-gray-500">La tienda va a mostrar el mismo stock que acá. Con 0 queda "Sin stock".</p>
+    </div>`;
+    const cerrar = () => fondo.remove();
+    fondo.addEventListener('click', e => { if (e.target === fondo || e.target.closest('[data-cerrar]')) cerrar(); });
+    document.body.append(fondo);
+    const lista = fondo.querySelector('[data-lista]');
+    try {
+        const r = await fetch(TIENDA_LISTA_URL);
+        if (!r.ok) throw new Error(`Error ${r.status}`);
+        const productos = await r.json();
+        // Un producto de la tienda solo puede tener un producto del local (si no, una venta descontaría de dos)
+        const usados = {};
+        Object.entries(productoStock).forEach(([id, d]) => { if (d.tiendaId && id !== productoId && !d.oculto) usados[d.tiendaId] = d.name || id; });
+        lista.innerHTML = '';
+        productos.forEach(t => {
+            const b = document.createElement('button');
+            const ocupado = usados[t.id];
+            b.disabled = !!ocupado;
+            b.className = 'w-full text-left px-4 py-3 rounded-xl border transition ' + (ocupado ? 'border-white/5 text-gray-600 cursor-not-allowed' : 'border-white/10 bg-white/5 text-white hover:bg-white/15 hover:border-white/30');
+            b.innerHTML = `<div class="font-semibold">${escHtml(t.name)}</div>${ocupado ? `<div class="text-[11px]">ya enlazado con ${escHtml(ocupado)}</div>` : ''}`;
+            b.onclick = async () => {
+                b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+                try {
+                    await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: t.id, tiendaNombre: t.name, tiendaSync: null });
+                    await mlApi('sync', { ids: [productoId] });
+                    cerrar();
+                } catch (e) { alert('No se pudo enlazar: ' + e.message); cerrar(); }
+            };
+            lista.append(b);
+        });
+        if (!productos.length) lista.innerHTML = '<div class="p-4 text-center">No se encontraron productos en la tienda.</div>';
+    } catch (e) {
+        lista.innerHTML = `<div class="p-4 text-center text-red-400">No se pudo cargar la tienda (${escHtml(e.message)})</div>`;
+    }
+};
+
+window.unlinkTienda = async (productoId) => {
+    const d = productoStock[productoId] || {};
+    if (!confirm(`¿Desenlazar "${d.name || productoId}" de "${d.tiendaNombre || d.tiendaId}" en la tienda web?\n\nLa tienda deja de copiar este stock (queda con el último valor; se cambia desde el admin de la tienda).`)) return;
+    try { await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: null, tiendaNombre: null, tiendaSync: null }); }
+    catch (e) { alert('No se pudo desenlazar: ' + e.message); }
+};
 
 window.connectML = async () => {
     try {
@@ -3970,6 +4044,7 @@ function renderProductoStock() {
                 </button>
                 ${badge}
                 ${mlLinkLine(p, data, safeName)}
+                ${tiendaLinkLine(p, data)}
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
                 <div class="text-center mr-1">

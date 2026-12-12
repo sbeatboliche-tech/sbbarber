@@ -6,6 +6,7 @@
 // (incluida la sesión anónima de recepción), así que en claro cualquiera podría manejar la cuenta de ML.
 import crypto from 'node:crypto';
 import { barberDb } from './barberAdmin.js';
+import { getAdminDb } from './firebaseAdmin.js';
 
 export const ML_API = 'https://api.mercadolibre.com';
 export const ML_AUTH_URL = 'https://auth.mercadolibre.com.ar/authorization';
@@ -172,22 +173,52 @@ export async function cambiarPrecio(itemId, precio) {
 // meterlos en una URL que se llama con el token del vendedor.
 const enlaceValido = e => ITEM_ID_RE.test(e.itemId) && (!e.variationId || /^\d+$/.test(e.variationId));
 
-// Pone en ML el stock que tiene la app para los productos enlazados indicados (o todos si ids es null).
-// Cada publicación recibe stock / unidades (un kit x3 con 10 en la app → 3 en ML).
+// Producto de la tienda web enlazado (productos_barber/{id}.tiendaId = id del producto en la tienda: base de
+// PRODUCTS o de tienda_productos_custom). Lo escribe el cliente, así que se valida antes de armar una ruta.
+export const tiendaIdDe = p => (typeof p?.tiendaId === 'string' && /^[\w-]{1,100}$/.test(p.tiendaId)) ? p.tiendaId : null;
+
+// Copia el stock de la app a la tienda web (proyecto sbbarbertienda): con 0 la tienda lo muestra "Sin stock".
+// Producto del admin → su doc en tienda_productos_custom; producto base → override en tienda_productos.
+async function copiarATienda(productos, qtyDe) {
+    const tdb = getAdminDb();
+    const errores = {};
+    for (const p of productos) {
+        const tid = tiendaIdDe(p), stock = qtyDe(p);
+        try {
+            const custom = tdb.doc(`tienda_productos_custom/${tid}`);
+            if ((await custom.get()).exists) await custom.update({ stock });
+            else await tdb.doc(`tienda_productos/${tid}`).set({ stock }, { merge: true });
+        } catch (e) { errores[p.id] = String(e.message).slice(0, 250); }
+    }
+    return errores;
+}
+
+// Pone en ML (y en la tienda web) el stock que tiene la app para los productos enlazados indicados (o todos
+// si ids es null). Cada publicación recibe stock / unidades (un kit x3 con 10 en la app → 3 en ML).
 // Siempre "copia" el valor actual de Firestore, así que llamarla de más no hace daño.
 export async function sincronizarStock(ids = null) {
     const db = barberDb();
     // Se leen todos (son pocos, ~20): una publicación puede depender de varios productos (kit armado),
     // así que al cambiar uno hay que mirar también a los otros del kit.
     const docs = (await db.collection(PRODUCTOS).get()).docs;
-    const conML = docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto && enlacesDe(p).length);
+    const visibles = docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
+    const conML = visibles.filter(p => enlacesDe(p).length);
     let todos = conML;
+    let conTienda = visibles.filter(p => tiendaIdDe(p));
     if (ids && ids.length) {
         const pedidos = new Set(ids.slice(0, 50).map(String));
         const items = new Set(conML.filter(p => pedidos.has(p.id)).flatMap(p => enlacesDe(p).map(e => e.itemId)));
         todos = conML.filter(p => pedidos.has(p.id) || enlacesDe(p).some(e => items.has(e.itemId)));
+        conTienda = conTienda.filter(p => pedidos.has(p.id));
     }
     const qtyDe = p => Math.max(0, Math.floor(Number(p.stock) || 0));
+
+    // La tienda web va primero y aparte: si ML falla (token vencido, publicación pausada), igual se corta la venta en la tienda.
+    const erroresTienda = conTienda.length ? await copiarATienda(conTienda, qtyDe) : {};
+    for (const p of conTienda) {
+        const error = erroresTienda[p.id];
+        await db.doc(`${PRODUCTOS}/${p.id}`).set({ tiendaSync: error ? { ok: false, error, en: new Date() } : { ok: true, stock: qtyDe(p), en: new Date() } }, { merge: true });
+    }
 
     // Agrupar por publicación: con variantes, ML borra las que no se mandan en el PUT, así que
     // hay que mandar todas las variantes de la publicación (cambiando solo las enlazadas).
@@ -228,6 +259,9 @@ export async function sincronizarStock(ids = null) {
         await db.doc(`${PRODUCTOS}/${p.id}`).set({ mlSync: error ? { ok: false, error, en: new Date() } : { ok: true, stock: qtyDe(p), en: new Date() } }, { merge: true });
         resultados.push(error ? { id: p.id, ok: false, error } : { id: p.id, ok: true, stock: qtyDe(p) });
     }
+    // Los que solo están en la tienda (sin ML) también vuelven en la respuesta
+    const enML = new Set(todos.map(p => p.id));
+    conTienda.filter(p => !enML.has(p.id)).forEach(p => resultados.push(erroresTienda[p.id] ? { id: p.id, ok: false, error: 'Tienda: ' + erroresTienda[p.id] } : { id: p.id, ok: true, stock: qtyDe(p) }));
     return resultados;
 }
 
