@@ -54,6 +54,20 @@ export default async function handler(req, res) {
                 }
                 return res.json({ conectado: !!cuenta, nickname: cuenta?.nickname || null, ...(avisos ? { avisos } : {}) });
             }
+            case 'avisos': {
+                // Suma un topic de notificaciones a la app de ML (ej. "items" para los cambios de stock hechos en ML).
+                // Solo dueños y solo topics que el webhook sabe procesar; no saca ninguno de los que ya tiene.
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños' });
+                const topic = String(req.body?.topic || '');
+                if (!['items', 'orders_v2', 'shipments'].includes(topic)) return res.status(400).json({ error: 'Topic no permitido' });
+                const appId = encodeURIComponent(process.env.ML_CLIENT_ID);
+                const app = await mlFetch(`/applications/${appId}`);
+                const topics = Array.isArray(app.notifications_topics) ? app.notifications_topics : [];
+                if (topics.includes(topic)) return res.json({ ok: true, topics, sinCambios: true });
+                const nuevo = await mlFetch(`/applications/${appId}`, { method: 'PUT', body: { notifications_topics: [...topics, topic] } });
+                return res.json({ ok: true, topics: nuevo.notifications_topics || null });
+            }
             case 'connect': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños pueden conectar la cuenta' });
                 const state = firmarState(user.email);
