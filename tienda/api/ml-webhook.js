@@ -1,4 +1,4 @@
-// Notificaciones de MercadoLibre (topic orders_v2). Se configura en la app de developers.mercadolibre.com.ar
+// Notificaciones de MercadoLibre (topics orders_v2, shipments e items). Se configura en la app de developers.mercadolibre.com.ar
 // como "URL de retorno de notificaciones": https://tienda.sbbarber.com.ar/api/ml-webhook
 //
 // Venta pagada  → se registra SIEMPRE en ventas_productos con canal 'ml' (sin enlace: sinEnlazar, no toca stock);
@@ -7,6 +7,10 @@
 //                 (el cierre de caja ya excluye ese canal: esa plata no pasa por la caja).
 // Venta cancelada después de descontar → devuelve el stock y borra la venta registrada.
 // ML reintenta las notificaciones, así que todo es idempotente: ml_ordenes/{orderId} guarda qué se hizo.
+//
+// Publicación modificada (topic items): si el dueño cambió el stock a mano en ML, se pasa al local y de ahí a la
+// tienda web y a las otras publicaciones del producto (lib/ml.js stockCambiadoEnML; las ventas no cuentan, esas
+// las descuenta la orden).
 //
 // Envíos Flex (topic shipments, logistic_type self_service): cuando el envío pasa a despachado se suma 1 paquete
 // en flex_despachos/{día de despacho} en la zona según la localidad (lib/flexZonas.js: CABA / Zona 1 / 2 / 3, con
@@ -21,7 +25,7 @@
 import { waitUntil } from '@vercel/functions';
 import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from '../lib/barberAdmin.js';
-import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock } from '../lib/ml.js';
+import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock, stockCambiadoEnML } from '../lib/ml.js';
 import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
@@ -32,8 +36,10 @@ export default async function handler(req, res) {
     const { topic, resource, user_id } = req.body || {};
     const orderId = topic === 'orders_v2' && /^\/orders\/(\d+)$/.exec(resource || '')?.[1];
     const envioId = topic === 'shipments' && /^\/shipments\/(\d+)$/.exec(resource || '')?.[1];
+    const itemId = topic === 'items' && /^\/items\/(ML[A-Z]{1,2}\d+)$/.exec(resource || '')?.[1];
     if (orderId) waitUntil(procesarOrden(orderId, user_id).catch(e => console.error('ML webhook:', orderId, e)));
     if (envioId) waitUntil(procesarEnvio(envioId, user_id).catch(e => console.error('ML webhook envío:', envioId, e)));
+    if (itemId) waitUntil(procesarItem(itemId, user_id).catch(e => console.error('ML webhook publicación:', itemId, e)));
     res.status(200).end();
 }
 
@@ -155,6 +161,14 @@ async function procesarOrden(orderId, userId) {
             .catch(e => console.error('ML webhook push:', orderId, e));
     }
     await factura;
+}
+
+// ---- Publicación modificada (topic items): stock cambiado a mano en ML → local, tienda y las otras publicaciones ----
+async function procesarItem(itemId, userId) {
+    const cuenta = await getCuenta();
+    if (!cuenta || String(cuenta.userId) !== String(userId)) return;
+    const cambios = await stockCambiadoEnML(itemId);
+    if (cambios.length) console.log('ML stock a mano:', itemId, JSON.stringify(cambios));
 }
 
 // ---- Paquetes Flex ----

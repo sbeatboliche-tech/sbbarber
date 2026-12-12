@@ -276,15 +276,24 @@ export async function sincronizarStock(ids = null) {
             // por producto: en ML va lo que alcanza para armarlo, o sea el mínimo.
             const minimo = fs => Math.min(...fs.map(f => f.qty));
             const conVariante = filas.filter(f => f.variationId);
+            // Se lee antes de escribir para dejar anotado qué va a quedar en ML (ver stockCambiadoEnML): así el aviso
+            // de "publicación modificada" que dispara este mismo PUT no se confunde con un cambio hecho a mano en ML.
+            const item = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations`);
+            let destino; // [{ varId, available }] lo que va a quedar
             if (conVariante.length) {
-                const item = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=variations`);
                 const variations = (item.variations || []).map(v => {
                     const fs = conVariante.filter(x => x.variationId === String(v.id));
                     return { id: v.id, available_quantity: fs.length ? minimo(fs) : v.available_quantity };
                 });
-                await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { variations } });
+                destino = variations.map(v => ({ varId: String(v.id), available: v.available_quantity }));
+                const antes = await anotarVisto(itemId, item, destino);
+                try { await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { variations } }); }
+                catch (e) { await restaurarVisto(antes); throw e; }
             } else {
-                await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { available_quantity: minimo(filas) } });
+                destino = [{ varId: null, available: minimo(filas) }];
+                const antes = await anotarVisto(itemId, item, destino);
+                try { await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { available_quantity: minimo(filas) } }); }
+                catch (e) { await restaurarVisto(antes); throw e; }
             }
         } catch (e) {
             filas.forEach(f => { errores[f.p.id] = `${itemId}: ${String(e.message).slice(0, 250)}`; });
@@ -301,6 +310,78 @@ export async function sincronizarStock(ids = null) {
     const enML = new Set(todos.map(p => p.id));
     conTienda.filter(p => !enML.has(p.id)).forEach(p => resultados.push(erroresTienda[p.id] ? { id: p.id, ok: false, error: 'Tienda: ' + erroresTienda[p.id] } : { id: p.id, ok: true, stock: qtyDe(p) }));
     return resultados;
+}
+
+// ---- Stock cambiado a mano en ML → local, tienda web y las otras publicaciones del producto ----
+// ML avisa (topic "items", api/ml-webhook.js) cada vez que cambia una publicación, sea por una venta, por un
+// cambio a mano del dueño o por nuestro propio PUT. Para saber cuánto cambió "a mano" se guarda por publicación
+// (y variante) el último stock y las unidades vendidas que vimos: una venta baja el stock y sube las vendidas en
+// lo mismo (delta 0: esa la descuenta el aviso de la orden), un cambio a mano mueve solo el stock.
+// Guardado en ml_config/... (las reglas lo dejan solo al servidor).
+const VISTO = 'ml_config/stockML/publicaciones';
+const refVisto = (itemId, varId) => barberDb().doc(`${VISTO}/${itemId}_${varId || '0'}`);
+// Stock y vendidas de la publicación (o de cada variante). sold null = ML no lo mandó.
+function filasDeItem(it) {
+    const n = x => (typeof x === 'number' && isFinite(x) ? x : null);
+    if (Array.isArray(it.variations) && it.variations.length) {
+        return it.variations.map(v => ({ varId: String(v.id), available: n(v.available_quantity), sold: n(v.sold_quantity) }));
+    }
+    return [{ varId: null, available: n(it.available_quantity), sold: n(it.sold_quantity) }];
+}
+// Antes de un PUT nuestro: anota el stock que va a quedar con las vendidas de ahora. Devuelve lo anterior por si el PUT falla.
+async function anotarVisto(itemId, item, destino) {
+    const actuales = Object.fromEntries(filasDeItem(item).map(f => [f.varId || '0', f]));
+    const antes = [];
+    for (const d of destino) {
+        const ref = refVisto(itemId, d.varId);
+        const snap = await ref.get();
+        antes.push({ ref, data: snap.exists ? snap.data() : null });
+        const sold = actuales[d.varId || '0']?.sold;
+        await ref.set({ available: d.available, sold: sold ?? null, en: new Date() });
+    }
+    return antes;
+}
+async function restaurarVisto(antes) {
+    for (const { ref, data } of antes) await (data ? ref.set(data) : ref.delete()).catch(() => {});
+}
+
+// Llamada por el webhook al cambiar una publicación. Solo se aplica cuando la publicación (o variante) está
+// enlazada a UN producto con 1 unidad por venta: en un kit (x3) o en una publicación que arma varios productos
+// no se sabe de cuál sacar o poner, así que ahí manda siempre el stock del local.
+export async function stockCambiadoEnML(itemId) {
+    if (!ITEM_ID_RE.test(String(itemId))) return [];
+    const it = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations`);
+    const db = barberDb();
+    const prods = (await db.collection(PRODUCTOS).get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
+    const cambios = [];
+    for (const f of filasDeItem(it)) {
+        if (f.available == null || f.sold == null) continue;
+        const enl = prods.flatMap(p => enlacesDe(p)
+            .filter(e => e.itemId === itemId && (f.varId ? e.variationId === f.varId : !e.variationId))
+            .map(e => ({ p, e })));
+        const unico = enl.length === 1 && enl[0].e.unidades === 1 ? enl[0].p : null;
+        const ref = refVisto(itemId, f.varId);
+        const pref = unico ? db.doc(`${PRODUCTOS}/${unico.id}`) : null;
+        const delta = await db.runTransaction(async tx => {
+            const b = await tx.get(ref);
+            const ps = pref ? await tx.get(pref) : null;
+            tx.set(ref, { available: f.available, sold: f.sold, en: new Date() });
+            // Primera vez que se ve (o sin vendidas anotadas): queda de referencia, no se toca nada
+            if (!b.exists || typeof b.data().sold !== 'number' || typeof b.data().available !== 'number') return 0;
+            const d = (f.available - b.data().available) + (f.sold - b.data().sold);
+            if (d && pref && ps?.exists) {
+                tx.update(pref, {
+                    stock: Math.max(0, (Number(ps.data().stock) || 0) + d),
+                    mlCambioManual: { itemId, variationId: f.varId, delta: d, stockML: f.available, en: new Date() }
+                });
+            }
+            return d;
+        });
+        if (delta && unico) cambios.push({ id: unico.id, delta });
+    }
+    // El stock nuevo del local se copia a la tienda y a las otras publicaciones del producto
+    if (cambios.length) await sincronizarStock([...new Set(cambios.map(c => c.id))]);
+    return cambios;
 }
 
 // Sube la factura (PDF) a la venta para que el comprador la vea en ML. Va al pack: en un carrito con varias
