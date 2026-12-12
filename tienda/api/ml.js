@@ -44,7 +44,15 @@ export default async function handler(req, res) {
         switch (req.query.action) {
             case 'status': {
                 const cuenta = await getCuenta();
-                return res.json({ conectado: !!cuenta, nickname: cuenta?.nickname || null });
+                // Dueños: a qué avisos de ML está suscripta la app (sin "items" no llegan los cambios de stock hechos en ML)
+                let avisos;
+                if (cuenta && OWNERS.includes(user.email)) {
+                    try {
+                        const app = await mlFetch(`/applications/${encodeURIComponent(process.env.ML_CLIENT_ID)}`);
+                        avisos = Object.fromEntries(Object.entries(app).filter(([k]) => /notification|topic/i.test(k)));
+                    } catch (e) { avisos = { error: String(e.message).slice(0, 200) }; }
+                }
+                return res.json({ conectado: !!cuenta, nickname: cuenta?.nickname || null, ...(avisos ? { avisos } : {}) });
             }
             case 'connect': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños pueden conectar la cuenta' });
