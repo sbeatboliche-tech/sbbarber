@@ -7,6 +7,7 @@
 import crypto from 'node:crypto';
 import { barberDb } from './barberAdmin.js';
 import { getAdminDb } from './firebaseAdmin.js';
+import { FieldValue } from 'firebase-admin/firestore';
 
 export const ML_API = 'https://api.mercadolibre.com';
 export const ML_AUTH_URL = 'https://auth.mercadolibre.com.ar/authorization';
@@ -191,7 +192,8 @@ async function copiarATienda(tid, grupo, qtyDe) {
     const ref = cs.exists ? custom : os.exists ? over : null;
     if (!ref) throw new Error('Ese producto no existe en la tienda (si es de los fijos, cargale stock una vez desde el admin de la tienda)');
     const conVariante = grupo.filter(p => tiendaVarianteDe(p));
-    if (!conVariante.length) return ref.update({ stock: Math.min(...grupo.map(qtyDe)) });
+    // stockDelLocal: el admin de la tienda bloquea el campo de stock (lo maneja recepcionista)
+    if (!conVariante.length) return ref.update({ stock: Math.min(...grupo.map(qtyDe)), stockDelLocal: true });
     // Por variante: cada opción con su stock; el producto entero queda agotado solo si todas sus opciones
     // están enlazadas y en 0 (una opción sin enlazar no tiene stock conocido).
     const stockVariantes = {};
@@ -199,7 +201,7 @@ async function copiarATienda(tid, grupo, qtyDe) {
     const datos = (cs.exists ? cs : os).data() || {};
     const variantes = Array.isArray(datos.variantes) ? datos.variantes : [];
     const todas = variantes.length && variantes.every(v => stockVariantes[v] != null);
-    return ref.update({ stockVariantes, stock: todas ? variantes.reduce((n, v) => n + stockVariantes[v], 0) : null });
+    return ref.update({ stockVariantes, stock: todas ? variantes.reduce((n, v) => n + stockVariantes[v], 0) : null, stockDelLocal: true });
 }
 
 // Pone en ML (y en la tienda web) el stock que tiene la app para los productos enlazados indicados (o todos
@@ -214,12 +216,15 @@ export async function sincronizarStock(ids = null) {
     const conML = visibles.filter(p => enlacesDe(p).length);
     let todos = conML;
     let conTienda = visibles.filter(p => tiendaIdDe(p));
+    let desenlazados = [];
     if (ids && ids.length) {
         const pedidos = new Set(ids.slice(0, 50).map(String));
         const items = new Set(conML.filter(p => pedidos.has(p.id)).flatMap(p => enlacesDe(p).map(e => e.itemId)));
         todos = conML.filter(p => pedidos.has(p.id) || enlacesDe(p).some(e => items.has(e.itemId)));
         // En la tienda, un producto con variantes junta a varios del local: van todos los del mismo producto
         const tids = new Set(conTienda.filter(p => pedidos.has(p.id)).map(tiendaIdDe));
+        desenlazados = visibles.filter(p => pedidos.has(p.id) && !tiendaIdDe(p) && typeof p.tiendaDesenlazado === 'string' && /^[\w-]{1,100}$/.test(p.tiendaDesenlazado));
+        desenlazados.forEach(p => tids.add(p.tiendaDesenlazado));
         conTienda = conTienda.filter(p => tids.has(tiendaIdDe(p)));
     }
     const qtyDe = p => Math.max(0, Math.floor(Number(p.stock) || 0));
@@ -228,6 +233,20 @@ export async function sincronizarStock(ids = null) {
     const erroresTienda = {};
     const grupos = {};
     conTienda.forEach(p => (grupos[tiendaIdDe(p)] ||= []).push(p));
+    // Desenlazado en recepcionista: si ya no queda ningún producto del local en ese producto de la tienda, se le
+    // devuelve el stock al admin de la tienda (sin colores tachados); si quedan otros colores, se recalcula arriba.
+    for (const p of desenlazados) {
+        const tid = p.tiendaDesenlazado;
+        if (!grupos[tid]) {
+            try {
+                const tdb = getAdminDb();
+                for (const ref of [tdb.doc(`tienda_productos_custom/${tid}`), tdb.doc(`tienda_productos/${tid}`)]) {
+                    if ((await ref.get()).exists) await ref.update({ stockDelLocal: false, stockVariantes: FieldValue.delete() });
+                }
+            } catch (e) { console.error('desenlazar tienda:', tid, e.message); }
+        }
+        await db.doc(`${PRODUCTOS}/${p.id}`).set({ tiendaDesenlazado: FieldValue.delete() }, { merge: true });
+    }
     for (const [tid, grupo] of Object.entries(grupos)) {
         try { await copiarATienda(tid, grupo, qtyDe); }
         catch (e) { grupo.forEach(p => { erroresTienda[p.id] = String(e.message).slice(0, 250); }); }

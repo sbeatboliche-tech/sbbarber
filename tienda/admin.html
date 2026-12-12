@@ -250,6 +250,10 @@ input,select,textarea,button{font-family:'Inter',sans-serif;}
                         <label class="field-label">Correo Argentino · Interior</label>
                         <input type="number" id="env-interior" placeholder="0" min="0">
                     </div>
+                    <div class="form-field">
+                        <label class="field-label">Andreani · Punto HOP (todo el país)</label>
+                        <input type="number" id="env-hop" placeholder="0" min="0">
+                    </div>
                 </div>
                 <button class="btn-save" style="margin-top:12px;" onclick="saveEnvios()">Guardar precios de envío</button>
             </div>
@@ -301,6 +305,7 @@ input,select,textarea,button{font-family:'Inter',sans-serif;}
                     <div class="form-field">
                         <label class="field-label">Stock (vacío = ilimitado)</label>
                         <input type="number" id="p-stock" placeholder="Sin límite" min="0">
+                        <div id="p-stock-local" style="display:none;font-size:11px;color:#a3a3a3;margin-top:4px;">🔗 Enlazado al stock del local: se cambia desde recepcionista (Stock de productos).</div>
                     </div>
                 </div>
                 <div class="toggle-row" style="margin-top:4px;">
@@ -657,8 +662,8 @@ function toggleCategoriaNueva() {
     if (show) document.getElementById('p-categoria-new-input').focus();
 }
 
-var ENVIOS_DEFAULT = { CABA: 3500, GBA1: 4300, GBA2: 6000, GBA3: 8300, Interior: 9700 };
-var ENVIOS_INPUT_MAP = { CABA:'env-caba', GBA1:'env-gba1', GBA2:'env-gba2', GBA3:'env-gba3', Interior:'env-interior' };
+var ENVIOS_DEFAULT = { CABA: 3500, GBA1: 4300, GBA2: 6000, GBA3: 8300, Interior: 9700, HOP: 11000 };
+var ENVIOS_INPUT_MAP = { CABA:'env-caba', GBA1:'env-gba1', GBA2:'env-gba2', GBA3:'env-gba3', Interior:'env-interior', HOP:'env-hop' };
 
 function listenEnvios() {
     return db.collection('tienda_config').doc('envios').get().then(function(snap) {
@@ -898,8 +903,10 @@ function renderVisitList() {
 // Zonas cubiertas por Mercado Flex: se puede imprimir etiqueta acá. El resto (Interior) se coordina por Correo Argentino aparte.
 var ZONAS_FLEX = ['CABA', 'GBA1', 'GBA2', 'GBA3'];
 var ZONA_LABELS = { CABA: 'CABA', GBA1: 'Zona 1', GBA2: 'Zona 2', GBA3: 'Zona 3', Interior: 'Interior' };
+// Lo que escribe el comprador (nombre, teléfono, dirección, punto HOP, items) se escapa: lo controla él.
+function escA(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function(c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function pedidoItemsResumen(p) {
-    return (p.items || []).map(function(i) { return (i.quantity || 1) + 'x ' + i.name; }).join(', ') || 'Sin detalle';
+    return escA((p.items || []).map(function(i) { return (i.quantity || 1) + 'x ' + i.name; }).join(', ') || 'Sin detalle');
 }
 function renderPedidoList() {
     // Las transferencias necesitan confirmación manual antes de aprobarse, sea con envío o retiro en el local.
@@ -909,7 +916,8 @@ function renderPedidoList() {
     // hasta entonces no debe aparecer como listo para enviar/retirar, aunque ya haya sido
     // redirigido a MP (eso no significa que pagó).
     var noPendiente = function(p) { return !((p.metodoPago === 'transferencia' || p.metodoPago === 'mercadopago') && !p.aprobado); };
-    var deliveryPedidos = allPedidos.filter(function(p) { return p.shipping && p.shipping.mode === 'delivery'; });
+    // Envíos: a domicilio y Andreani a Punto HOP (lo despacha el local desde su sistema HOP)
+    var deliveryPedidos = allPedidos.filter(function(p) { return p.shipping && (p.shipping.mode === 'delivery' || p.shipping.mode === 'hop'); });
     var pickupPedidos   = allPedidos.filter(function(p) { return !p.shipping || !p.shipping.mode || p.shipping.mode === 'pickup'; });
     var listos     = deliveryPedidos.filter(function(p) { return noPendiente(p) && !p.enviado; });
     var enviados   = deliveryPedidos.filter(function(p) { return noPendiente(p) && p.enviado; });
@@ -925,12 +933,12 @@ function renderPedidoList() {
             var s = p.shipping || {};
             var esRetiro = !s.mode || s.mode === 'pickup';
             var fecha = (p.creadoEn && p.creadoEn.toDate) ? timeAgo(p.creadoEn.toDate()) : '';
-            var direccion = esRetiro ? 'Retiro en el local' : ([s.address, s.city, s.provincia].filter(Boolean).join(', ') || 'Sin dirección');
+            var direccion = esRetiro ? 'Retiro en el local' : escA(s.mode === 'hop' ? 'Andreani · ' + s.address : ([s.address, s.city, s.provincia].filter(Boolean).join(', ') || 'Sin dirección'));
             return '<div class="pedido-row">' +
                 '<div class="pedido-meta">' +
                     '<div class="pedido-id">' + p.id + '</div>' +
-                    '<div class="pedido-buyer">' + (b.name || 'Sin nombre') + ' · ' + (b.phone || 'Sin teléfono') + '</div>' +
-                    '<div class="pedido-addr">' + direccion + (!esRetiro && s.postalCode ? ' (CP ' + s.postalCode + ')' : '') + '</div>' +
+                    '<div class="pedido-buyer">' + escA(b.name || 'Sin nombre') + ' · ' + escA(b.phone || 'Sin teléfono') + '</div>' +
+                    '<div class="pedido-addr">' + direccion + (!esRetiro && s.postalCode ? ' (CP ' + escA(s.postalCode) + ')' : '') + '</div>' +
                     '<div class="pedido-items">' + pedidoItemsResumen(p) + '</div>' +
                     '<div class="pedido-time">' + fecha + '</div>' +
                 '</div>' +
@@ -951,10 +959,13 @@ function renderPedidoList() {
             var b = p.buyer || {};
             var s = p.shipping || {};
             var fecha = (p.creadoEn && p.creadoEn.toDate) ? timeAgo(p.creadoEn.toDate()) : '';
-            var direccion = [s.address, s.city, s.provincia].filter(Boolean).join(', ');
-            var esFlex = ZONAS_FLEX.indexOf(s.zona) !== -1;
-            var zonaTag = '<span class="pedido-zona' + (esFlex ? ' flex' : '') + '">' + (ZONA_LABELS[s.zona] || s.zona || '?') + '</span>';
-            var accion = esFlex
+            var esHop = s.mode === 'hop';
+            var direccion = esHop ? s.address : [s.address, s.city, s.provincia].filter(Boolean).join(', ');
+            var esFlex = !esHop && ZONAS_FLEX.indexOf(s.zona) !== -1;
+            var zonaTag = '<span class="pedido-zona' + (esFlex ? ' flex' : '') + '">' + (esHop ? 'HOP' : escA(ZONA_LABELS[s.zona] || s.zona || '?')) + '</span>';
+            var accion = esHop
+                ? '<span class="pedido-no-flex">Andreani · Punto HOP</span>'
+                : esFlex
                 ? '<button class="btn-print" onclick="printLabel(\'' + p.id + '\')"><i class="fas fa-print"></i> Etiqueta</button>'
                 : '<span class="pedido-no-flex">Correo Argentino</span>';
             var enviarBtn = '<button class="btn-print" style="background:#16a34a;color:#fff;" onclick="marcarEnviado(\'' + p.id + '\')"><i class="fas fa-check"></i> Enviado</button>';
@@ -962,8 +973,8 @@ function renderPedidoList() {
             return '<div class="pedido-row">' +
                 '<div class="pedido-meta">' +
                     '<div class="pedido-id">' + p.id + ' ' + zonaTag + '</div>' +
-                    '<div class="pedido-buyer">' + (b.name || 'Sin nombre') + ' · ' + (b.phone || 'Sin teléfono') + '</div>' +
-                    '<div class="pedido-addr">' + (direccion || 'Sin dirección') + (s.postalCode ? ' (CP ' + s.postalCode + ')' : '') + '</div>' +
+                    '<div class="pedido-buyer">' + escA(b.name || 'Sin nombre') + ' · ' + escA(b.phone || 'Sin teléfono') + '</div>' +
+                    '<div class="pedido-addr">' + escA(direccion || 'Sin dirección') + (s.postalCode ? ' (CP ' + escA(s.postalCode) + ')' : '') + '</div>' +
                     '<div class="pedido-items">' + pedidoItemsResumen(p) + '</div>' +
                     '<div class="pedido-time">' + fecha + '</div>' +
                 '</div>' +
@@ -984,8 +995,8 @@ function renderPedidoList() {
                 return '<div class="pedido-row" style="opacity:.6;">' +
                     '<div class="pedido-meta">' +
                         '<div class="pedido-id">' + p.id + '</div>' +
-                        '<div class="pedido-buyer">' + (b.name || 'Sin nombre') + '</div>' +
-                        '<div class="pedido-addr">' + (direccion || 'Sin dirección') + '</div>' +
+                        '<div class="pedido-buyer">' + escA(b.name || 'Sin nombre') + '</div>' +
+                        '<div class="pedido-addr">' + escA(direccion || 'Sin dirección') + '</div>' +
                         '<div class="pedido-items">' + pedidoItemsResumen(p) + '</div>' +
                         '<div class="pedido-time">Enviado ' + fechaEnv + '</div>' +
                     '</div>' +
@@ -1004,7 +1015,7 @@ function renderPedidoList() {
             return '<div class="pedido-row">' +
                 '<div class="pedido-meta">' +
                     '<div class="pedido-id">' + p.id + '</div>' +
-                    '<div class="pedido-buyer">' + (b.name || 'Sin nombre') + ' · ' + (b.phone || 'Sin teléfono') + '</div>' +
+                    '<div class="pedido-buyer">' + escA(b.name || 'Sin nombre') + ' · ' + escA(b.phone || 'Sin teléfono') + '</div>' +
                     '<div class="pedido-addr">Retiro en el local</div>' +
                     '<div class="pedido-items">' + pedidoItemsResumen(p) + '</div>' +
                     '<div class="pedido-time">' + fecha + '</div>' +
@@ -1027,7 +1038,7 @@ function renderPedidoList() {
                 return '<div class="pedido-row" style="opacity:.6;">' +
                     '<div class="pedido-meta">' +
                         '<div class="pedido-id">' + p.id + '</div>' +
-                        '<div class="pedido-buyer">' + (b.name || 'Sin nombre') + '</div>' +
+                        '<div class="pedido-buyer">' + escA(b.name || 'Sin nombre') + '</div>' +
                         '<div class="pedido-addr">Retiro en el local</div>' +
                         '<div class="pedido-items">' + pedidoItemsResumen(p) + '</div>' +
                         '<div class="pedido-time">Retirado ' + fechaRet + '</div>' +
@@ -1086,6 +1097,11 @@ function aprobarPedido(pedidoId) {
     }).then(function() {
         showToast('Pago aprobado ✓', true);
         upsertLocalPedido(pedidoId, { aprobado: true, aprobadoEn: _localTimestamp() });
+        // Mismo stock que el local y ML: los productos enlazados se descuentan (una sola vez por pedido)
+        return auth.currentUser.getIdToken().then(function(t) {
+            return fetch('/api/notify-transfer?action=aprobada', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ orderId: pedidoId }) });
+        }).then(function(r) { if (!r.ok) throw new Error('Error ' + r.status); })
+          .catch(function(e) { showToast('Pago aprobado, pero no se pudo descontar el stock: restalo en recepcionista (' + e.message + ')', false, 6000); });
     }).catch(function(e) {
         console.error('aprobarPedido error:', e);
         showToast('No se pudo aprobar (' + (e.code || e.message) + ')', false, 4000);
@@ -1300,6 +1316,8 @@ function saveProducto() {
         };
         if (!editingProductoId) data.createdAt = now;
         if (vidUrl) data.videoUrl = vidUrl;
+        // Stock enlazado al local: no se pisa desde acá (lo copia el servidor desde recepcionista)
+        if (document.getElementById('p-stock').disabled) delete data.stock;
 
         var writeP   = db.collection(PATH_PRODUCTOS).doc(id).set(data, { merge: true });
         var timeoutP = new Promise(function(_, rej) { setTimeout(function() { rej(new Error('Sin respuesta (15s).\n\nAndá a Firebase Console → Firestore → Rules y cambiá las reglas a:\n\nrules_version = \'2\';\nservice cloud.firestore {\n  match /databases/{database}/documents {\n    match /{document=**} {\n      allow read, write: if request.auth != null;\n    }\n  }\n}')); }, 15000); });
@@ -1332,6 +1350,8 @@ function cancelEditProducto() {
     document.getElementById('p-tag').value = '';
     document.getElementById('p-categoria').value = 'otros';
     document.getElementById('p-stock').value = '';
+    document.getElementById('p-stock').disabled = false;
+    document.getElementById('p-stock-local').style.display = 'none';
     document.getElementById('p-edit-id').value = '';
     document.getElementById('p-img-file').value = '';
     document.getElementById('p-cancel-btn').style.display = 'none';
@@ -1351,6 +1371,8 @@ function editProducto(id) {
     document.getElementById('p-tag').value     = p.tag || '';
     document.getElementById('p-categoria').value = p.categoria || 'otros';
     document.getElementById('p-stock').value   = (p.stock === null || p.stock === undefined) ? '' : p.stock;
+    document.getElementById('p-stock').disabled = !!p.stockDelLocal;
+    document.getElementById('p-stock-local').style.display = p.stockDelLocal ? 'block' : 'none';
     document.getElementById('p-desc').value    = p.description || '';
     productFreeShipping = !!p.freeShipping;
     document.getElementById('p-shipping-toggle').classList.toggle('on', productFreeShipping);

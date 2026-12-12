@@ -2,8 +2,10 @@
 // recepcionista, anotar y MercadoLibre) los productos enlazados (productos_barber/{id}.tiendaId, y
 // tiendaVariante si en la tienda es un producto con colores) y copia el stock nuevo a ML y a la tienda.
 // Lo llama api/webhook.js cuando MercadoPago aprueba el pago.
-// Idempotente: MercadoPago repite la notificación, así que cada PAGO deja su marca en tienda_ventas_stock/mp-{pago}
-// (el número de pedido no sirve de llave: lo inventa el navegador). Solo el servidor escribe esa colección.
+// También lo llama api/notify-transfer.js?action=aprobada cuando un dueño aprueba una transferencia en el admin.
+// Idempotente: MercadoPago repite la notificación, así que cada pago deja su marca en tienda_ventas_stock/{clave}:
+// mp-{pago} (el número de pedido no sirve de llave para MP: lo inventa el navegador) o tr-{pedido} para las
+// transferencias (esas las aprueba un dueño a mano). Solo el servidor escribe esa colección.
 import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
 import { PRODUCTOS, sincronizarStock, tiendaIdDe, tiendaVarianteDe } from './ml.js';
@@ -12,9 +14,9 @@ const MARCAS = 'tienda_ventas_stock';
 const norm = v => String(v || '').trim().toLowerCase();
 
 // items: [{id, variante, cantidad}] (los arma webhook.js con la preferencia de MercadoPago).
-export async function descontarVentaTienda(pagoId, pedidoId, items) {
-    pagoId = String(pagoId || '');
-    if (!/^\d{1,30}$/.test(pagoId)) return [];
+export async function descontarVentaTienda(clave, pedidoId, items) {
+    clave = String(clave || '');
+    if (!/^(mp-\d{1,30}|tr-[\w-]{1,120})$/.test(clave)) return [];
     const porId = {}; // tiendaId → { total, porVariante: {variante: cant} }
     for (const it of items || []) {
         const id = String(it?.id || ''), cant = Math.floor(Number(it?.cantidad) || 0);
@@ -28,7 +30,7 @@ export async function descontarVentaTienda(pagoId, pedidoId, items) {
     if (!ids.length) return [];
 
     const db = barberDb();
-    const marca = db.doc(`${MARCAS}/mp-${pagoId}`);
+    const marca = db.doc(`${MARCAS}/${clave}`);
     let tocados = [];
     await db.runTransaction(async tx => {
         tocados = [];

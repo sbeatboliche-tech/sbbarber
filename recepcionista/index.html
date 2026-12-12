@@ -3762,8 +3762,11 @@ window.openTiendaLink = async (productoId) => {
 window.unlinkTienda = async (productoId) => {
     const d = productoStock[productoId] || {};
     if (!confirm(`¿Desenlazar "${d.name || productoId}" de "${d.tiendaNombre || d.tiendaId}${d.tiendaVariante ? ' (' + d.tiendaVariante + ')' : ''}" en la tienda web?\n\nLa tienda deja de copiar este stock (queda con el último valor; se cambia desde el admin de la tienda).`)) return;
-    try { await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: null, tiendaNombre: null, tiendaVariante: null, tiendaSync: null }); }
-    catch (e) { alert('No se pudo desenlazar: ' + e.message); }
+    try {
+        // tiendaDesenlazado: el servidor le devuelve el stock al admin de la tienda (o recalcula los otros colores)
+        await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: null, tiendaNombre: null, tiendaVariante: null, tiendaSync: null, tiendaDesenlazado: d.tiendaId });
+        await mlApi('sync', { ids: [productoId] });
+    } catch (e) { alert('No se pudo desenlazar: ' + e.message); }
 };
 
 window.connectML = async () => {

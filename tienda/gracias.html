@@ -157,6 +157,8 @@
     const isPickup = !p.get('shipping') || p.get('shipping') === 'pickup';
     const shipHtml = isPickup
         ? `<div class="data-row"><span class="data-key">Retiro</span><span class="data-val">Dávila 951, Parque Chacabuco</span></div><div class="data-row"><span class="data-key">Horario</span><span class="data-val">Mar–Sáb 11:00–19:30</span></div>`
+        : p.get('shipping') === 'hop'
+        ? `<div class="data-row"><span class="data-key">Entrega</span><span class="data-val">Andreani · Punto HOP</span></div><div class="data-row"><span class="data-key">Info</span><span class="data-val" style="font-size:12px;color:#737373;">Cuando lo despachemos te llega por mail el código para retirarlo en el punto HOP que elegiste.</span></div>`
         : `<div class="data-row"><span class="data-key">Entrega</span><span class="data-val">Envío a domicilio</span></div><div class="data-row"><span class="data-key">Info</span><span class="data-val" style="font-size:12px;color:#737373;">Te vamos a contactar para coordinar el envío.</span></div>`;
     ['success-ship','transfer-ship'].forEach(id => {
         const el = document.getElementById(id);

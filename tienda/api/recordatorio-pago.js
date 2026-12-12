@@ -29,7 +29,7 @@ export default async function handler(req, res) {
 }
 
 function reminderHtml(name, items, total, orderId, ship) {
-    const entrega = ship.mode === 'delivery' ? `Envío a: ${esc(ship.address)}` : 'Retiro en local · Dávila 951, CABA';
+    const entrega = (ship.mode === 'delivery' || ship.mode === 'hop') ? `Envío a: ${esc(ship.address)}` : 'Retiro en local · Dávila 951, CABA';
     const waMsg = encodeURIComponent(`Hola! Te paso la captura de mi pago. Pedido: ${orderLabel(orderId)}`);
     const waLink = `https://wa.me/5491170583352?text=${waMsg}`;
 

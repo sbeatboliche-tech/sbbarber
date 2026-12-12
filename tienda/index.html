@@ -307,7 +307,7 @@
         #checkout-modal .field::placeholder { color:#525252; }
 
         /* Tarjetas de entrega (retiro / envío) */
-        #checkout-modal .ship-options { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+        #checkout-modal .ship-options { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
         #checkout-modal .ship-opt { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:16px 8px; background:#1a1a1a; border:1px solid rgba(255,255,255,.1); cursor:pointer; font-family:'Inter',sans-serif; transition:border-color .2s, background .2s; -webkit-appearance:none; }
         #checkout-modal .ship-opt svg { width:19px; height:19px; stroke:#737373; transition:stroke .2s; }
         #checkout-modal .ship-opt span { font-size:10.5px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#737373; transition:color .2s; }
@@ -693,6 +693,10 @@
                         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
                         <span>Envío a domicilio</span>
                     </button>
+                    <button id="ship-hop" class="ship-opt" onclick="setShipping('hop')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s7-6.1 7-12a7 7 0 1 0-14 0c0 5.9 7 12 7 12z"/><path d="M9 10l2 2 4-4"/></svg>
+                        <span>Punto HOP</span>
+                    </button>
                 </div>
                 <div id="shipping-detail" class="co-card">
                     <span id="shipping-detail-text">📍 <strong>Dávila 951, Parque Chacabuco</strong><br><span class="ship-sub">Mar–Sáb 11:00–19:30 · <strong>Gratis</strong></span></span>
@@ -707,6 +711,17 @@
                         <input id="buyer-postal" class="field" type="text" inputmode="numeric" maxlength="8" placeholder="Código postal" autocomplete="postal-code" oninput="onPostalInput()" style="height:46px;font-size:16px;margin-bottom:8px;">
                         <input id="buyer-city" class="field" type="text" placeholder="Ciudad / Localidad" autocomplete="address-level2" style="height:46px;font-size:16px;margin-bottom:8px;">
                         <input id="buyer-address" class="field" type="text" placeholder="Dirección completa (calle, número, piso, depto)" autocomplete="street-address" style="height:46px;font-size:16px;">
+                    </div>
+                    <!-- Andreani a Punto HOP: lo despacha el local desde su sistema HOP; solo llega a puntos HOP (kioscos, farmacias, etc.) de todo el país -->
+                    <div id="hop-fields" style="display:none;">
+                        <div style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);margin-bottom:10px;">
+                            <span style="font-size:16px;line-height:1.2;">📦</span>
+                            <span id="hop-info" style="font-size:11.5px;color:#4ade80;line-height:1.5;"></span>
+                        </div>
+                        <a href="https://hopenvios.com.ar/conoce-los-puntos-hop" target="_blank" rel="noopener" style="display:block;text-align:center;padding:11px;margin-bottom:10px;border:1px solid rgba(255,255,255,.18);color:#e8e8e8;font-size:12px;font-weight:700;letter-spacing:.04em;text-decoration:none;">🔎 Buscá tu punto HOP más cercano ↗</a>
+                        <select id="hop-provincia" class="field" style="height:46px;font-size:16px;margin-bottom:8px;-webkit-appearance:menulist;appearance:menulist;"></select>
+                        <input id="hop-city" class="field" type="text" placeholder="Ciudad / Localidad" autocomplete="address-level2" style="height:46px;font-size:16px;margin-bottom:8px;">
+                        <input id="hop-punto" class="field" type="text" maxlength="160" placeholder="Punto HOP elegido (nombre y dirección)" style="height:46px;font-size:16px;">
                     </div>
                 </div>
                 <div class="co-step-nav"><button type="button" class="btn-cancel" onclick="goToStep(1)">Atrás</button><button type="button" class="btn-pay" onclick="continueFromEntrega()">Continuar</button></div>
@@ -1227,6 +1242,8 @@ const FREE_SHIP_THRESHOLD = 55000; // envío gratis desde este monto (ajustable)
 // CABA/GBA1/GBA2/GBA3 = zonas cubiertas por Mercado Flex (se puede imprimir etiqueta en el admin).
 // Interior = se coordina por Correo Argentino aparte (no tiene etiqueta imprimible acá).
 let ZONE_RATES = { CABA: 3500, GBA1: 4300, GBA2: 6000, GBA3: 8300, Interior: 9700 };
+// Andreani a Punto HOP: precio único a todo el país (se pisa con tienda_config/envios.HOP)
+let HOP_RATE = 11000;
 const ZONE_LABELS = { CABA: 'CABA', GBA1: 'Zona 1', GBA2: 'Zona 2', GBA3: 'Zona 3', Interior: 'Envío' };
 // Partidos de GBA agrupados por cordón/distancia (zonificación tipo Mercado Flex, orientativa).
 const PARTIDOS_GBA = {
@@ -1310,6 +1327,8 @@ function continueFromEntrega() {
         if (!city) { errEl.textContent = 'Ingresá tu ciudad o localidad.'; errEl.style.display = 'block'; return; }
         if (!address) { errEl.textContent = 'Ingresá tu dirección de entrega.'; errEl.style.display = 'block'; return; }
     }
+    const hopErr = errorHop();
+    if (hopErr) { errEl.textContent = hopErr; errEl.style.display = 'block'; return; }
     errEl.style.display = 'none';
     goToStep(3);
 }
@@ -1352,7 +1371,26 @@ function calcularEnvio() {
 }
 function getTotal() { return cart.reduce((s,i)=>s+i.price*i.qty,0); }
 function qualifiesFreeShip() { return cart.some(i=>i.freeShipping) || getTotal() >= FREE_SHIP_THRESHOLD; }
-function effectiveShipping() { return (shippingMode==='delivery' && !qualifiesFreeShip()) ? shippingCost : 0; }
+function effectiveShipping() {
+    if (qualifiesFreeShip()) return 0;
+    return shippingMode==='delivery' ? shippingCost : shippingMode==='hop' ? HOP_RATE : 0;
+}
+function datosHop() {
+    return { provincia: document.getElementById('hop-provincia').value, city: document.getElementById('hop-city').value.trim(), punto: document.getElementById('hop-punto').value.trim() };
+}
+function errorHop() {
+    if (shippingMode !== 'hop') return '';
+    const h = datosHop();
+    if (!h.provincia) return 'Elegí la provincia del punto HOP.';
+    if (!h.city) return 'Ingresá la ciudad o localidad del punto HOP.';
+    if (!h.punto) return 'Escribí qué punto HOP elegiste (nombre y dirección).';
+    return '';
+}
+function pintarInfoHop() {
+    const el = document.getElementById('hop-info');
+    if (el) el.innerHTML = 'Enviamos por <b>Andreani a un Punto HOP</b> (kioscos, farmacias y comercios de todo el país) y lo retirás ahí con el código que te llega por mail.<br>' +
+        (qualifiesFreeShip() ? '<b>¡Envío gratis!</b>' : 'Costo: <b>$' + HOP_RATE.toLocaleString('es-AR') + '</b> a cualquier punto del país · ¡<b>Gratis</b> desde $' + FREE_SHIP_THRESHOLD.toLocaleString('es-AR') + '!');
+}
 function getFinalTotal() {
     const b=getTotal();
     const afterDisc = activeTab==='transfer'?Math.round(b*(1-TRANSFER_DISCOUNT)):b;
@@ -1364,9 +1402,17 @@ function setShipping(mode) {
     shippingMode = mode;
     document.getElementById('ship-pickup').classList.toggle('active', mode==='pickup');
     document.getElementById('ship-delivery').classList.toggle('active', mode==='delivery');
+    document.getElementById('ship-hop').classList.toggle('active', mode==='hop');
     const df = document.getElementById('delivery-fields');
+    const hf = document.getElementById('hop-fields');
     const txt = document.getElementById('shipping-detail-text');
-    if (mode==='pickup') {
+    if (hf) hf.style.display = mode==='hop' ? 'block' : 'none';
+    if (mode==='hop') {
+        if (df) df.style.display = 'none';
+        txt.style.display = 'none';
+        correoLabel = '';
+        pintarInfoHop();
+    } else if (mode==='pickup') {
         if (df) df.style.display = 'none';
         txt.style.display = 'inline';
         txt.innerHTML = '📍 <strong>Dávila 951, Parque Chacabuco</strong><br><span class="ship-sub">Mar–Sáb 11:00–19:30 · <strong>Gratis</strong></span>';
@@ -1756,6 +1802,7 @@ function closeCheckout() {
 }
 
 function renderSummary() {
+    if (shippingMode === 'hop') pintarInfoHop();
     const base=getTotal(), final=getFinalTotal();
     const discountAmt = activeTab==='transfer' ? base-Math.round(base*(1-TRANSFER_DISCOUNT)) : 0;
     const discRow = discountAmt>0 ? `<div class="summary-item"><span class="summary-key" style="color:#4ade80;">Descuento transferencia (10%)</span><span style="font-weight:700;flex-shrink:0;color:#4ade80;">− $${discountAmt.toLocaleString('es-AR')}</span></div>` : '';
@@ -1765,7 +1812,9 @@ function renderSummary() {
         : (carrierLabel === 'Envío a coordinar'
             ? '<span style="color:#fbbf24">A coordinar</span>'
             : (shippingCost > 0 ? '$' + shippingCost.toLocaleString('es-AR') : 'ingresá CP'));
-    const shipRow = shippingMode==='delivery'
+    const shipRow = shippingMode==='hop'
+        ? `<div class="summary-item"><span class="summary-key">Andreani · Punto HOP</span><span style="font-weight:700;flex-shrink:0">${freeShip ? '<span style="color:#4ade80">Gratis</span>' : '$' + HOP_RATE.toLocaleString('es-AR')}</span></div>`
+        : shippingMode==='delivery'
         ? `<div class="summary-item"><span class="summary-key">${carrierLabel||'Envío'}${correoLabel?' · '+correoLabel:''}</span><span style="font-weight:700;flex-shrink:0">${shipValue}</span></div>`
         : `<div class="summary-item"><span class="summary-key">Retiro en local · Dávila 951</span><span style="color:#4ade80;font-weight:700;flex-shrink:0">Gratis</span></div>`;
     document.getElementById('order-summary').innerHTML =
@@ -1810,6 +1859,8 @@ async function submitCheckout() {
     if(shippingMode==='delivery'&&isBA&&!shippingPartido){errEl.textContent='Elegí tu partido para calcular el envío.';errEl.style.display='block';return;}
     if(shippingMode==='delivery'&&!city){errEl.textContent='Ingresá tu ciudad o localidad.';errEl.style.display='block';return;}
     if(shippingMode==='delivery'&&!address){errEl.textContent='Ingresá tu dirección de entrega.';errEl.style.display='block';return;}
+    const hopErr=errorHop();
+    if(hopErr){errEl.textContent=hopErr;errEl.style.display='block';return;}
 
     const btn=document.getElementById('btn-pay');
     btn.disabled=true;
@@ -1819,7 +1870,10 @@ async function submitCheckout() {
     const orderId='SBB-'+orderNum;
     const buyer={name,email,phone};
     const postalCode = shippingMode==='delivery' ? (document.getElementById('buyer-postal').value.trim()||null) : null;
-    const shipping={mode:shippingMode,address,city:shippingMode==='delivery'?city:null,provincia:shippingMode==='delivery'?shippingProvincia:null,zona:shippingMode==='delivery'?shippingZone:null,cost:effectiveShipping(),carrier:shippingMode==='delivery'?carrierId:null,carrierLabel:shippingMode==='delivery'?(qualifiesFreeShip()?'Envío gratis':carrierLabel):null,postalCode};
+    const hop=shippingMode==='hop'?datosHop():null;
+    const shipping=hop
+        ? {mode:'hop',address:`Punto HOP: ${hop.punto} (${hop.city}, ${hop.provincia})`,puntoHop:hop.punto,city:hop.city,provincia:hop.provincia,zona:null,cost:effectiveShipping(),carrier:'andreani-hop',carrierLabel:qualifiesFreeShip()?'Envío gratis · Andreani Punto HOP':'Andreani · Punto HOP',postalCode:null}
+        : {mode:shippingMode,address,city:shippingMode==='delivery'?city:null,provincia:shippingMode==='delivery'?shippingProvincia:null,zona:shippingMode==='delivery'?shippingZone:null,cost:effectiveShipping(),carrier:shippingMode==='delivery'?carrierId:null,carrierLabel:shippingMode==='delivery'?(qualifiesFreeShip()?'Envío gratis':carrierLabel):null,postalCode};
     const items=cart.map(i=>({id:i.id,name:i.variant?`${i.name} ${i.variant}`:i.name,price:i.price,quantity:i.qty,variant:i.variant||''}));
 
     try {
@@ -1855,7 +1909,7 @@ if (_hasProductCache) renderProducts();   // usuario recurrente: pinta al instan
 setTimeout(() => { if (!_productsRendered) { _fsConfigReady = true; _fsCustomReady = true; renderProducts(); } }, 3000);
 updateCartUI();
 // Poblar el selector de provincias del checkout
-(function(){ const sel=document.getElementById('buyer-provincia'); if(sel) sel.innerHTML='<option value="">Elegí tu provincia</option>'+PROVINCIAS.map(p=>`<option>${p}</option>`).join(''); })();
+(function(){ ['buyer-provincia','hop-provincia'].forEach(id=>{ const sel=document.getElementById(id); if(sel) sel.innerHTML='<option value="">Elegí tu provincia</option>'+PROVINCIAS.map(p=>`<option>${p}</option>`).join(''); }); })();
 
 // ── Toast / feedback al agregar ──
 let _toastT;
@@ -2210,6 +2264,8 @@ async function loadCatalogo() {
 
         if (data.envios && Object.keys(data.envios).length) {
             ZONE_RATES = Object.assign({}, ZONE_RATES, data.envios);
+            if (Number(data.envios.HOP) > 0) HOP_RATE = Number(data.envios.HOP);
+            if (shippingMode === 'hop') pintarInfoHop();
             if (shippingMode === 'delivery' && shippingZone) calcularEnvio();
         }
 
@@ -2304,9 +2360,9 @@ function renderAdminPanel() {
                 return `<div class="admin-row admin-row-2">
                     <div>
                         <div class="admin-prod-name">${p.name}</div>
-                        <div class="admin-prod-variant">${p.variant}</div>
+                        <div class="admin-prod-variant">${cfg.stockDelLocal ? '🔗 stock del local (recepcionista)' : p.variant}</div>
                     </div>
-                    <input class="admin-input" type="number" id="as-${p.id}" value="${stock}" min="0" placeholder="∞">
+                    <input class="admin-input" type="number" id="as-${p.id}" value="${stock}" min="0" placeholder="∞" ${cfg.stockDelLocal ? 'disabled' : ''}>
                 </div>`;
             }).join('')}
             <div style="border-top:1px solid rgba(255,255,255,.08);margin-top:4px;padding-top:4px;">
@@ -2342,7 +2398,9 @@ window.saveProductos = async () => {
     btn.textContent = 'Guardando...'; btn.disabled = true;
     try {
         for (const p of PRODUCTS) {
-            const stockRaw = document.getElementById(`as-${p.id}`).value;
+            const inp = document.getElementById(`as-${p.id}`);
+            if (inp.disabled) continue; // enlazado al stock del local: lo maneja recepcionista
+            const stockRaw = inp.value;
             const stock = stockRaw !== '' ? parseInt(stockRaw) : null;
             await setDoc(doc(db, 'tienda_productos', p.id), { stock }, { merge: true });
             // Como el catálogo ahora se sirve cacheado desde /api/catalogo (no en vivo), actualizamos

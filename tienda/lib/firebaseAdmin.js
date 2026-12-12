@@ -4,8 +4,22 @@
 // (Firebase Console → Configuración del proyecto → Cuentas de servicio → Generar nueva clave privada).
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 
 let db = null;
+
+// Dueños de la tienda (mismos mails que esDueno() en firestore.rules)
+export const DUENOS_TIENDA = ['abalo7272@gmail.com', 'carusomanu21@gmail.com'];
+
+// Valida el ID token del admin de la tienda (header Authorization: Bearer ...). Devuelve el usuario o null.
+export async function usuarioTienda(req) {
+    const h = req.headers.authorization || '';
+    const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+    if (!token) return null;
+    getAdminDb(); // inicializa la app por defecto
+    try { return await getAuth(getApps().find(a => a.name === '[DEFAULT]')).verifyIdToken(token); }
+    catch { return null; }
+}
 
 export function getAdminDb() {
     if (db) return db;

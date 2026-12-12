@@ -48,7 +48,7 @@ export default async function handler(req, res) {
             let variantes = [];
             try { variantes = JSON.parse(meta.stock_items || '[]'); } catch {}
             const items = (pref.items || []).map((it, k) => ({ id: it.id, cantidad: it.quantity, variante: variantes[k]?.id === it.id ? variantes[k].v : '' }));
-            await descontarVentaTienda(payment.id, orderId, items);
+            await descontarVentaTienda(`mp-${payment.id}`, orderId, items);
         } catch (e) {
             console.error('No se pudo descontar el stock de la venta de la tienda:', orderId, e);
         }
@@ -80,7 +80,7 @@ export default async function handler(req, res) {
 }
 
 function sellerHtml(name, email, items, total, orderId, shipping) {
-    const entrega = shipping.mode === 'delivery' ? `Envío — ${esc(shipping.address)}` : 'Retiro en local';
+    const entrega = (shipping.mode === 'delivery' || shipping.mode === 'hop') ? `Envío — ${esc(shipping.address)}` : 'Retiro en local';
     const body = `
     <table style="width:100%;border-collapse:collapse;">
       <tr><td style="padding:5px 0;color:#71717a;font-size:12px;width:38%;">Cliente</td><td style="padding:5px 0;color:#18181b;font-weight:700;text-align:right;">${esc(name)}</td></tr>
@@ -97,7 +97,7 @@ function sellerHtml(name, email, items, total, orderId, shipping) {
 }
 
 function buyerHtml(name, items, total, orderId, shipping) {
-    const entrega = shipping.mode === 'delivery'
+    const entrega = (shipping.mode === 'delivery' || shipping.mode === 'hop')
         ? `Envío a: ${esc(shipping.address)}`
         : 'Retiro en local · Dávila 951, CABA · Lun–Sáb 12–19:30';
     const body = `
