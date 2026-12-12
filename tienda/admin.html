@@ -928,6 +928,8 @@ function renderVisitList() {
         var o = origenVisita(v);
         // Lo escribe el navegador del visitante (origen, producto, carrito): se escapa
         var detalle = paso >= 2 && v.carrito ? 'Carrito: ' + v.carrito : (paso >= 1 && v.ultimoProducto ? 'Vio: ' + v.ultimoProducto : '');
+        // Por qué página entró (solo si vino de un anuncio/red): portada o el producto del anuncio
+        if (!detalle && v.entrada && esDeHoy(v.origenTs)) detalle = v.entrada === '/' ? 'Entró a la portada y se fue' : 'Entró por ' + v.entrada.replace(/^\/p\//, '') + ' y se fue';
         return '<div class="visit-row">' +
             '<div class="visit-meta">' +
                 '<div class="visit-ip">' + escA(v.ip || v.id) + '<span class="visit-origen' + (o === 'Anuncio Meta' ? ' meta' : '') + '">' + escA(o) + '</span></div>' +

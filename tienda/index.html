@@ -2240,7 +2240,7 @@ window._markCarrito = function () {
             lastVisit: serverTimestamp(),
             visits: increment(1),
             // "Directo" no pisa un origen anterior (vio el anuncio y volvió después escribiendo la dirección)
-            ...(_origenVisita !== 'Directo' ? { origen: _origenVisita, origenTs: serverTimestamp() } : {}),
+            ...(_origenVisita !== 'Directo' ? { origen: _origenVisita, origenTs: serverTimestamp(), entrada: (location.pathname || '/').slice(0, 120) } : {}),
             ..._visitPend
         }, { merge: true });
         _visitPend = {};
