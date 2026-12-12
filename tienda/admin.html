@@ -120,7 +120,12 @@ input,select,textarea,button{font-family:'Inter',sans-serif;}
 .empty-state p{font-size:13px;}
 
 /* VISITAS */
-.visit-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+.visit-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;}
+@media(max-width:600px){.visit-stats{grid-template-columns:repeat(3,1fr);}}
+.visit-stat-sub{font-size:10px;color:#737373;margin-top:2px;}
+.visit-origen{display:inline-block;font-size:9px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.06);color:#a3a3a3;margin-left:6px;vertical-align:middle;}
+.visit-origen.meta{background:rgba(59,130,246,.18);color:#93c5fd;}
+.visit-prod{font-size:11px;color:#a3a3a3;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .visit-stat{background:#111;border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:14px 10px;text-align:center;}
 .visit-stat-num{font-size:22px;font-weight:900;color:#fff;letter-spacing:-.02em;}
 .visit-stat-label{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#525252;margin-top:4px;}
@@ -132,6 +137,8 @@ input,select,textarea,button{font-family:'Inter',sans-serif;}
 .visit-badge.completed{background:rgba(74,222,128,.15);color:#4ade80;}
 .visit-badge.checkout{background:rgba(251,191,36,.15);color:#fbbf24;}
 .visit-badge.viewing{background:rgba(255,255,255,.06);color:#737373;}
+.visit-badge.cart{background:rgba(168,85,247,.16);color:#c084fc;}
+.visit-badge.product{background:rgba(59,130,246,.14);color:#93c5fd;}
 .visit-count{font-size:11px;color:#404040;text-align:right;flex-shrink:0;}
 
 /* PEDIDOS */
@@ -436,10 +443,13 @@ input,select,textarea,button{font-family:'Inter',sans-serif;}
         <div id="panel-visitas" style="display:none;">
             <div class="section-title">Visitas a la tienda — hoy</div>
             <div class="visit-stats">
-                <div class="visit-stat"><div class="visit-stat-num" id="vstat-total">—</div><div class="visit-stat-label">IPs únicas hoy</div></div>
+                <div class="visit-stat"><div class="visit-stat-num" id="vstat-total">—</div><div class="visit-stat-label">Personas hoy</div><div class="visit-stat-sub" id="vstat-meta"></div></div>
+                <div class="visit-stat"><div class="visit-stat-num" id="vstat-producto">—</div><div class="visit-stat-label">Vieron un producto</div></div>
+                <div class="visit-stat"><div class="visit-stat-num" id="vstat-carrito">—</div><div class="visit-stat-label">Agregaron al carrito</div></div>
                 <div class="visit-stat"><div class="visit-stat-num" id="vstat-checkout">—</div><div class="visit-stat-label">Llegaron al checkout</div></div>
                 <div class="visit-stat"><div class="visit-stat-num" id="vstat-completed">—</div><div class="visit-stat-label">Completaron pedido</div></div>
             </div>
+            <div id="vstat-origenes" class="visit-stat-sub" style="margin-top:8px;"></div>
             <div id="visit-list" class="prod-list" style="margin-top:16px;">
                 <div class="empty-state"><i class="fas fa-globe"></i><p>Cargando...</p></div>
             </div>
@@ -868,32 +878,63 @@ function timeAgo(date) {
 // conteo. Si no hay país guardado (geolocalización falló) se sigue contando: puede ser
 // un visitante real de Argentina con un lookup fallido.
 function esVisitaReal(v) { return !v.pais || v.pais === 'Argentina'; }
+// Embudo de hoy: el doc es uno por IP para siempre, así que cada paso cuenta solo si su hora (*Ts) es de hoy.
+// reachedCheckout/completedOrder sin hora son de antes de guardar las horas (12/12/2026): valen si no hay hora.
+function esDeHoy(ts) {
+    if (!ts || !ts.toDate) return false;
+    var h = new Date(); h.setHours(0, 0, 0, 0);
+    return ts.toDate() >= h;
+}
+function pasoVisita(v) {
+    if (esDeHoy(v.compraTs) || (v.completedOrder && !v.compraTs)) return 4;
+    if (esDeHoy(v.checkoutInicioTs) || esDeHoy(v.checkoutTs) || (v.reachedCheckout && !v.checkoutInicioTs)) return 3;
+    if (esDeHoy(v.carritoTs)) return 2;
+    if (esDeHoy(v.vioProductoTs)) return 1;
+    return 0;
+}
+function origenVisita(v) { return v.origen || 'Directo'; }
 function renderVisitList() {
     var el = document.getElementById('visit-list');
     var visitasReales = allVisitas.filter(esVisitaReal);
     var total = visitasReales.length;
-    var checkoutCount = visitasReales.filter(function(v) { return v.reachedCheckout; }).length;
-    var completedCount = visitasReales.filter(function(v) { return v.completedOrder; }).length;
+    var pasos = visitasReales.map(pasoVisita);
+    var cuenta = function(min) { return pasos.filter(function(p) { return p >= min; }).length; };
     document.getElementById('vstat-total').textContent = total;
-    document.getElementById('vstat-checkout').textContent = checkoutCount;
-    document.getElementById('vstat-completed').textContent = completedCount;
+    document.getElementById('vstat-producto').textContent = cuenta(1);
+    document.getElementById('vstat-carrito').textContent = cuenta(2);
+    document.getElementById('vstat-checkout').textContent = cuenta(3);
+    document.getElementById('vstat-completed').textContent = cuenta(4);
+    var origenes = {};
+    visitasReales.forEach(function(v) { var o = origenVisita(v); origenes[o] = (origenes[o] || 0) + 1; });
+    var deMeta = origenes['Anuncio Meta'] || 0;
+    document.getElementById('vstat-meta').textContent = deMeta ? deMeta + ' del anuncio' : '';
+    document.getElementById('vstat-origenes').textContent = total ? 'De dónde vinieron: ' + Object.keys(origenes).sort(function(x, y) { return origenes[y] - origenes[x]; }).map(function(o) { return o + ' ' + origenes[o]; }).join(' · ') : '';
 
     if (!total) {
         el.innerHTML = '<div class="empty-state"><i class="fas fa-globe"></i><p>Todavía no hay visitas hoy.</p></div>';
         return;
     }
-    el.innerHTML = visitasReales.map(function(v) {
-        var badge = v.completedOrder
-            ? '<span class="visit-badge completed">Completó pedido</span>'
-            : (v.reachedCheckout ? '<span class="visit-badge checkout">Llegó al checkout</span>' : '<span class="visit-badge viewing">Solo miró</span>');
+    var BADGES = [
+        '<span class="visit-badge viewing">Solo miró</span>',
+        '<span class="visit-badge product">Vio un producto</span>',
+        '<span class="visit-badge cart">Agregó al carrito</span>',
+        '<span class="visit-badge checkout">Llegó al checkout</span>',
+        '<span class="visit-badge completed">Completó pedido</span>'
+    ];
+    el.innerHTML = visitasReales.map(function(v, i) {
+        var paso = pasos[i];
         var lastVisit = (v.lastVisit && v.lastVisit.toDate) ? timeAgo(v.lastVisit.toDate()) : '';
         var loc = [v.provincia, v.pais].filter(Boolean).join(' · ');
+        var o = origenVisita(v);
+        // Lo escribe el navegador del visitante (origen, producto, carrito): se escapa
+        var detalle = paso >= 2 && v.carrito ? 'Carrito: ' + v.carrito : (paso >= 1 && v.ultimoProducto ? 'Vio: ' + v.ultimoProducto : '');
         return '<div class="visit-row">' +
             '<div class="visit-meta">' +
-                '<div class="visit-ip">' + (v.ip || v.id) + '</div>' +
-                '<div class="visit-loc">' + (loc || 'Ubicación desconocida') + (v.ciudad ? ' · ' + v.ciudad : '') + '</div>' +
+                '<div class="visit-ip">' + escA(v.ip || v.id) + '<span class="visit-origen' + (o === 'Anuncio Meta' ? ' meta' : '') + '">' + escA(o) + '</span></div>' +
+                '<div class="visit-loc">' + escA(loc || 'Ubicación desconocida') + (v.ciudad ? ' · ' + escA(v.ciudad) : '') + '</div>' +
+                (detalle ? '<div class="visit-prod" title="' + escA(detalle) + '">' + escA(detalle) + '</div>' : '') +
             '</div>' +
-            badge +
+            BADGES[paso] +
             '<div class="visit-count">' + (v.visits || 1) + ' visita' + ((v.visits || 1) !== 1 ? 's' : '') + '<br>' + lastVisit + '</div>' +
         '</div>';
     }).join('');

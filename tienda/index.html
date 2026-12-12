@@ -979,6 +979,10 @@ function openItemDetail(id, type, silent) {
         const _v = _k ? kitPrice(_k) : prodPriceLive(id);
         fbq('track', 'ViewContent', { content_ids:[id], content_type:'product', ...(_v ? { value:_v, currency:'ARS' } : {}) });
     }
+    if (window._markVioProducto) {
+        const _it = type === 'product' ? (typeof getAllProducts === 'function' ? getAllProducts() : PRODUCTS).find(p => p.id === id) : getAllKits().find(k => k.id === id);
+        window._markVioProducto((productConfig[id] && productConfig[id].name) || (_it && _it.name) || id);
+    }
     let _dlgTitleName = '';
     const modal = document.getElementById('item-detail-modal');
 
@@ -1234,7 +1238,7 @@ function addKitToCart(id) {
     if(ex) ex.qty++;
     else cart.push({ id:kit.id, name:kit.name, variant:'', price, qty:1, image:kit.image||null, icon:KIT_ICON, freeShipping: !!kit.freeShipping });
     if (typeof fbq === 'function') fbq('track', 'AddToCart', { content_ids:[id], content_type:'product', value:price, currency:'ARS' });
-    saveCart(); updateCartUI(); showToast('Agregado al carrito'); bounceCart();
+    saveCart(); updateCartUI(); if (window._markCarrito) window._markCarrito(); showToast('Agregado al carrito'); bounceCart();
 }
 
 const FREE_SHIP_THRESHOLD = 55000; // envío gratis desde este monto (ajustable)
@@ -1679,7 +1683,7 @@ function addToCart(id, variant) {
     if(ex) ex.qty++;
     else cart.push({...p, name: cfg.name || p.name, price, qty:1, variant: selVariant});
     if (typeof fbq === 'function') fbq('track', 'AddToCart', { content_ids:[id], content_type:'product', value:price, currency:'ARS' });
-    saveCart(); updateCartUI(); showToast('Agregado al carrito'); bounceCart();
+    saveCart(); updateCartUI(); if (window._markCarrito) window._markCarrito(); showToast('Agregado al carrito'); bounceCart();
 }
 
 function updateQty(id, delta, variant) {
@@ -2193,8 +2197,34 @@ async function saveOrder(orderId, data) {
 }
 window.saveOrder = saveOrder;
 
-// ── Tracking de visitas: IP única, provincia, y si llegó al checkout ──
+// ── Tracking de visitas: IP única, provincia, de dónde vino y hasta qué paso llegó ──
+// Embudo del admin (Estadísticas): vio un producto → agregó al carrito → checkout → pedido. Cada paso
+// guarda su hora (*Ts) porque el doc es uno por IP para siempre: el admin cuenta solo los de hoy.
 let _visitId = null;
+let _visitPend = {}; // lo que pasó antes de que ipapi devuelva la IP: se guarda apenas llega
+function _marcarVisita(campos) {
+    if (!_visitId) { Object.assign(_visitPend, campos); return; }
+    setDoc(doc(db, 'tienda_visitas', _visitId), campos, { merge: true }).catch(() => {});
+}
+// De dónde vino: los anuncios de Meta agregan fbclid (o utm_source si se los pone), Google gclid.
+const _origenVisita = (() => {
+    const q = new URLSearchParams(location.search);
+    const utm = (q.get('utm_source') || '').toLowerCase();
+    const ref = (document.referrer || '').toLowerCase();
+    if (q.get('fbclid') || /^(fb|facebook|ig|instagram|meta)/.test(utm)) return 'Anuncio Meta';
+    if (q.get('gclid')) return 'Anuncio Google';
+    if (utm) return utm.slice(0, 30);
+    if (ref.includes('instagram.')) return 'Instagram';
+    if (ref.includes('facebook.') || ref.includes('fb.')) return 'Facebook';
+    if (ref.includes('google.')) return 'Google';
+    if (ref.includes('mercadolibre.')) return 'MercadoLibre';
+    if (ref && !ref.includes('sbbarber.com.ar')) { try { return new URL(ref).hostname.replace(/^www\./, '').slice(0, 30); } catch (e) {} }
+    return 'Directo';
+})();
+window._markVioProducto = function (nombre) { _marcarVisita({ vioProductoTs: serverTimestamp(), ultimoProducto: String(nombre || '').slice(0, 80) }); };
+window._markCarrito = function () {
+    _marcarVisita({ carritoTs: serverTimestamp(), carrito: cart.map(i => i.name + (i.variant ? ' (' + i.variant + ')' : '') + ' x' + i.qty).join(', ').slice(0, 300) });
+};
 (async function trackVisit() {
     try {
         const res = await fetch('https://ipapi.co/json/');
@@ -2208,13 +2238,16 @@ let _visitId = null;
             ciudad: geo.city || '',
             pais: geo.country_name || '',
             lastVisit: serverTimestamp(),
-            visits: increment(1)
+            visits: increment(1),
+            // "Directo" no pisa un origen anterior (vio el anuncio y volvió después escribiendo la dirección)
+            ...(_origenVisita !== 'Directo' ? { origen: _origenVisita, origenTs: serverTimestamp() } : {}),
+            ..._visitPend
         }, { merge: true });
+        _visitPend = {};
     } catch (e) { console.error('[tienda] trackVisit error:', e); }
 })();
 window._markReachedCheckout = function () {
-    if (!_visitId) return;
-    setDoc(doc(db, 'tienda_visitas', _visitId), { reachedCheckout: true }, { merge: true }).catch(() => {});
+    _marcarVisita({ reachedCheckout: true, checkoutInicioTs: serverTimestamp() });
 };
 window._markCheckoutStep = function (n) {
     if (!_visitId) return;
@@ -2226,8 +2259,7 @@ window._saveLead = function (lead) {
     setDoc(doc(db, 'tienda_visitas', _visitId), { lead: { ...lead, cart: cart.map(i => i.name + ' x' + i.qty).join(', '), total: getTotal() } }, { merge: true }).catch(() => {});
 };
 window._markCompletedOrder = function () {
-    if (!_visitId) return;
-    setDoc(doc(db, 'tienda_visitas', _visitId), { completedOrder: true }, { merge: true }).catch(() => {});
+    _marcarVisita({ completedOrder: true, compraTs: serverTimestamp() });
 };
 
 // Catálogo público (stock/precio, productos y kits del admin, cursos, categorías, envíos): se pide
