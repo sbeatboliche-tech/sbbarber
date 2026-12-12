@@ -3686,8 +3686,9 @@ function tiendaLinkLine(p, data) {
         const estado = sync?.ok === false
             ? `<span class="text-red-400" title="${escHtml(sync.error || '')}">⚠ no se pudo copiar a la tienda</span>`
             : sync?.ok ? '<span class="text-emerald-400">✓ tienda web al día</span>' : '<span class="text-gray-500">enlazado con la tienda web</span>';
+        const nombreT = (data.tiendaNombre || data.tiendaId) + (data.tiendaVariante ? ` (${data.tiendaVariante})` : '');
         return `<div class="text-[10px] mt-0.5 flex items-center gap-1.5 min-w-0"><i class="fas fa-store text-gray-500"></i>${estado}
-            <span class="truncate text-gray-500" title="${escHtml(data.tiendaNombre || data.tiendaId)}">· ${escHtml(data.tiendaNombre || data.tiendaId)}</span>
+            <span class="truncate text-gray-500" title="${escHtml(nombreT)}">· ${escHtml(nombreT)}</span>
             ${isAdmin ? `<button onclick="window.unlinkTienda('${p.id}')" class="text-gray-500 hover:text-red-400 flex-shrink-0" title="Desenlazar de la tienda web"><i class="fas fa-times"></i></button>` : ''}
         </div>`;
     }
@@ -3715,25 +3716,42 @@ window.openTiendaLink = async (productoId) => {
         const r = await fetch(TIENDA_LISTA_URL);
         if (!r.ok) throw new Error(`Error ${r.status}`);
         const productos = await r.json();
-        // Un producto de la tienda solo puede tener un producto del local (si no, una venta descontaría de dos)
+        // Cada producto (o cada color) de la tienda tiene un solo producto del local: si no, una venta descontaría de dos.
+        // Un producto de la tienda con colores (ej. Aftershave: Celeste/Violeta/Verde) se enlaza color por color.
         const usados = {};
-        Object.entries(productoStock).forEach(([id, d]) => { if (d.tiendaId && id !== productoId && !d.oculto) usados[d.tiendaId] = d.name || id; });
-        lista.innerHTML = '';
-        productos.forEach(t => {
+        Object.entries(productoStock).forEach(([id, d]) => {
+            if (!d.tiendaId || id === productoId || d.oculto) return;
+            usados[d.tiendaId + '|' + (d.tiendaVariante || '')] = d.name || id;
+        });
+        const ocupadoPor = (tid, v) => v
+            ? usados[tid + '|' + v] || usados[tid + '|']
+            : usados[tid + '|'] || Object.entries(usados).find(([k]) => k.startsWith(tid + '|'))?.[1];
+        const opcion = (t, v, padre) => {
             const b = document.createElement('button');
-            const ocupado = usados[t.id];
+            const ocupado = ocupadoPor(t.id, v);
             b.disabled = !!ocupado;
-            b.className = 'w-full text-left px-4 py-3 rounded-xl border transition ' + (ocupado ? 'border-white/5 text-gray-600 cursor-not-allowed' : 'border-white/10 bg-white/5 text-white hover:bg-white/15 hover:border-white/30');
-            b.innerHTML = `<div class="font-semibold">${escHtml(t.name)}</div>${ocupado ? `<div class="text-[11px]">ya enlazado con ${escHtml(ocupado)}</div>` : ''}`;
+            b.className = (padre ? 'px-3 py-2 rounded-lg text-xs ' : 'w-full text-left px-4 py-3 rounded-xl ') + 'border transition ' + (ocupado ? 'border-white/5 text-gray-600 cursor-not-allowed' : 'border-white/10 bg-white/5 text-white hover:bg-white/15 hover:border-white/30');
+            b.innerHTML = `<div class="font-semibold">${escHtml(v || t.name)}</div>${ocupado ? `<div class="text-[11px]">ya enlazado con ${escHtml(ocupado)}</div>` : ''}`;
             b.onclick = async () => {
                 b.disabled = true; b.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
                 try {
-                    await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: t.id, tiendaNombre: t.name, tiendaSync: null });
+                    await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: t.id, tiendaNombre: t.name, tiendaVariante: v || null, tiendaSync: null });
                     await mlApi('sync', { ids: [productoId] });
                     cerrar();
                 } catch (e) { alert('No se pudo enlazar: ' + e.message); cerrar(); }
             };
-            lista.append(b);
+            return b;
+        };
+        lista.innerHTML = '';
+        productos.forEach(t => {
+            const vars = Array.isArray(t.variantes) ? t.variantes.filter(Boolean) : [];
+            if (vars.length < 2) return lista.append(opcion(t, ''));
+            const caja = document.createElement('div');
+            caja.className = 'px-4 py-3 rounded-xl border border-white/10 bg-white/[.03]';
+            caja.innerHTML = `<div class="font-semibold text-white">${escHtml(t.name)}</div><div class="text-[11px] text-gray-500 mb-2">Elegí el color que es este producto</div>`;
+            const fila = document.createElement('div'); fila.className = 'flex flex-wrap gap-2';
+            vars.forEach(v => fila.append(opcion(t, v, true)));
+            caja.append(fila); lista.append(caja);
         });
         if (!productos.length) lista.innerHTML = '<div class="p-4 text-center">No se encontraron productos en la tienda.</div>';
     } catch (e) {
@@ -3743,8 +3761,8 @@ window.openTiendaLink = async (productoId) => {
 
 window.unlinkTienda = async (productoId) => {
     const d = productoStock[productoId] || {};
-    if (!confirm(`¿Desenlazar "${d.name || productoId}" de "${d.tiendaNombre || d.tiendaId}" en la tienda web?\n\nLa tienda deja de copiar este stock (queda con el último valor; se cambia desde el admin de la tienda).`)) return;
-    try { await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: null, tiendaNombre: null, tiendaSync: null }); }
+    if (!confirm(`¿Desenlazar "${d.name || productoId}" de "${d.tiendaNombre || d.tiendaId}${d.tiendaVariante ? ' (' + d.tiendaVariante + ')' : ''}" en la tienda web?\n\nLa tienda deja de copiar este stock (queda con el último valor; se cambia desde el admin de la tienda).`)) return;
+    try { await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { tiendaId: null, tiendaNombre: null, tiendaVariante: null, tiendaSync: null }); }
     catch (e) { alert('No se pudo desenlazar: ' + e.message); }
 };
 

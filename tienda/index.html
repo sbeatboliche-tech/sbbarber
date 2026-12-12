@@ -374,6 +374,7 @@
         .variant-opt { height:28px; padding:0 11px; background:#1a1a1a; border:1px solid rgba(255,255,255,.14); color:#a3a3a3; font-size:10px; font-weight:700; letter-spacing:.04em; cursor:pointer; font-family:'Inter',sans-serif; transition:all .15s; -webkit-appearance:none; }
         .variant-opt.active { background:#e8e8e8; color:#111; border-color:#e8e8e8; }
         .variant-opt:hover:not(.active) { border-color:rgba(255,255,255,.35); color:#e8e8e8; }
+        .variant-opt.agotada, .variant-opt.agotada:hover { opacity:.35; text-decoration:line-through; cursor:not-allowed; border-color:rgba(255,255,255,.14); color:#a3a3a3; }
 
         /* ── ADMIN ── */
         .admin-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.92); backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); z-index:500; display:none; align-items:center; justify-content:center; padding:16px; }
@@ -843,6 +844,13 @@ function selectVariant(e, id, variant) {
     });
 }
 window.selectVariant = selectVariant;
+// Stock por color: lo copia el servidor desde el stock del local (productos enlazados con variante, ver lib/ml.js)
+function variantAgotada(p, v) { return !!(p && p.stockVariantes && p.stockVariantes[v] === 0); }
+function variantInicial(p) { return _selectedVariant[p.id] && !variantAgotada(p, _selectedVariant[p.id]) ? _selectedVariant[p.id] : (p.variantes.find(v => !variantAgotada(p, v)) || p.variantes[0]); }
+function variantBtn(p, v, activa) {
+    const ag = variantAgotada(p, v);
+    return `<button type="button" class="variant-opt${activa===v?' active':''}${ag?' agotada':''}" data-v="${v.replace(/"/g,'&quot;')}" ${ag?'disabled title="Sin stock"':''} onclick="selectVariant(event,'${p.id}','${v.replace(/'/g,"\\'")}')">${v}</button>`;
+}
 let activeTab = 'mp';
 
 // ── KITS / COMBOS (precio = suma exacta de sus productos, en vivo) ──
@@ -1044,10 +1052,10 @@ function openItemDetail(id, type, silent) {
         // opciones (variantes)
         const varWrap = document.getElementById('item-detail-variants');
         if (p.variantes && p.variantes.length) {
-            if (!_selectedVariant[p.id]) _selectedVariant[p.id] = p.variantes[0];
+            _selectedVariant[p.id] = variantInicial(p);
             varWrap.dataset.pid = p.id;
             varWrap.style.display = 'flex';
-            varWrap.innerHTML = p.variantes.map(v=>`<button type="button" class="variant-opt${_selectedVariant[p.id]===v?' active':''}" data-v="${v.replace(/"/g,'&quot;')}" onclick="selectVariant(event,'${p.id}','${v.replace(/'/g,"\\'")}')">${v}</button>`).join('');
+            varWrap.innerHTML = p.variantes.map(v=>variantBtn(p, v, _selectedVariant[p.id])).join('');
         } else {
             varWrap.style.display = 'none';
             varWrap.innerHTML = '';
@@ -1560,7 +1568,7 @@ function renderProducts() {
                 ${p.variant ? `<div class="product-variant">${p.variant}</div>` : ''}
                 ${p.variantes && p.variantes.length ? `
                 <div class="variant-picker" data-pid="${p.id}" onclick="event.stopPropagation();">
-                    ${p.variantes.map(v=>`<button type="button" class="variant-opt${(_selectedVariant[p.id]||p.variantes[0])===v?' active':''}" data-v="${v.replace(/"/g,'&quot;')}" onclick="selectVariant(event,'${p.id}','${v.replace(/'/g,"\\'")}')">${v}</button>`).join('')}
+                    ${p.variantes.map(v=>variantBtn(p, v, variantInicial(p))).join('')}
                 </div>` : ''}
                 <div style="margin-bottom:10px;margin-top:auto;padding-top:10px;">${priceBlockHTML(price,'sm',mlPrecios[p.id])}</div>
                 <div class="product-footer">
@@ -1616,7 +1624,11 @@ function addToCart(id, variant) {
     const price = p.price || 0;
     const stock = p.stock != null ? p.stock : cfg.stock;
     if(typeof stock === 'number' && stock === 0) return;
-    const selVariant = variant || (p.variantes && p.variantes.length ? (_selectedVariant[id] || p.variantes[0]) : (p.variant || ''));
+    const selVariant = variant || (p.variantes && p.variantes.length ? variantInicial(p) : (p.variant || ''));
+    if (variantAgotada(p, selVariant)) { showToast('Ese color está sin stock'); return; }
+    const stockVar = p.stockVariantes && typeof p.stockVariantes[selVariant] === 'number' ? p.stockVariantes[selVariant] : null;
+    const enCarrito = cart.find(x=>x.id===id && x.variant===selVariant);
+    if (stockVar != null && enCarrito && enCarrito.qty >= stockVar) { showToast('No hay más stock disponible'); return; }
     const ex = cart.find(x=>x.id===id && x.variant===selVariant);
     if(ex) ex.qty++;
     else cart.push({...p, name: cfg.name || p.name, price, qty:1, variant: selVariant});
@@ -1633,6 +1645,8 @@ function updateQty(id, delta, variant) {
         const cfg = productConfig[id] || {};
         const stock = p ? (p.stock != null ? p.stock : cfg.stock) : undefined;
         if (typeof stock === 'number' && item.qty >= stock) { showToast('No hay más stock disponible'); return; }
+        const stockVar = p && p.stockVariantes && typeof p.stockVariantes[item.variant] === 'number' ? p.stockVariantes[item.variant] : null;
+        if (stockVar != null && item.qty >= stockVar) { showToast('No hay más stock disponible'); return; }
     }
     item.qty = Math.max(0, item.qty+delta);
     if(item.qty===0) cart = cart.filter(x=>x!==item);
@@ -1806,7 +1820,7 @@ async function submitCheckout() {
     const buyer={name,email,phone};
     const postalCode = shippingMode==='delivery' ? (document.getElementById('buyer-postal').value.trim()||null) : null;
     const shipping={mode:shippingMode,address,city:shippingMode==='delivery'?city:null,provincia:shippingMode==='delivery'?shippingProvincia:null,zona:shippingMode==='delivery'?shippingZone:null,cost:effectiveShipping(),carrier:shippingMode==='delivery'?carrierId:null,carrierLabel:shippingMode==='delivery'?(qualifiesFreeShip()?'Envío gratis':carrierLabel):null,postalCode};
-    const items=cart.map(i=>({id:i.id,name:i.variant?`${i.name} ${i.variant}`:i.name,price:i.price,quantity:i.qty}));
+    const items=cart.map(i=>({id:i.id,name:i.variant?`${i.name} ${i.variant}`:i.name,price:i.price,quantity:i.qty,variant:i.variant||''}));
 
     try {
         if(activeTab==='mp') {

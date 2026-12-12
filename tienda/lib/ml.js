@@ -174,23 +174,32 @@ export async function cambiarPrecio(itemId, precio) {
 const enlaceValido = e => ITEM_ID_RE.test(e.itemId) && (!e.variationId || /^\d+$/.test(e.variationId));
 
 // Producto de la tienda web enlazado (productos_barber/{id}.tiendaId = id del producto en la tienda: base de
-// PRODUCTS o de tienda_productos_custom). Lo escribe el cliente, así que se valida antes de armar una ruta.
+// PRODUCTS o de tienda_productos_custom; tiendaVariante = color/opción, si en la tienda es un solo producto con
+// variantes y en el local son varios). Lo escribe el cliente, así que se valida antes de armar una ruta.
 export const tiendaIdDe = p => (typeof p?.tiendaId === 'string' && /^[\w-]{1,100}$/.test(p.tiendaId)) ? p.tiendaId : null;
+export const tiendaVarianteDe = p => (typeof p?.tiendaVariante === 'string' && p.tiendaVariante.trim()) ? p.tiendaVariante.trim().slice(0, 60) : '';
 
 // Copia el stock de la app a la tienda web (proyecto sbbarbertienda): con 0 la tienda lo muestra "Sin stock".
-// Producto del admin → su doc en tienda_productos_custom; producto base → override en tienda_productos.
-async function copiarATienda(productos, qtyDe) {
+// grupo = productos del local enlazados al MISMO producto de la tienda (uno solo, o uno por variante).
+// Solo escribe en productos que existen en la tienda (doc en tienda_productos_custom o override en
+// tienda_productos): el enlace lo elige el cliente y no tiene que poder crear ni tocar otra cosa.
+async function copiarATienda(tid, grupo, qtyDe) {
     const tdb = getAdminDb();
-    const errores = {};
-    for (const p of productos) {
-        const tid = tiendaIdDe(p), stock = qtyDe(p);
-        try {
-            const custom = tdb.doc(`tienda_productos_custom/${tid}`);
-            if ((await custom.get()).exists) await custom.update({ stock });
-            else await tdb.doc(`tienda_productos/${tid}`).set({ stock }, { merge: true });
-        } catch (e) { errores[p.id] = String(e.message).slice(0, 250); }
-    }
-    return errores;
+    const custom = tdb.doc(`tienda_productos_custom/${tid}`);
+    const over = tdb.doc(`tienda_productos/${tid}`);
+    const [cs, os] = await Promise.all([custom.get(), over.get()]);
+    const ref = cs.exists ? custom : os.exists ? over : null;
+    if (!ref) throw new Error('Ese producto no existe en la tienda (si es de los fijos, cargale stock una vez desde el admin de la tienda)');
+    const conVariante = grupo.filter(p => tiendaVarianteDe(p));
+    if (!conVariante.length) return ref.update({ stock: Math.min(...grupo.map(qtyDe)) });
+    // Por variante: cada opción con su stock; el producto entero queda agotado solo si todas sus opciones
+    // están enlazadas y en 0 (una opción sin enlazar no tiene stock conocido).
+    const stockVariantes = {};
+    conVariante.forEach(p => { stockVariantes[tiendaVarianteDe(p)] = qtyDe(p); });
+    const datos = (cs.exists ? cs : os).data() || {};
+    const variantes = Array.isArray(datos.variantes) ? datos.variantes : [];
+    const todas = variantes.length && variantes.every(v => stockVariantes[v] != null);
+    return ref.update({ stockVariantes, stock: todas ? variantes.reduce((n, v) => n + stockVariantes[v], 0) : null });
 }
 
 // Pone en ML (y en la tienda web) el stock que tiene la app para los productos enlazados indicados (o todos
@@ -209,12 +218,20 @@ export async function sincronizarStock(ids = null) {
         const pedidos = new Set(ids.slice(0, 50).map(String));
         const items = new Set(conML.filter(p => pedidos.has(p.id)).flatMap(p => enlacesDe(p).map(e => e.itemId)));
         todos = conML.filter(p => pedidos.has(p.id) || enlacesDe(p).some(e => items.has(e.itemId)));
-        conTienda = conTienda.filter(p => pedidos.has(p.id));
+        // En la tienda, un producto con variantes junta a varios del local: van todos los del mismo producto
+        const tids = new Set(conTienda.filter(p => pedidos.has(p.id)).map(tiendaIdDe));
+        conTienda = conTienda.filter(p => tids.has(tiendaIdDe(p)));
     }
     const qtyDe = p => Math.max(0, Math.floor(Number(p.stock) || 0));
 
     // La tienda web va primero y aparte: si ML falla (token vencido, publicación pausada), igual se corta la venta en la tienda.
-    const erroresTienda = conTienda.length ? await copiarATienda(conTienda, qtyDe) : {};
+    const erroresTienda = {};
+    const grupos = {};
+    conTienda.forEach(p => (grupos[tiendaIdDe(p)] ||= []).push(p));
+    for (const [tid, grupo] of Object.entries(grupos)) {
+        try { await copiarATienda(tid, grupo, qtyDe); }
+        catch (e) { grupo.forEach(p => { erroresTienda[p.id] = String(e.message).slice(0, 250); }); }
+    }
     for (const p of conTienda) {
         const error = erroresTienda[p.id];
         await db.doc(`${PRODUCTOS}/${p.id}`).set({ tiendaSync: error ? { ok: false, error, en: new Date() } : { ok: true, stock: qtyDe(p), en: new Date() } }, { merge: true });

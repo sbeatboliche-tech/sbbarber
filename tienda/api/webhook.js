@@ -42,10 +42,13 @@ export default async function handler(req, res) {
             console.error('No se pudo marcar el pedido como pagado en Firestore:', e);
         }
 
-        // Stock único con el local y MercadoLibre: los productos enlazados se descuentan una sola vez por pedido
-        // (los items son los de la preferencia, que armó el servidor; no los que guarda el navegador).
+        // Stock único con el local y MercadoLibre: los productos enlazados se descuentan una sola vez por pago.
+        // Cantidades e ids de la preferencia (la armó el servidor); el color, de metadata.stock_items (checkout.js).
         try {
-            await descontarVentaTienda(orderId, pref.items || []);
+            let variantes = [];
+            try { variantes = JSON.parse(meta.stock_items || '[]'); } catch {}
+            const items = (pref.items || []).map((it, k) => ({ id: it.id, cantidad: it.quantity, variante: variantes[k]?.id === it.id ? variantes[k].v : '' }));
+            await descontarVentaTienda(payment.id, orderId, items);
         } catch (e) {
             console.error('No se pudo descontar el stock de la venta de la tienda:', orderId, e);
         }

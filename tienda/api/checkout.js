@@ -120,7 +120,9 @@ export default async function handler(req, res) {
             total: String(mpItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)),
             shipping_mode: shipping?.mode || 'pickup',
             shipping_address: shipping?.address || '',
-            shipping_cost: String(shippingCost)
+            shipping_cost: String(shippingCost),
+            // Color/opción de cada item, en el mismo orden que items: el webhook descuenta el stock de esa variante
+            stock_items: JSON.stringify(items.map(i => ({ id: String(i.id), v: String(i.variant || '').slice(0, 60) })))
         }
     };
 
