@@ -240,8 +240,10 @@ export async function sincronizarStock(ids = null) {
         if (!grupos[tid]) {
             try {
                 const tdb = getAdminDb();
+                // tiendaDesenlazado lo escribe el cliente: solo se toca un producto que el servidor marcó como enlazado
                 for (const ref of [tdb.doc(`tienda_productos_custom/${tid}`), tdb.doc(`tienda_productos/${tid}`)]) {
-                    if ((await ref.get()).exists) await ref.update({ stockDelLocal: false, stockVariantes: FieldValue.delete() });
+                    const snap = await ref.get();
+                    if (snap.exists && snap.data().stockDelLocal === true) await ref.update({ stockDelLocal: false, stockVariantes: FieldValue.delete() });
                 }
             } catch (e) { console.error('desenlazar tienda:', tid, e.message); }
         }
