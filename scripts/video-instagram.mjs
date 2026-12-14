@@ -14,8 +14,20 @@ import path from 'node:path';
 import http from 'node:http';
 import os from 'node:os';
 
-const FFDIR = process.env.FFMPEG_DIR || 'C:/Users/abalo/AppData/Local/Microsoft/WinGet/Packages/Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe/ffmpeg-9.1-full_build/bin';
-const FF = path.join(FFDIR, 'ffmpeg.exe'), FP = path.join(FFDIR, 'ffprobe.exe');
+// ffmpeg: FFMPEG_DIR, si no el que instala winget (Gyan.FFmpeg) en la compu de turno, si no el del PATH
+const FFDIR = process.env.FFMPEG_DIR || (() => {
+    const base = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local'), 'Microsoft/WinGet/Packages');
+    try {
+        for (const pkg of fs.readdirSync(base).filter(d => d.startsWith('Gyan.FFmpeg'))) {
+            for (const sub of fs.readdirSync(path.join(base, pkg)).filter(d => d.startsWith('ffmpeg-')).sort().reverse()) {
+                const bin = path.join(base, pkg, sub, 'bin');
+                if (fs.existsSync(path.join(bin, 'ffmpeg.exe'))) return bin;
+            }
+        }
+    } catch {}
+    return null;
+})();
+const FF = FFDIR ? path.join(FFDIR, 'ffmpeg.exe') : 'ffmpeg', FP = FFDIR ? path.join(FFDIR, 'ffprobe.exe') : 'ffprobe';
 const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const [EXP, OUT, IDS, OPC = '', PANELES = ''] = process.argv.slice(2);
 // OPC: 'dadovuelta' = hacer también la versión girada al revés; 'sincine' = sin la cinemática del perfil de Instagram
