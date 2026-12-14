@@ -232,6 +232,10 @@
     .nv-gorro { position:absolute; left:calc(var(--u)*-1); top:calc(var(--u)*-3.3); width:calc(var(--u)*10); transform:rotate(-40deg); transform-origin:46.7% 83%;
                 filter:drop-shadow(0 calc(var(--u)*.3) calc(var(--u)*.6) rgba(0,0,0,.5)); }
     .nv-gorro svg { display:block; width:100%; height:auto; }
+    /* "Agendá tu turno para las fiestas": el título sale apenas hacia adelante y vuelve (leve, en loop; el video lo dibuja cuadro por cuadro) */
+    .ig-panel.t-fiestas.p-turno .nv-titulo { animation:nv-asoma 3.6s ease-in-out infinite; }
+    @keyframes nv-asoma { 0%, 100% { transform:scale(1); text-shadow:0 calc(var(--u)*.3) calc(var(--u)*1.4) rgba(0,0,0,.45); }
+                          50% { transform:scale(1.04) translateY(calc(var(--u)*-.25)); text-shadow:0 calc(var(--u)*.9) calc(var(--u)*2.4) rgba(0,0,0,.7); } }
     .nv-titulo { margin-top:calc(var(--u)*2.2); font-weight:800; font-size:calc(var(--u)*5.2); line-height:1.02; letter-spacing:-.025em; color:#fff;
                  text-shadow:0 calc(var(--u)*.3) calc(var(--u)*1.4) rgba(0,0,0,.45); }
     .nv-usuario { display:flex; align-items:center; gap:calc(var(--u)*.8); margin-top:calc(var(--u)*1.4); font-weight:700; font-size:calc(var(--u)*3); color:var(--acento); }
@@ -431,7 +435,7 @@ function armarPanel(p) {
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const titulo = esc(p.titulo || d.titulo[tema]).replace(/\\n|\n/g, '<br>');
     const destacado = esc(p.destacado || d.destacado);
-    return `<div class="ig-panel t-${tema}">${adornos(tema)}
+    return `<div class="ig-panel t-${tema} p-${p.tipo === 'turno' ? 'turno' : 'instagram'}">${adornos(tema)}
         ${tema === 'fiestas' ? `<div class="nv-logo-gorro"><img class="nv-logo" src="${LOGO}" alt=""><span class="nv-gorro">${GORRO_SVG}</span></div>` : `<img class="nv-logo" src="${LOGO}" alt="">`}
         <div class="nv-titulo">${titulo}</div>
         ${destacado ? `<div class="nv-usuario">${destacado}${p.tipo === 'turno' ? '' : SVG.verif}</div>` : ''}
