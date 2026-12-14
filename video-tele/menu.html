@@ -30,7 +30,7 @@
     /* miniaturas de pantallas y cinemática dentro de la línea de tiempo */
     .mini.pan { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:6px; text-align:center; cursor:pointer; }
     .mini.pan.t-navidad { background:radial-gradient(90% 60% at 50% 42%, #56647f, #1b2234 80%); }
-    .mini.pan.t-normal { background:radial-gradient(90% 60% at 50% 42%, #2b2b2b, #000 85%); border:1px solid #333; }
+    .mini.pan.t-normal, .mini.pan.t-fiestas { background:radial-gradient(90% 60% at 50% 42%, #2b2b2b, #000 85%); border:1px solid #333; }
     .mini.pan b { font-size:10px; line-height:1.15; }
     .mini.pan i { width:26px; height:26px; background:#fff; border-radius:4px; display:block;
                   background-image:repeating-linear-gradient(90deg, #000 0 3px, #fff 3px 5px), repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 6px); background-blend-mode:multiply; }
@@ -112,7 +112,7 @@
     <div class="izq">
         <div>
             <h2>Agregar al video</h2>
-            <div class="gris">Tocá una para sumarla a tu video (va al final; después la movés donde quieras). Las pantallas: Navidad para las fiestas, Normal (blanco y negro) para el resto del año.</div>
+            <div class="gris">Tocá una para sumarla a tu video (va al final; después la movés donde quieras). Las pantallas: Navidad (con adornos) o Fiestas (blanco y negro con gorrito) para diciembre, Normal (blanco y negro) para el resto del año.</div>
         </div>
         <div class="catalogo" id="catalogo"></div>
         <div class="editor" id="editor" style="display:none"></div>
@@ -131,14 +131,17 @@ const ICONO = {
 };
 // Pantallas (ver pantalla/index.html, PANELES_DEF)
 const TIPO_TXT = { instagram: 'Seguinos en Instagram', turno: 'Agendá tu turno' };
-const TEMA_TXT = { navidad: 'Navidad', normal: 'Normal (blanco y negro)' };
+const TEMA_TXT = { navidad: 'Navidad', fiestas: 'Fiestas (blanco y negro con gorrito)', normal: 'Normal (blanco y negro)' };
+const TEMA_CORTO = { navidad: 'Navidad', fiestas: 'Fiestas', normal: 'Normal' };
+const temaOk = t => TEMA_TXT[t] ? t : 'navidad';
 const MODELOS = [
     { tipo: 'instagram', tema: 'navidad' }, { tipo: 'turno', tema: 'navidad' },
+    { tipo: 'instagram', tema: 'fiestas' }, { tipo: 'turno', tema: 'fiestas' },
     { tipo: 'instagram', tema: 'normal' }, { tipo: 'turno', tema: 'normal' },
 ];
 const POR_DEFECTO = {
-    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'QR al perfil de Instagram' },
-    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: '', accion: 'Escaneá y reservá', qr: 'QR al WhatsApp del local' },
+    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?', fiestas: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'QR al perfil de Instagram' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno', fiestas: 'Agendá tu turno\npara las fiestas' }, destacado: '', accion: 'Escaneá y reservá', qr: 'QR al WhatsApp del local' },
 };
 const MAX_PANTALLAS = 6;
 
@@ -151,7 +154,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const deToken = t => { const m = /^(p:)?(\d+)(?:@([\d;]+))?$/.exec(t); return m && { id: m[2], ...(m[3] ? { usar: m[3].split(';').map(Number) } : {}) }; };
 const esMedia = s => s.id != null, esPan = s => !!s.pan, esCine = s => !!s.cine;
-const nombrePan = p => `${TIPO_TXT[p.tipo] || p.tipo} · ${p.tema === 'normal' ? 'Normal' : 'Navidad'}`;
+const nombrePan = p => `${TIPO_TXT[p.tipo] || p.tipo} · ${TEMA_CORTO[temaOk(p.tema)]}`;
 let tAviso = null;
 function aviso(txt) {
     clearTimeout(tAviso); $('aviso').textContent = txt; $('aviso').classList.add('ver');
@@ -220,7 +223,7 @@ function pintarLinea() {
             const d = el('div'); d.append(el('span', null, '🎬'), el('b', null, 'Cinemática Instagram'), el('small', null, 'perfil → clic → video'));
             mini.append(d); tipo = 'Entra a cada reel desde el perfil';
         } else if (esPan(s)) {
-            mini.className = `mini pan t-${s.pan.tema === 'normal' ? 'normal' : 'navidad'}`;
+            mini.className = `mini pan t-${temaOk(s.pan.tema)}`;
             mini.append(el('b', null, (s.pan.titulo || POR_DEFECTO[s.pan.tipo].titulo[s.pan.tema] || '').replace(/\\n/g, '\n')), el('i'));
             mini.style.whiteSpace = 'pre-line';
             mini.onclick = () => { editando = s.pan; pintar(); $('editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
@@ -290,7 +293,7 @@ function pintarCatalogo() {
             tarjeta(mini, TIPO_TXT[m.tipo], TEMA_TXT[m.tema] + ' · ' + POR_DEFECTO[m.tipo].qr, () => {
                 if (nPantallas() >= MAX_PANTALLAS) { aviso(`Ya tenés ${MAX_PANTALLAS} pantallas: sacá una para agregar otra`); return; }
                 const pan = { ...m, seg: 7 }; sel.push({ pan }); editando = pan;
-                aviso(`✓ Pantalla "${TIPO_TXT[m.tipo]}" (${m.tema === 'normal' ? 'Normal' : 'Navidad'}) agregada: es la n° ${sel.length}`); cambio();
+                aviso(`✓ Pantalla "${TIPO_TXT[m.tipo]}" (${TEMA_CORTO[m.tema]}) agregada: es la n° ${sel.length}`); cambio();
             }).dataset.k = m.tipo + '-' + m.tema;
         });
     }

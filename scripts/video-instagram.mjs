@@ -32,7 +32,7 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const [EXP, OUT, IDS, OPC = '', PANELES = ''] = process.argv.slice(2);
 // OPC: 'dadovuelta' = hacer también la versión girada al revés; 'sincine' = sin la cinemática del perfil de Instagram
 //      (los reels y fotos entran y salen con un fundido a negro, sin perfil ni mouse)
-// PANELES: JSON [{tipo:'instagram'|'turno', tema:'navidad'|'normal', titulo, destacado, accion, seg}] = pantallas; en IDS
+// PANELES: JSON [{tipo:'instagram'|'turno', tema:'navidad'|'normal'|'fiestas', titulo, destacado, accion, seg}] = pantallas; en IDS
 //      "pan:N" pone la pantalla N en ese lugar. Sin ningún "pan:" van todas al final (sin PANELES: "Seguinos" navideño).
 const CINE = !OPC.includes('sincine');
 const paneles = (() => { try { const l = JSON.parse(PANELES || 'null'); if (Array.isArray(l)) return l; } catch {} return null; })() || [{ tipo: 'instagram', tema: 'navidad' }];

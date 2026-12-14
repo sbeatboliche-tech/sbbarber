@@ -30,7 +30,7 @@ const publicaciones = exp => {
 let proceso = null;
 let trabajo = { corriendo: false, etapa: '', pct: 0, error: '', listo: false, log: [] };
 // Paneles del final: tipo, tema, textos (vacío = el de siempre) y segundos. Se limpian antes de pasarlos al script.
-const PANEL_TIPOS = ['instagram', 'turno'], PANEL_TEMAS = ['navidad', 'normal'];
+const PANEL_TIPOS = ['instagram', 'turno'], PANEL_TEMAS = ['navidad', 'normal', 'fiestas'];
 const limpiarPaneles = l => (Array.isArray(l) ? l : []).slice(0, 6).map(p => ({
     tipo: PANEL_TIPOS.includes(p?.tipo) ? p.tipo : 'instagram',
     tema: PANEL_TEMAS.includes(p?.tema) ? p.tema : 'navidad',

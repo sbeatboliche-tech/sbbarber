@@ -219,7 +219,7 @@
     body.render .ig-panel { transition:none; }
     .ig-panel > * { position:relative; z-index:2; }
     .ig-panel.t-navidad { background:radial-gradient(90% 60% at 50% 42%, #56647f 0%, #34405a 38%, #1b2234 72%, #10151f 100%); }
-    .ig-panel.t-normal { --acento:#fff; background:radial-gradient(90% 60% at 50% 42%, #2b2b2b 0%, #161616 42%, #070707 78%, #000 100%); }
+    .ig-panel.t-normal, .ig-panel.t-fiestas { --acento:#fff; background:radial-gradient(90% 60% at 50% 42%, #2b2b2b 0%, #161616 42%, #070707 78%, #000 100%); }
     .nv-capa { position:absolute !important; inset:0; z-index:1 !important; pointer-events:none; }
     .nv-capa svg { position:absolute; overflow:visible; }
     .nv-bokeh i { position:absolute; border-radius:50%; filter:blur(calc(var(--u)*.35)); animation:nv-tit 3.2s ease-in-out infinite; }
@@ -227,6 +227,11 @@
     @keyframes nv-tit { 50% { opacity:.35; } }
     .nv-logo { width:calc(var(--u)*20); height:calc(var(--u)*20); border-radius:50%; display:block;
                box-shadow:0 0 0 calc(var(--u)*.6) rgba(255,255,255,.9), 0 calc(var(--u)*1) calc(var(--u)*4) rgba(0,0,0,.55); }
+    /* Fiestas: blanco y negro, sin adornos; solo un gorrito arriba a la izquierda del logo (mismo dibujo que assets/gorro-navidad.js) */
+    .nv-logo-gorro { position:relative; line-height:0; }
+    .nv-gorro { position:absolute; left:calc(var(--u)*-2.6); top:calc(var(--u)*-3.6); width:calc(var(--u)*9.5); transform:rotate(-18deg); transform-origin:30% 90%;
+                filter:drop-shadow(0 calc(var(--u)*.3) calc(var(--u)*.6) rgba(0,0,0,.5)); }
+    .nv-gorro svg { display:block; width:100%; height:auto; }
     .nv-titulo { margin-top:calc(var(--u)*2.2); font-weight:800; font-size:calc(var(--u)*5.2); line-height:1.02; letter-spacing:-.025em; color:#fff;
                  text-shadow:0 calc(var(--u)*.3) calc(var(--u)*1.4) rgba(0,0,0,.45); }
     .nv-usuario { display:flex; align-items:center; gap:calc(var(--u)*.8); margin-top:calc(var(--u)*1.4); font-weight:700; font-size:calc(var(--u)*3); color:var(--acento); }
@@ -413,20 +418,21 @@ const PERFIL = { publicaciones: '131', seguidores: '4129', seguidos: '11',
 // Paneles del final. Los elige el menú del video (video-tele) y llegan en &paneles=[{tipo,tema,titulo,destacado,accion,seg}];
 // sin eso: "Seguinos en Instagram" navideño. Textos vacíos = los de acá. En el título, salto de línea = \n.
 const PANELES_DEF = {
-    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'qr.png' },
-    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno' }, destacado: '', accion: 'Escaneá y reservá', qr: 'qr-whatsapp.png' },
+    instagram: { titulo: { navidad: '¿Ya nos seguís\nen Instagram?', normal: '¿Ya nos seguís\nen Instagram?', fiestas: '¿Ya nos seguís\nen Instagram?' }, destacado: '@sbbaarber', accion: 'Escaneá y seguinos', qr: 'qr.png' },
+    turno: { titulo: { navidad: 'Agendá tu turno\npara las fiestas', normal: 'Agendá tu turno', fiestas: 'Agendá tu turno\npara las fiestas' }, destacado: '', accion: 'Escaneá y reservá', qr: 'qr-whatsapp.png' },
 };
 const panelesPedidos = () => {
     try { const l = JSON.parse(params.get('paneles') || 'null'); if (Array.isArray(l) && l.length) return l.slice(0, 6); } catch {}
     return [{ tipo: 'instagram', tema: 'navidad' }];
 };
+const GORRO_SVG = '<svg viewBox="0 0 120 100" aria-hidden="true"><path d="M14 80 C22 46 46 18 84 12 C100 9 112 16 110 30 C98 26 90 32 90 44 C90 58 96 70 100 80 Z" fill="#d62828"/><path d="M84 12 C100 9 112 16 110 30 C102 27 96 29 93 34 C92 24 88 16 84 12 Z" fill="#a4161a"/><path d="M30 78 C36 52 52 30 74 20" stroke="#ff6b6b" stroke-width="4" fill="none" stroke-linecap="round" opacity=".55"/><circle cx="108" cy="32" r="10" fill="#fff"/><circle cx="105" cy="29" r="4" fill="#e9ecef"/><rect x="4" y="72" width="104" height="22" rx="11" fill="#fff"/><rect x="10" y="84" width="92" height="6" rx="3" fill="#dee2e6"/></svg>';
 function armarPanel(p) {
-    const d = PANELES_DEF[p.tipo] || PANELES_DEF.instagram, tema = p.tema === 'normal' ? 'normal' : 'navidad';
+    const d = PANELES_DEF[p.tipo] || PANELES_DEF.instagram, tema = ['normal', 'fiestas'].includes(p.tema) ? p.tema : 'navidad';
     const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const titulo = esc(p.titulo || d.titulo[tema]).replace(/\\n|\n/g, '<br>');
     const destacado = esc(p.destacado || d.destacado);
     return `<div class="ig-panel t-${tema}">${adornos(tema)}
-        <img class="nv-logo" src="${LOGO}" alt="">
+        ${tema === 'fiestas' ? `<div class="nv-logo-gorro"><img class="nv-logo" src="${LOGO}" alt=""><span class="nv-gorro">${GORRO_SVG}</span></div>` : `<img class="nv-logo" src="${LOGO}" alt="">`}
         <div class="nv-titulo">${titulo}</div>
         ${destacado ? `<div class="nv-usuario">${destacado}${p.tipo === 'turno' ? '' : SVG.verif}</div>` : ''}
         <div class="ig-tarjeta"><div class="qr"><img src="${REELS}${d.qr}" alt=""><img class="centro" src="${LOGO}" alt=""></div></div>
@@ -692,7 +698,7 @@ function adornos(tema) {
     const svg = (estilo, tr) => `<svg viewBox="0 0 400 400" style="${estilo}"><g transform="${tr}">${esquina()}</g></svg>`;
     const T = 'calc(var(--u)*25)', F = 'calc(var(--u)*-2.5)';
     let bokeh = '';
-    const navidad = tema !== 'normal';
+    const navidad = tema === 'navidad';
     for (let i = 0; i < (navidad ? 46 : 30); i++) {
         const t = entre(.3, i < 10 ? 3.2 : 1.1), dorado = navidad && rnd() < .6;
         bokeh += `<i style="left:${entre(0, 100).toFixed(1)}%;top:${entre(0, 100).toFixed(1)}%;width:calc(var(--u)*${t.toFixed(2)});height:calc(var(--u)*${t.toFixed(2)});`
