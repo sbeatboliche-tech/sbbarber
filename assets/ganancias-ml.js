@@ -404,6 +404,18 @@ window.__cargarCostoML = (productoId, nombre) => {
     });
 };
 
+// "cargar costo": id y nombre van en data-* (no armados dentro de un onclick, donde una comilla en el dato
+// cerraría el string y correría como código). Un solo listener en captura: corta el clic antes de que llegue
+// a la fila de la venta (lo que hacía el stopPropagation del onclick).
+document.addEventListener('click', e => {
+    const b = e.target.closest?.('[data-cargar-costo]');
+    if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    const id = b.dataset.id || '';
+    if (!/^[\w-]{1,150}$/.test(id)) return;
+    window.__cargarCostoML(id, b.dataset.nombre || '');
+}, true);
+
 // Va EN LUGAR del precio en "Ventas del día": ganancia = lo que te quedó − costo + diferencia Flex
 export function gananciaML(v, { costoDe } = {}) {
     if (v.canal !== 'ml') return '';
@@ -421,7 +433,7 @@ export function gananciaML(v, { costoDe } = {}) {
         // En un kit, se pide el del primer producto que no lo tiene.
         const falta = (v.filasKit || [v]).find(f => costoUnitDe(f, costoDe) == null) || v;
         return falta.productoId
-            ? `<button type="button" onclick="event.stopPropagation(); window.__cargarCostoML('${esc(falta.productoId)}', ${esc(JSON.stringify(falta.producto || ''))})" class="text-right leading-tight">
+            ? `<button type="button" data-cargar-costo data-id="${esc(falta.productoId)}" data-nombre="${esc(falta.producto || '')}" class="text-right leading-tight">
                 <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
             : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
