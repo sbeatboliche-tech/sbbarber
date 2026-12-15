@@ -63,15 +63,15 @@ export async function netoDeOrden(order) {
     return { neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])) };
 }
 
-// Calcula el neto de la orden y lo reparte en sus filas de ventas_productos. Devuelve false si no se pudo.
+// Calcula el neto de la orden y lo reparte en sus filas de ventas_productos. Devuelve true o tira el motivo.
 export async function guardarNetoOrden(orderId, order = null) {
     const db = barberDb();
     const filas = await db.collection(VENTAS).where('mlOrderId', '==', String(orderId)).get();
-    if (filas.empty) return false;
+    if (filas.empty) throw new Error('La venta no está registrada');
     order = order || await mlFetch(`/orders/${orderId}`);
-    if (order.status !== 'paid') return false;
+    if (order.status !== 'paid') throw new Error(`La venta está "${order.status}" en ML`);
     const r = await netoDeOrden(order);
-    if (!r) return false;
+    if (!r) throw new Error('La venta no tiene un pago aprobado en MercadoPago');
     const total = filas.docs.reduce((t, d) => t + (Number(d.data().total) || 0), 0);
     const batch = db.batch();
     filas.docs.forEach(d => {

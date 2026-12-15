@@ -13,6 +13,7 @@
 //   GET  /api/ml?action=convenio&mes=2026-11 → (solo dueños) ventas y retenciones de IIBB por provincia y simulación
 //   GET  /api/ml?action=ganancias&mes=2026-12 → (solo dueños) facturado, neto de MP y ganancia por producto (lib/gananciasML.js)
 //   POST /api/ml?action=costo {productoId, costo} → (solo dueños) costo de compra del producto (null lo borra)
+//   POST /api/ml?action=neto {ordenes: []} → (solo dueños) calcula ya lo que dejó cada venta (la pide Ventas del día)
 //        del Convenio Multilateral (lib/convenio.js) + los meses ya analizados
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
@@ -20,7 +21,7 @@ import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
-import { reporteGanancias, guardarCosto } from '../lib/gananciasML.js';
+import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
@@ -160,6 +161,19 @@ export default async function handler(req, res) {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
+            case 'neto': {
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const ordenes = [...new Set((Array.isArray(req.body?.ordenes) ? req.body.ordenes : []).map(o => String(o).replace(/\D/g, '')).filter(Boolean))].slice(0, 20);
+                const resultados = [];
+                for (let i = 0; i < ordenes.length; i += 5) {
+                    resultados.push(...await Promise.all(ordenes.slice(i, i + 5).map(async orden => {
+                        try { return { orden, ok: await guardarNetoOrden(orden) }; }
+                        catch (e) { console.warn('ML neto:', orden, e.message); return { orden, ok: false, error: String(e.message).slice(0, 200) }; }
+                    })));
+                }
+                return res.json({ resultados });
+            }
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });
         }

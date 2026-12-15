@@ -1154,7 +1154,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML, gananciaML } from "../assets/ganancias-ml.js?v=g2"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos } from "../assets/ganancias-ml.js?v=g3"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1351,6 +1351,7 @@ function init() {
             if(ES_SB && acceso.dueno){
                 esDuenoML = true;
                 initGananciasML({ auth });
+                alCambiarNetos(() => render());
                 window.abrirGananciasML = abrirGananciasML;
                 document.getElementById('btn-ganancias-ml').classList.remove('hidden');
                 document.getElementById('btn-ganancias-ml').classList.add('flex');
@@ -2646,7 +2647,7 @@ function render() {
                             <div class="text-[10px] text-gray-500">${meta}</div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">${esML && verML ? gananciaML(v, { costoDe }) : ''}${v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
+                    <div class="flex items-center gap-2 flex-shrink-0">${esML && verML ? gananciaML(v, { costoDe }) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
                 </div>`;
             }).join('');
             const ventasDiv = document.createElement('div');
@@ -3195,6 +3196,7 @@ function listenToVentas() {
         : query(collection(db,PATH_VENTAS), where('userEmail','==',currentUser.email), orderBy('creadoEn','desc'), limit(400));
     onSnapshot(q, snap => {
         allVentas = snap.docs.map(d => ({...d.data(), id:d.id}));
+        render();   // "Ventas del día" está en la pantalla principal (y la ganancia de ML llega después de la venta)
         if (!document.getElementById('cierre-view').classList.contains('hidden')) renderCierreView();
         if (!document.getElementById('gastos-view').classList.contains('hidden')) renderVentasHistorial();
     });

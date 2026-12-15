@@ -222,19 +222,56 @@ async function guardarCosto(form) {
     }
 }
 
-// ---- Ganancia al lado del precio en "Ventas del día" (recepcionista y anotar; cada app decide si es dueño) ----
-// Ganancia = lo que deposita MP (mlNeto) + diferencia del envío Flex (mlFlex) − costo del producto.
+// ---- Ganancia en "Ventas del día" (recepcionista y anotar; cada app decide si es dueño) ----
+// Va EN LUGAR del precio: ganancia = lo que deposita MP (mlNeto) + diferencia del envío Flex (mlFlex) − costo del producto.
 // costoDe(productoId) → costo de compra actual (productos_barber.costo); la venta usa su costoUnit si lo tiene.
-// El desglose completo está en la pantalla Ganancias ML (tocar la ganancia la abre).
+// Si la venta todavía no tiene mlNeto (entró antes de esto, o el webhook no pudo), se le pide al servidor que la
+// calcule ya (/api/ml?action=neto); el listener de ventas trae el resultado. Si no se puede, queda "sin datos" con el
+// motivo (no "calculando" para siempre). Tocar la ganancia abre la pantalla con el desglose completo.
+const netoPedido = new Set();   // órdenes ya pedidas en esta sesión
+const netoError = {};           // orden → motivo
+let netoCola = new Set(), netoTimer = null, netoEnviando = false, onNetoCambio = null;
+
+export function alCambiarNetos(fn) { onNetoCambio = fn; }
+
+function pedirNeto(orden) {
+    if (!orden || !auth?.currentUser || netoPedido.has(orden)) return;
+    netoPedido.add(orden); netoCola.add(orden);
+    clearTimeout(netoTimer);
+    netoTimer = setTimeout(enviarNetos, 300);
+}
+async function enviarNetos() {
+    if (netoEnviando || !netoCola.size) return;
+    netoEnviando = true;
+    const ordenes = [...netoCola].slice(0, 20);
+    ordenes.forEach(o => netoCola.delete(o));
+    try {
+        const { resultados } = await pedir('action=neto', { ordenes });
+        resultados.forEach(r => { if (!r.ok) netoError[r.orden] = r.error || 'Sin datos de MercadoPago'; });
+    } catch (e) {
+        ordenes.forEach(o => { netoError[o] = e.message; });
+    }
+    netoEnviando = false;
+    onNetoCambio?.();
+    if (netoCola.size) enviarNetos();
+}
+
 export function gananciaML(v, { costoDe } = {}) {
     if (v.canal !== 'ml') return '';
-    if (v.mlNeto == null) return '<div class="text-[10px] text-gray-500 text-right">ganancia…</div>';
+    const abrir = `onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()"`;
+    if (v.mlNeto == null) {
+        const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
+        if (motivo) return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(motivo)}">
+            <span class="block text-xs font-bold text-gray-400">sin datos</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
+        pedirNeto(v.mlOrderId);
+        return `<span class="text-right leading-tight"><span class="block text-xs text-gray-400"><i class="fas fa-circle-notch fa-spin text-[10px]"></i></span><span class="block text-[9px] text-gray-500">calculando</span></span>`;
+    }
     const actual = v.productoId ? costoDe?.(v.productoId) : null;
     const cu = v.costoUnit != null ? Number(v.costoUnit) : (actual != null && actual !== '' && !isNaN(Number(actual)) ? Number(actual) : null);
     const ganancia = v.mlNeto + (v.mlFlex?.diferencia || 0) - (cu || 0) * (Number(v.cantidad) || 0);
     const sinCosto = cu == null;
-    return `<button type="button" onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()" class="block text-right leading-tight" title="${sinCosto ? 'Falta cargar el costo del producto (Ganancias ML → Por producto)' : 'Ver el desglose'}">
-        <span class="text-[11px] font-extrabold ${ganancia >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${ganancia >= 0 ? '+' : ''}${plata(ganancia)}</span>
+    return `<button type="button" ${abrir} class="text-right leading-tight" title="${sinCosto ? 'Falta cargar el costo del producto (Ganancias ML → Por producto)' : 'Ver el desglose'}">
+        <span class="block text-sm font-extrabold ${ganancia >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${ganancia >= 0 ? '+' : ''}${plata(ganancia)}</span>
         <span class="block text-[9px] ${sinCosto ? 'text-amber-400/80' : 'text-gray-500'}">${sinCosto ? 'ganancia · sin costo' : 'ganancia'}</span>
     </button>`;
 }
