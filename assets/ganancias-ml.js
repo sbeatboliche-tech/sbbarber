@@ -457,7 +457,7 @@ export function gananciaML(v, { costoDe } = {}) {
     // Flex que todavía no salió: la diferencia del envío se suma al despacharse (no es que falte)
     const flexPendiente = !v.mlFlex && v.mlLogistica === 'self_service';
     const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${fx >= 0 ? '+' : ''}${plata(fx)}`
-        : flexPendiente ? 'sin flex · se suma al despachar' : 'ganancia';
+        : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
         <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
         <span class="block text-[9px] text-gray-500 whitespace-nowrap">${detalle}</span>
