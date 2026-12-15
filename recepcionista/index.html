@@ -439,12 +439,23 @@
                             </button>
                         </div>
                     </div>
-                    <div id="ventas-list" class="space-y-2">
-                        <p class="text-xs text-gray-600 text-center py-2">Sin ventas hoy</p>
-                    </div>
-                    <div id="ventas-total-row" class="hidden justify-between items-center pt-3 border-t border-white/10 mt-2">
-                        <span id="ventas-total-label" class="text-[10px] text-gray-500 uppercase font-bold">Total hoy</span>
-                        <span id="ventas-total" class="text-sm font-extrabold text-indigo-300">$0</span>
+                    <!-- La lista y el total piden contraseña (sbsb); cargar una venta no -->
+                    <button id="ventas-lock" type="button" onclick="window.pedirClaveVentas()" class="w-full py-6 rounded-xl border border-dashed border-white/15 bg-white/[.02] text-gray-400 hover:text-white hover:bg-white/5 transition flex flex-col items-center gap-1.5">
+                        <i class="fas fa-lock text-base"></i>
+                        <span class="text-xs font-bold">Ver las ventas de hoy</span>
+                        <span class="text-[10px] text-gray-600">Pide contraseña</span>
+                    </button>
+                    <div id="ventas-protegidas" class="hidden">
+                        <div class="flex justify-end -mt-2 mb-1">
+                            <button type="button" onclick="window.bloquearVentas()" title="Ocultar las ventas" class="text-[10px] text-gray-500 hover:text-white flex items-center gap-1"><i class="fas fa-lock-open text-[9px]"></i> Ocultar</button>
+                        </div>
+                        <div id="ventas-list" class="space-y-2">
+                            <p class="text-xs text-gray-600 text-center py-2">Sin ventas hoy</p>
+                        </div>
+                        <div id="ventas-total-row" class="hidden justify-between items-center pt-3 border-t border-white/10 mt-2">
+                            <span id="ventas-total-label" class="text-[10px] text-gray-500 uppercase font-bold">Total hoy</span>
+                            <span id="ventas-total" class="text-sm font-extrabold text-indigo-300">$0</span>
+                        </div>
                     </div>
                 </div>
 
@@ -524,6 +535,20 @@
         </button>
 
     </div><!-- /dashboard-view -->
+
+    <!-- MODAL CONTRASEÑA VENTAS DE HOY -->
+    <div id="ventas-pass-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div class="bg-[#0a0a0a] border border-white/10 rounded-2xl p-6 w-80 max-w-[90vw] shadow-2xl">
+            <div class="text-sm font-bold text-white mb-1">Ventas de hoy</div>
+            <div class="text-xs text-gray-500 mb-4">Ingresá la contraseña para verlas</div>
+            <input id="ventas-pass-input" type="password" placeholder="Contraseña" data-scan="nativo" class="w-full bg-white/5 border border-white/10 text-white text-sm rounded-xl px-4 h-11 outline-none focus:border-white/30 mb-3" autocomplete="off" onkeydown="if(event.key==='Enter')window.confirmarClaveVentas()">
+            <div id="ventas-pass-err" class="text-xs text-red-400 mb-3 hidden">Contraseña incorrecta</div>
+            <div class="flex gap-2">
+                <button onclick="document.getElementById('ventas-pass-modal').classList.add('hidden')" class="flex-1 h-10 rounded-xl border border-white/10 text-xs text-gray-400 font-bold">Cancelar</button>
+                <button onclick="window.confirmarClaveVentas()" class="flex-1 h-10 rounded-xl bg-indigo-600 text-white text-xs font-bold">Ver</button>
+            </div>
+        </div>
+    </div>
 
     <!-- MODAL CONTRASEÑA CIERRE -->
     <div id="cierre-pass-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm">
@@ -4628,6 +4653,34 @@ window.setCierreCajaFecha = (value) => {
     cargarCortesDelDia(value, () => {
         if (cierreCajaFechaSel === value && cierreCajaTab === 'diario' && !document.getElementById('cierre-caja-view').classList.contains('hidden')) renderCierreCaja();
     });
+};
+
+// ---- Ventas de hoy con contraseña (sbsb, la misma de Retiros) ----
+// Solo la lista y el total: cargar una venta sigue libre. Queda abierta 10 minutos y se vuelve a cerrar sola.
+// En otra barbería (la clave es de SB) y en la app del celu de los dueños se ve directo, como Retiros.
+let _ventasTimer = null;
+function mostrarVentas(ver) {
+    document.getElementById('ventas-lock').classList.toggle('hidden', ver);
+    document.getElementById('ventas-protegidas').classList.toggle('hidden', !ver);
+    clearTimeout(_ventasTimer);
+    if (ver && ES_SB && !(isOwner && window.Capacitor?.isNativePlatform?.())) _ventasTimer = setTimeout(() => mostrarVentas(false), 10 * 60 * 1000);
+}
+window.bloquearVentas = () => mostrarVentas(false);
+window.pedirClaveVentas = () => {
+    if (!ES_SB || (isOwner && window.Capacitor?.isNativePlatform?.())) { mostrarVentas(true); return; }
+    const input = document.getElementById('ventas-pass-input');
+    input.value = ''; document.getElementById('ventas-pass-err').classList.add('hidden');
+    document.getElementById('ventas-pass-modal').classList.remove('hidden');
+    setTimeout(() => input.focus(), 80);
+};
+window.confirmarClaveVentas = () => {
+    const input = document.getElementById('ventas-pass-input');
+    if (input.value.trim().toLowerCase().replace(/\s+/g, '') !== 'sbsb') {
+        document.getElementById('ventas-pass-err').classList.remove('hidden');
+        input.value = ''; input.focus(); return;
+    }
+    document.getElementById('ventas-pass-modal').classList.add('hidden');
+    mostrarVentas(true);
 };
 
 window.openCierreCaja = () => {
