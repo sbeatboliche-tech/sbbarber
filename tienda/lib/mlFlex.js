@@ -5,7 +5,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
 import { mlFetch, getCuenta } from './ml.js';
-import { zonaDe } from './flexZonas.js';
+import { zonaDe, tarifaFlex } from './flexZonas.js';
 
 const DESPACHADO = ['shipped', 'delivered', 'not_delivered'];
 
@@ -46,6 +46,11 @@ export async function anotarFlex(envioId, { yaRevisado = false } = {}) {
         }, { merge: true });
         tx.set(marcaRef, { fecha, zona, ordenId: String(s.order_id || ''), anotadoEn: FieldValue.serverTimestamp() });
     });
+    // Ganancia del envío (lo que paga ML − la logística) en la venta, para Ventas del día y Ganancias ML.
+    // Va en la primera fila de la orden (ml-{orden}-0); si la venta todavía no está, la completa gananciasML.
+    if (nuevo && s.order_id) {
+        await db.doc(`ventas_productos/ml-${s.order_id}-0`).update({ mlFlex: tarifaFlex(zona, zonas) }).catch(() => {});
+    }
     return nuevo;
 }
 

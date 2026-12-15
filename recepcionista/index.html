@@ -1052,7 +1052,7 @@
                 <!-- Zonas -->
                 <div class="glass-card rounded-2xl p-5">
                     <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1 flex items-center gap-2"><i class="fas fa-map-location-dot text-yellow-400"></i> Zonas y precios</h3>
-                    <p class="text-[11px] text-gray-500 mb-4">Ponelas igual que en el detalle de la logística. El precio por paquete es opcional: sirve para ver cuánto te tienen que cobrar. Las ventas Flex de MercadoLibre se anotan solas el día que salen y se clasifican solas: Capital → CABA, primer cordón → Zona 1, segundo → Zona 2, tercero (Pilar, Escobar, La Plata…) → Zona 3. Si tu logística pone alguna localidad en otra zona, escribila en esa zona (también sirven códigos postales) y esa manda.</p>
+                    <p class="text-[11px] text-gray-500 mb-4">Ponelas igual que en el detalle de la logística. Primer precio: lo que te cobra la logística por paquete; "ML $": lo que te paga MercadoLibre por el envío en esa zona (CABA = zona cercana, Zona 1 = media distancia, Zona 2 = lejanas, Zona 3 = muy lejanas). Con los dos se calcula cuánto ganás por cada envío. Las ventas Flex de MercadoLibre se anotan solas el día que salen y se clasifican solas: Capital → CABA, primer cordón → Zona 1, segundo → Zona 2, tercero (Pilar, Escobar, La Plata…) → Zona 3. Si tu logística pone alguna localidad en otra zona, escribila en esa zona (también sirven códigos postales) y esa manda.</p>
                     <div id="flex-zonas-edit" class="space-y-2"></div>
                     <div class="flex gap-2 mt-3">
                         <button type="button" onclick="window.agregarFlexZona()" class="flex-1 text-xs font-bold py-2.5 rounded-lg bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10 transition"><i class="fas fa-plus mr-1"></i> Agregar zona</button>
@@ -1801,7 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML } from "../assets/ganancias-ml.js?v=g1"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML } from "../assets/ganancias-ml.js?v=g2"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -2993,19 +2993,8 @@ function listenToVentas() {
     );
 }
 
-// Venta de ML, solo dueños: lo que se llevó ML (comisión, envío, impuestos) y lo que quedó (mlNeto, lo anota el
-// servidor con lo que deposita MercadoPago; ver tienda/lib/gananciasML.js). Barberos y recepción no lo ven.
-const plataML = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
-function desgloseVentaML(v) {
-    if (v.canal !== 'ml' || !esDuenoSB) return '';
-    if (v.mlNeto == null) return '<div class="text-[10px] text-gray-500">Calculando lo que te queda…</div>';
-    const c = v.mlCargos || {};
-    const partes = [
-        c.comision ? `ML −${plataML(c.comision)}` : '', c.envio ? `envío −${plataML(c.envio)}` : '',
-        c.impuestos ? `imp. −${plataML(c.impuestos)}` : '', c.otros ? `otros −${plataML(c.otros)}` : ''
-    ].filter(Boolean).join(' · ');
-    return `<div class="text-[10px] leading-snug"><span class="text-red-300/80">${partes}</span>${partes ? ' → ' : ''}<span class="text-emerald-400 font-bold">te quedó ${plataML(v.mlNeto)}</span></div>`;
-}
+// Ventas de ML, solo dueños: la ganancia al lado del precio (assets/ganancias-ml.js; el desglose, en Ganancias ML)
+const gananciaVentaML = v => esDuenoSB ? gananciaML(v, { costoDe: id => productoStock[id]?.costo }) : '';
 
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();
@@ -3025,16 +3014,16 @@ function renderVentas() {
         const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' : '';
         const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : v.afectaCaja === false ? ` <span class="text-gray-500 text-[10px] font-bold">FUERA DE CAJA</span>` : '';
         const totalStr = esML ? (esDuenoSB && (v.total || 0) > 0 ? `<span class="text-sm font-bold text-yellow-500">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-yellow-600">ML</span>`) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
-        return `<div class="flex justify-between items-center bg-black/30 p-3 rounded-xl border-l-2 ${border}">
+        return `<div class="flex justify-between items-center gap-2 bg-black/30 p-3 rounded-xl border-l-2 ${border}">
             <div class="flex items-center gap-2 flex-1 min-w-0">
                 <span class="text-base leading-none">${icon}</span>
                 <div class="min-w-0">
                     <div class="text-xs font-bold text-white">${escHtml(v.producto)}${v.cantidad > 1 ? ` <span class="text-indigo-300">×${v.cantidad}</span>` : ''}${metodoTag}${regaloTag}</div>
                     <div class="text-[10px] text-gray-500">${time}${v.esRegalo && v.motivo ? ` · ${escHtml(v.motivo)}` : ''}</div>
-                    ${desgloseVentaML(v)}
                 </div>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
+                ${esML ? gananciaVentaML(v) : ''}
                 ${totalStr}
                 <button onclick="window.deleteVenta('${v.id}')" class="text-gray-700 hover:text-red-400 transition ml-1"><i class="fas fa-trash text-xs"></i></button>
             </div>
@@ -3103,9 +3092,9 @@ function renderSalesHistory() {
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
-                    <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}</span>${desgloseVentaML(v)}</div>
+                    <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}</span></div>
                 </div>
-                ${(v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}
+                <div class="flex items-center gap-2 flex-shrink-0">${v.canal === 'ml' ? gananciaVentaML(v) : ''}${(v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}</div>
             </div>`;
         }).join('');
         const esHoy = fecha === hoy;
@@ -6557,7 +6546,13 @@ window.renderMlPeriodo = renderMlPeriodoInternal;
 // tienda/api/ml-webhook.js al despacharse (zona según localidades; si no coincide, "Sin zona").
 // Solo se escucha con el panel abierto (no gasta lecturas el resto del día).
 const PATH_FLEX = 'flex_despachos';
-const FLEX_ZONAS_BASE = [{ nombre: 'CABA', precio: 0 }, { nombre: 'Zona 1', precio: 0 }, { nombre: 'Zona 2', precio: 0 }, { nombre: 'Zona 3', precio: 0 }];
+// Precio de la logística y lo que paga ML por envío Flex (12/2026). CABA = zona cercana de ML, Zona 1 = media
+// distancia, Zona 2 = lejanas, Zona 3 = muy lejanas. Si la zona guardada no los tiene, valen estos (los mismos que
+// tienda/lib/flexZonas.js usa para la ganancia de cada venta).
+const FLEX_TARIFAS = { caba: [3850, 4990], n1: [4730, 6990], n2: [6600, 8990], n3: [9500, 10490] };
+const flexClave = n => { const t = String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); if (t === 'caba' || t === 'capital' || t === 'capital federal') return 'caba'; const m = /(\d+)\s*$/.exec(t); return m ? 'n' + m[1] : t; };
+const flexConTarifas = z => { const d = FLEX_TARIFAS[flexClave(z.nombre)]; return d ? { ...z, precio: z.precio || d[0], pagaML: z.pagaML || d[1] } : z; };
+const FLEX_ZONAS_BASE = ['CABA', 'Zona 1', 'Zona 2', 'Zona 3'].map(nombre => flexConTarifas({ nombre, precio: 0, pagaML: 0 }));
 let flexDias = [], flexZonas = FLEX_ZONAS_BASE.map(z => ({ ...z })), flexCarga = {}, _flexUnsubs = [];
 const flexHoy = () => new Date().toLocaleDateString('en-CA');
 const flexFmtFecha = f => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -6589,7 +6584,7 @@ window.openFlexPanel = () => {
         }));
         _flexUnsubs.push(onSnapshot(doc(db, 'flex_config', 'zonas'), snap => {
             const z = snap.exists() ? snap.data().zonas : null;
-            if (Array.isArray(z) && z.length) flexZonas = z.map(x => ({ nombre: String(x.nombre || ''), precio: Number(x.precio) || 0, localidades: String(x.localidades || '') }));
+            if (Array.isArray(z) && z.length) flexZonas = z.map(x => flexConTarifas({ nombre: String(x.nombre || ''), precio: Number(x.precio) || 0, pagaML: Number(x.pagaML) || 0, localidades: String(x.localidades || '') }));
             renderFlexZonasEdit();
             renderFlexCarga();
             renderFlexPanel();
@@ -6727,6 +6722,11 @@ function renderFlexPeriodo() {
     const totalPaq = dias.reduce((s, x) => s + (Number(x.total) || 0), 0);
     const hayPrecios = cols.some(n => precio(n) > 0);
     const plata = cols.reduce((s, n) => s + tot(n) * precio(n), 0);
+    const pagaML = n => flexZonas.find(z => z.nombre === n)?.pagaML || 0;
+    const verML = esDuenoSB && cols.some(n => pagaML(n) > 0);
+    const cobraML = cols.reduce((s, n) => s + tot(n) * pagaML(n), 0);
+    const difZona = n => pagaML(n) && precio(n) ? tot(n) * (pagaML(n) - precio(n)) : null;
+    const difTotal = cols.reduce((s, n) => s + (difZona(n) || 0), 0);
     const th = 'px-2 py-2 text-[10px] font-bold text-gray-500 uppercase tracking-wider text-right whitespace-nowrap';
     const td = 'px-2 py-2 text-right tabular-nums whitespace-nowrap';
     el.innerHTML = `<table class="w-full text-sm">
@@ -6735,6 +6735,8 @@ function renderFlexPeriodo() {
         <tfoot>
             <tr class="border-t border-white/20"><td class="px-2 py-2 text-xs font-bold text-white">Paquetes</td>${cols.map(n => `<td class="${td} font-bold text-white">${tot(n)}</td>`).join('')}<td class="${td} font-extrabold text-yellow-400">${totalPaq}</td></tr>
             ${hayPrecios ? `<tr><td class="px-2 py-2 text-xs font-bold text-white">A pagar</td>${cols.map(n => `<td class="${td} text-gray-300">${precio(n) ? flexPlata(tot(n) * precio(n)) : '–'}</td>`).join('')}<td class="${td} font-extrabold text-yellow-400">${flexPlata(plata)}</td></tr>` : ''}
+            ${verML ? `<tr><td class="px-2 py-2 text-xs font-bold text-white">ML te paga</td>${cols.map(n => `<td class="${td} text-gray-300">${pagaML(n) ? flexPlata(tot(n) * pagaML(n)) : '–'}</td>`).join('')}<td class="${td} font-bold text-white">${flexPlata(cobraML)}</td></tr>
+            <tr><td class="px-2 py-2 text-xs font-bold text-emerald-400">Ganancia</td>${cols.map(n => { const d = difZona(n); return `<td class="${td} ${d == null ? 'text-gray-700' : d >= 0 ? 'text-emerald-400' : 'text-red-400'}">${d == null ? '–' : flexPlata(d)}</td>`; }).join('')}<td class="${td} font-extrabold ${difTotal >= 0 ? 'text-emerald-400' : 'text-red-400'}">${flexPlata(difTotal)}</td></tr>` : ''}
         </tfoot>
     </table>
     <p class="text-[11px] text-gray-500 mt-3">${dias.length} día${dias.length === 1 ? '' : 's'} con despachos. Comparalo con el detalle de la logística zona por zona.</p>`;
@@ -6748,17 +6750,21 @@ function renderFlexZonasEdit() {
         <input type="text" value="${escHtml(z.nombre)}" placeholder="Zona" oninput="window.flexZonaCampo(${i}, 'nombre', this.value)" class="flex-1 min-w-0 bg-black/30 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:border-yellow-400 outline-none">
         <div class="relative w-28 flex-shrink-0">
             <span class="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500">$</span>
-            <input type="number" min="0" step="100" inputmode="numeric" value="${z.precio || ''}" placeholder="Precio" oninput="window.flexZonaCampo(${i}, 'precio', this.value)" class="w-full bg-black/30 border border-gray-700 rounded-lg pl-6 pr-2 py-2 text-sm text-white tabular-nums focus:border-yellow-400 outline-none">
+            <input type="number" min="0" step="100" inputmode="numeric" value="${z.precio || ''}" placeholder="Logística" title="Lo que cobra la logística" oninput="window.flexZonaCampo(${i}, 'precio', this.value)" class="w-full bg-black/30 border border-gray-700 rounded-lg pl-6 pr-2 py-2 text-sm text-white tabular-nums focus:border-yellow-400 outline-none">
         </div>
+        ${esDuenoSB ? `<div class="relative w-28 flex-shrink-0">
+            <span class="absolute left-2 top-1/2 -translate-y-1/2 text-[9px] font-bold text-yellow-500">ML $</span>
+            <input type="number" min="0" step="100" inputmode="numeric" value="${z.pagaML || ''}" placeholder="ML paga" title="Lo que te paga MercadoLibre por envío en esta zona" oninput="window.flexZonaCampo(${i}, 'pagaML', this.value)" class="w-full bg-black/30 border border-yellow-500/30 rounded-lg pl-9 pr-2 py-2 text-sm text-white tabular-nums focus:border-yellow-400 outline-none">
+        </div>` : ''}
         <button type="button" onclick="window.quitarFlexZona(${i})" class="w-8 h-8 rounded-full bg-white/5 flex items-center justify-center text-gray-600 hover:text-red-400 hover:bg-red-600/20 transition flex-shrink-0"><i class="fas fa-times text-xs"></i></button>
     </div>
     <textarea rows="2" placeholder="Excepciones (opcional): localidades separadas por coma" oninput="window.flexZonaCampo(${i}, 'localidades', this.value)" class="w-full bg-black/30 border border-gray-700 rounded-lg px-3 py-2 text-xs text-gray-300 focus:border-yellow-400 outline-none resize-y">${escHtml(z.localidades || '')}</textarea></div>`).join('');
 }
-window.flexZonaCampo = (i, campo, v) => { if (flexZonas[i]) flexZonas[i][campo] = campo === 'precio' ? (Number(v) || 0) : v; };
-window.agregarFlexZona = () => { flexZonas.push({ nombre: '', precio: 0, localidades: '' }); renderFlexZonasEdit(); };
+window.flexZonaCampo = (i, campo, v) => { if (flexZonas[i]) flexZonas[i][campo] = campo === 'precio' || campo === 'pagaML' ? (Number(v) || 0) : v; };
+window.agregarFlexZona = () => { flexZonas.push({ nombre: '', precio: 0, pagaML: 0, localidades: '' }); renderFlexZonasEdit(); };
 window.quitarFlexZona = (i) => { flexZonas.splice(i, 1); renderFlexZonasEdit(); };
 window.guardarFlexZonas = async () => {
-    const zonas = flexZonas.map(z => ({ nombre: String(z.nombre || '').trim(), precio: Number(z.precio) || 0, localidades: String(z.localidades || '').split(',').map(t => t.trim()).filter(Boolean).join(', ') })).filter(z => z.nombre);
+    const zonas = flexZonas.map(z => ({ nombre: String(z.nombre || '').trim(), precio: Number(z.precio) || 0, pagaML: Number(z.pagaML) || 0, localidades: String(z.localidades || '').split(',').map(t => t.trim()).filter(Boolean).join(', ') })).filter(z => z.nombre);
     if (new Set(zonas.map(z => z.nombre.toLowerCase())).size !== zonas.length) return alert('Hay dos zonas con el mismo nombre');
     const btn = document.getElementById('btn-save-flex-zonas');
     btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';

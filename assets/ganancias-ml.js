@@ -116,6 +116,12 @@ function desgloseTotal(t) {
         ${c.otros ? renglon('Otros cargos de MP', '−' + plata(c.otros), 'text-red-300') : ''}
         ${renglon('Te quedó (lo que deposita MP)', plata(t.neto), 'text-emerald-300 font-extrabold text-base', 'pt-2 mt-1 border-t border-white/10')}
         <p class="text-[11px] text-gray-500">ML se llevó ${plata(descontado)}: te quedás con el ${pct(t.neto, conNeto)}% de lo facturado.</p>
+        ${t.flex?.envios ? `
+          <div class="pt-2 mt-1 border-t border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-500">Envíos Flex (${t.flex.envios})</div>
+          ${renglon('ML te pagó por los envíos', plata(t.flex.pagaML), 'text-gray-300')}
+          ${renglon('Le pagás a la logística', '−' + plata(t.flex.logistica), 'text-red-300')}
+          ${renglon('Ganancia de los envíos', plata(t.flex.diferencia), (t.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold')}
+          ${t.flex.sinTarifa ? `<p class="text-[11px] text-amber-400/80">${t.flex.sinTarifa} envío${t.flex.sinTarifa === 1 ? '' : 's'} en "Sin zona": no suman (asignales zona en Paquetes Flex).</p>` : ''}` : ''}
         ${t.costo || t.ganancia ? `
           ${renglon('Costo de los productos', '−' + plata(t.costo), 'text-amber-300', 'pt-2 mt-1 border-t border-white/10')}
           ${renglon('Ganancia', plata(t.ganancia), (t.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-extrabold text-base')}` : ''}
@@ -148,7 +154,11 @@ function tarjetaVenta(v) {
         <div class="mt-2 pt-2 border-t border-white/5 text-[11px] space-y-0.5">
           ${cargos.map(t => `<div class="text-red-300/90">${t}</div>`).join('')}
           ${renglon('Recibiste', `${plata(v.neto)} <span class="text-gray-500 font-normal">(${pct(v.neto, v.facturado)}%)</span>`, 'text-emerald-300 font-bold text-xs')}
-          ${v.ganancia != null && v.costo ? renglon(`Ganancia (costo ${plata(v.costo)})`, plata(v.ganancia), (v.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold text-xs') : ''}
+          ${v.flex ? (v.flex.diferencia == null
+            ? `<div class="text-amber-400/80">Flex ${esc(v.flex.zona)}: sin tarifa</div>`
+            : renglon(`Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
+          ${v.costo ? renglon('Costo de los productos', '−' + plata(v.costo), 'text-amber-300') : ''}
+          ${v.ganancia != null && (v.costo || v.flex) ? renglon('Ganancia', plata(v.ganancia), (v.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold text-xs') : ''}
         </div>`}
     </div>`;
 }
@@ -210,4 +220,21 @@ async function guardarCosto(form) {
         alert('No se pudo guardar el costo: ' + e.message);
         btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i>';
     }
+}
+
+// ---- Ganancia al lado del precio en "Ventas del día" (recepcionista y anotar; cada app decide si es dueño) ----
+// Ganancia = lo que deposita MP (mlNeto) + diferencia del envío Flex (mlFlex) − costo del producto.
+// costoDe(productoId) → costo de compra actual (productos_barber.costo); la venta usa su costoUnit si lo tiene.
+// El desglose completo está en la pantalla Ganancias ML (tocar la ganancia la abre).
+export function gananciaML(v, { costoDe } = {}) {
+    if (v.canal !== 'ml') return '';
+    if (v.mlNeto == null) return '<div class="text-[10px] text-gray-500 text-right">ganancia…</div>';
+    const actual = v.productoId ? costoDe?.(v.productoId) : null;
+    const cu = v.costoUnit != null ? Number(v.costoUnit) : (actual != null && actual !== '' && !isNaN(Number(actual)) ? Number(actual) : null);
+    const ganancia = v.mlNeto + (v.mlFlex?.diferencia || 0) - (cu || 0) * (Number(v.cantidad) || 0);
+    const sinCosto = cu == null;
+    return `<button type="button" onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()" class="block text-right leading-tight" title="${sinCosto ? 'Falta cargar el costo del producto (Ganancias ML → Por producto)' : 'Ver el desglose'}">
+        <span class="text-[11px] font-extrabold ${ganancia >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${ganancia >= 0 ? '+' : ''}${plata(ganancia)}</span>
+        <span class="block text-[9px] ${sinCosto ? 'text-amber-400/80' : 'text-gray-500'}">${sinCosto ? 'ganancia · sin costo' : 'ganancia'}</span>
+    </button>`;
 }

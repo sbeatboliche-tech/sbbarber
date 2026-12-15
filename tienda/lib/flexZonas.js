@@ -88,9 +88,25 @@ export function zonaDe(dir, zonas = []) {
     return 'Sin zona';
 }
 
+const clave = n => { const t = norm(n); if (t === 'caba' || t === 'capital' || t === 'capital federal') return 'caba'; const m = /(\d+)\s*$/.exec(t); return m ? 'n' + m[1] : t; };
+
+// Plata de cada envío Flex: lo que paga ML por la zona y lo que cobra la logística. Se cargan en recepcionista →
+// Paquetes Flex → Zonas y precios (flex_config/zonas: precio = logística, pagaML = lo que paga ML); si una zona no
+// los tiene, valen estos (12/2026). Zonas de ML ↔ las de la logística: CABA = cercanas, Zona 1 = media distancia,
+// Zona 2 = lejanas, Zona 3 = muy lejanas.
+export const PAGA_ML_FLEX = { caba: 4990, n1: 6990, n2: 8990, n3: 10490 };
+export const LOGISTICA_FLEX = { caba: 3850, n1: 4730, n2: 6600, n3: 9500 };
+export function tarifaFlex(zona, zonas = []) {
+    const k = clave(zona);
+    const z = zonas.find(x => clave(x.nombre) === k) || {};
+    const pagaML = Number(z.pagaML) > 0 ? Number(z.pagaML) : (PAGA_ML_FLEX[k] ?? null);
+    const logistica = Number(z.precio) > 0 ? Number(z.precio) : (LOGISTICA_FLEX[k] ?? null);
+    if (pagaML == null || logistica == null) return { zona, pagaML, logistica, diferencia: null };
+    return { zona, pagaML, logistica, diferencia: pagaML - logistica };
+}
+
 // "Zona 1" se guarda con el nombre que el usuario le haya puesto (ej. "GBA 1", "Zona 1", "Z1").
 function nombreConfigurado(base, zonas) {
-    const clave = n => { const t = norm(n); if (t === 'caba' || t === 'capital' || t === 'capital federal') return 'caba'; const m = /(\d+)\s*$/.exec(t); return m ? 'n' + m[1] : t; };
     const buscada = clave(base);
     return zonas.find(z => clave(z.nombre) === buscada)?.nombre || base;
 }

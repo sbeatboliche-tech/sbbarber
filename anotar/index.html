@@ -1154,7 +1154,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML } from "../assets/ganancias-ml.js?v=g1"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML } from "../assets/ganancias-ml.js?v=g2"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1281,6 +1281,7 @@ const PRODUCTOS_BARBER_BASE = !ES_SB ? [] : [
 let app, auth, db, currentUser;
 let allCuts=[], allExpenses=[], allStock=[], allGastos=[], allConteos=[];
 let allRetiros=[], allPropinas=[], allVentas=[], allTurnos=[];
+let esDuenoML = false;   // dueños de SB: ven lo que deja cada venta de ML (assets/ganancias-ml.js)
 let anotarTurnosDay=0, anotarTurnoModalDay=0, anotarTurnoModalBarber='', anotarTurnosBarber='todos';
 let anotarTurnosCustomDate=null, anotarTurnoModalCustomDate=null;
 let activePeriod='dia', customDateFilter=null;
@@ -1348,6 +1349,7 @@ function init() {
             checkUpdatesBadge();
             // Ganancias ML (assets/ganancias-ml.js): solo los dueños, en SB (la cuenta de ML es de SB)
             if(ES_SB && acceso.dueno){
+                esDuenoML = true;
                 initGananciasML({ auth });
                 window.abrirGananciasML = abrirGananciasML;
                 document.getElementById('btn-ganancias-ml').classList.remove('hidden');
@@ -2626,21 +2628,25 @@ function render() {
         const ventasFiltradas = allVentas.filter(v => !v.eliminado && v.fecha === matchDate);
         if (ventasFiltradas.length > 0) {
             const totalV = ventasFiltradas.reduce((s,v) => s+(v.total||0), 0);
+            // Ventas de ML: solo los dueños (en SB) ven la ganancia al lado del precio (assets/ganancias-ml.js)
+            const verML = esDuenoML;
+            const costoDe = id => stockProductosData[id]?.costo;
             let ventasRows = ventasFiltradas.map(v => {
-                const icon = v.tipo==='bebida' ? '🥤' : '💈';
-                const border = v.tipo==='bebida' ? 'border-cyan-500/40' : 'border-indigo-500/40';
+                const esML = v.canal === 'ml';
+                const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
+                const border = v.tipo==='bebida' ? 'border-cyan-500/40' : esML ? 'border-yellow-500/30' : 'border-indigo-500/40';
                 const time = v.creadoEn ? v.creadoEn.toDate().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}) : v.fecha||'';
                 const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : '';
                 const meta = [v.barbero, time, v.esRegalo && v.motivo ? v.motivo : null].filter(Boolean).join(' · ');
-                return `<div class="flex justify-between items-center bg-black/30 p-3 rounded-xl border-l-2 ${border}">
-                    <div class="flex items-center gap-2">
+                return `<div class="flex justify-between items-center gap-2 bg-black/30 p-3 rounded-xl border-l-2 ${border}">
+                    <div class="flex items-center gap-2 min-w-0">
                         <span class="text-base leading-none">${icon}</span>
-                        <div>
+                        <div class="min-w-0">
                             <div class="text-xs font-bold text-white">${v.producto}${v.cantidad>1?` <span class="text-indigo-300">×${v.cantidad}</span>`:''}${regaloTag}</div>
                             <div class="text-[10px] text-gray-500">${meta}</div>
                         </div>
                     </div>
-                    ${v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}
+                    <div class="flex items-center gap-2 flex-shrink-0">${esML && verML ? gananciaML(v, { costoDe }) : ''}${v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
                 </div>`;
             }).join('');
             const ventasDiv = document.createElement('div');

@@ -6,6 +6,9 @@
 //             charges_details del pago (solo los cargos "from: collector", los del comprador no son nuestros).
 // Ganancia  = neto − costo de compra (productos_barber/{id}.costo, lo cargan los dueños en la pantalla; la venta guarda
 //             costoUnit al entrar, así cambiar el costo después no toca las ventas viejas que ya lo tenían).
+// Flex      = en los envíos Flex, lo que paga ML por la zona − lo que cobra la logística (mlFlex en la primera fila de
+//             la orden, ml-{orden}-0; lo pone lib/mlFlex.js al despacharse, tarifas en lib/flexZonas.js tarifaFlex).
+//             La ganancia de la venta la suma: neto + diferencia del Flex − costo.
 //
 // El neto es de la orden entera: se reparte entre sus filas de ventas_productos según el total de cada una
 // (kits y órdenes con varios productos). Se guarda en cada fila (mlNeto, mlCargos) y en ml_ordenes/{orden}.neto.
@@ -14,6 +17,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
 import { mlFetch, PRODUCTOS } from './ml.js';
 import { pagoMP } from './convenio.js';
+import { tarifaFlex } from './flexZonas.js';
 
 const VENTAS = 'ventas_productos';
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -48,7 +52,10 @@ export async function netoDeOrden(order) {
         neto += (recibido != null ? Number(recibido) : (Number(pago.transaction_amount) || 0) - suma) - devuelto;
     }
     // Si el envío a nuestro cargo no vino descontado en el pago, ML lo cobra aparte (factura de ML): se resta igual.
-    if (!cargos.envio && order.shipping?.id) {
+    // En Flex el envío lo hace nuestra logística: eso va aparte (mlFlex), no se resta acá.
+    const tipoEnvio = !cargos.envio && order.shipping?.id
+        ? await mlFetch(`/shipments/${order.shipping.id}`).then(x => x.logistic_type || x.logistic?.type).catch(() => null) : null;
+    if (!cargos.envio && order.shipping?.id && tipoEnvio !== 'self_service') {
         const costos = await mlFetch(`/shipments/${order.shipping.id}/costs`).catch(() => null);
         const envio = (costos?.senders || []).reduce((t, s) => t + (Number(s.cost) || 0), 0);
         if (envio > 0) { cargos.envio += envio; neto -= envio; }
@@ -74,6 +81,15 @@ export async function guardarNetoOrden(orderId, order = null) {
             mlCargos: Object.fromEntries(Object.entries(r.cargos).map(([k, v]) => [k, r2(v * parte)]))
         });
     });
+    // Flex ya despachado antes de que existiera la venta: se completa desde la marca del envío
+    const primera = filas.docs.find(d => d.id === `ml-${orderId}-0`);
+    if (primera && !primera.data().mlFlex && order.shipping?.id) {
+        const marca = (await db.doc(`ml_flex/${order.shipping.id}`).get()).data();
+        if (marca?.zona) {
+            const zonas = (await db.doc('flex_config/zonas').get()).data()?.zonas || [];
+            batch.update(primera.ref, { mlFlex: tarifaFlex(marca.zona, Array.isArray(zonas) ? zonas : []) });
+        }
+    }
     batch.set(db.doc(`ml_ordenes/${orderId}`), { neto: { ...r, calculadoEn: FieldValue.serverTimestamp() } }, { merge: true });
     await batch.commit();
     return true;
@@ -115,6 +131,29 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         ventas = again.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
     }
 
+    // Flex de ventas viejas (despachadas antes de que se anotara en la venta): el día de despacho guarda la orden
+    const sinFlex = ventas.filter(v => v.mlOrderId && v.id === `ml-${v.mlOrderId}-0` && !v.mlFlex);
+    if (sinFlex.length) {
+        const fin = new Date(hasta + 'T12:00:00Z'); fin.setUTCDate(fin.getUTCDate() + 20);
+        const [dias, cfg] = await Promise.all([
+            db.collection('flex_despachos').where('fecha', '>=', desde).where('fecha', '<', fin.toISOString().slice(0, 10)).get(),
+            db.doc('flex_config/zonas').get()
+        ]);
+        const zonas = Array.isArray(cfg.data()?.zonas) ? cfg.data().zonas : [];
+        const zonaDeOrden = {};
+        dias.docs.forEach(d => Object.values(d.data().envios || {}).forEach(e => { if (e?.orden) zonaDeOrden[e.orden] = e.zona; }));
+        const batch = db.batch();
+        let n = 0;
+        for (const v of sinFlex) {
+            const zona = zonaDeOrden[v.mlOrderId];
+            if (!zona) continue;
+            v.mlFlex = tarifaFlex(zona, zonas);
+            batch.update(db.doc(`${VENTAS}/${v.id}`), { mlFlex: v.mlFlex });
+            n++;
+        }
+        if (n) await batch.commit();
+    }
+
     const prods = Object.fromEntries(prodsSnap.docs.map(d => [d.id, d.data()]));
     const costoActual = id => {
         const c = prods[id]?.costo;
@@ -123,7 +162,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
 
     const grupos = {};
     const totales = { facturado: 0, neto: 0, costo: 0, ganancia: 0, unidades: 0, ventas: new Set(), sinNeto: 0, sinCosto: 0,
-        cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 } };
+        cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, flex: { envios: 0, pagaML: 0, logistica: 0, diferencia: 0, sinTarifa: 0 } };
     for (const v of ventas) {
         const clave = v.productoId || `ml:${v.mlItemId || v.producto}`;
         const g = grupos[clave] ||= {
@@ -133,6 +172,11 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         };
         const cant = Number(v.cantidad) || 0, facturado = Number(v.total) || 0;
         const cu = v.costoUnit != null ? Number(v.costoUnit) : g.costoActual;
+        if (v.mlFlex) {
+            totales.flex.envios++;
+            if (v.mlFlex.diferencia == null) totales.flex.sinTarifa++;
+            else { totales.flex.pagaML += v.mlFlex.pagaML; totales.flex.logistica += v.mlFlex.logistica; totales.flex.diferencia += v.mlFlex.diferencia; }
+        }
         g.unidades += cant; g.facturado += facturado; g.ventas++;
         totales.unidades += cant; totales.facturado += facturado; totales.ventas.add(v.mlOrderId || v.id);
         if (v.mlNeto == null) { g.sinNeto++; totales.sinNeto++; continue; }
@@ -147,7 +191,8 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     for (const v of ventas) {
         const k = v.mlOrderId || v.id;
         const o = porOrden[k] ||= { orden: v.mlOrderId || null, fecha: v.fecha, hora: v.creadoEn?.toMillis?.() || 0, items: [],
-            facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false };
+            facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false, flex: null };
+        if (v.mlFlex) o.flex = v.mlFlex;
         const cant = Number(v.cantidad) || 0;
         const cu = v.costoUnit != null ? Number(v.costoUnit) : (v.productoId ? costoActual(v.productoId) : null);
         o.items.push({ nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto), cantidad: cant });
@@ -161,7 +206,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     const detalle = Object.values(porOrden).map(o => ({
         ...o, facturado: r2(o.facturado), neto: o.neto == null ? null : r2(o.neto), costo: r2(o.costo),
         cargos: Object.fromEntries(Object.entries(o.cargos).map(([k, v]) => [k, r2(v)])),
-        ganancia: o.neto == null || o.sinCosto ? null : r2(o.neto - o.costo)
+        ganancia: o.neto == null || o.sinCosto ? null : r2(o.neto + (o.flex?.diferencia || 0) - o.costo)
     })).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
 
     const filas = Object.values(grupos).map(g => ({ ...g, facturado: r2(g.facturado), neto: r2(g.neto), costo: r2(g.costo), ganancia: r2(g.ganancia) }))
@@ -169,7 +214,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     return {
         mes, faltan, filas, ventas: detalle,
         totales: { ...totales, ventas: totales.ventas.size, facturado: r2(totales.facturado), neto: r2(totales.neto), costo: r2(totales.costo),
-            ganancia: r2(totales.ganancia), cargos: Object.fromEntries(Object.entries(totales.cargos).map(([k, v]) => [k, r2(v)])) }
+            ganancia: r2(totales.ganancia + totales.flex.diferencia), gananciaProductos: r2(totales.ganancia), cargos: Object.fromEntries(Object.entries(totales.cargos).map(([k, v]) => [k, r2(v)])) }
     };
 }
 
