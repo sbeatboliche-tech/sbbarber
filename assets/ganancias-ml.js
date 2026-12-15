@@ -122,11 +122,16 @@ function desgloseTotal(t) {
           ${renglon('Le pagás a la logística', '−' + plata(t.flex.logistica), 'text-red-300')}
           ${renglon('Ganancia de los envíos', plata(t.flex.diferencia), (t.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold')}
           ${t.flex.sinTarifa ? `<p class="text-[11px] text-amber-400/80">${t.flex.sinTarifa} envío${t.flex.sinTarifa === 1 ? '' : 's'} en "Sin zona": no suman (asignales zona en Paquetes Flex).</p>` : ''}` : ''}
+        ${t.despacho?.paquetes ? `
+          <div class="pt-2 mt-1 border-t border-white/10 text-[11px] font-bold uppercase tracking-wider text-gray-500">Despachos (${t.despacho.paquetes})</div>
+          ${renglon('Embalaje (etiqueta + bolsa)', '−' + plata(t.despacho.empaque), 'text-red-300')}
+          ${t.despacho.puntos ? renglon(`Punto de despacho (${t.despacho.puntos} × ${plata(PUNTO_DESPACHO)})`, '+' + plata(t.despacho.punto), 'text-emerald-300') : ''}` : ''}
         ${t.costo || t.ganancia ? `
           ${renglon('Costo de los productos', '−' + plata(t.costo), 'text-amber-300', 'pt-2 mt-1 border-t border-white/10')}
           ${t.flex?.diferencia && t.gananciaProductos != null ? `
             ${renglon('Ganancia de los productos', plata(t.gananciaProductos), 'text-gray-300')}
-            ${renglon('+ Ganancia de los envíos Flex', plata(t.flex.diferencia), 'text-gray-300')}` : ''}
+            ${renglon('+ Ganancia de los envíos Flex', plata(t.flex.diferencia), 'text-gray-300')}
+            ${t.despacho?.paquetes ? renglon('+ Punto de despacho − embalaje', plata((t.despacho.punto || 0) - (t.despacho.empaque || 0)), 'text-gray-300') : ''}` : ''}
           ${renglon(t.flex?.diferencia ? 'Ganancia total (productos + Flex)' : 'Ganancia', plata(t.ganancia), (t.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-extrabold text-base')}` : ''}
         ${t.sinCosto ? `<p class="text-[11px] text-amber-400/80">${t.sinCosto} venta${t.sinCosto === 1 ? '' : 's'} sin costo cargado: no entran en la ganancia. Cargalo en "Por producto".</p>` : ''}
         ${t.sinNeto ? `<p class="text-[11px] text-gray-500">${t.sinNeto} venta${t.sinNeto === 1 ? '' : 's'} todavía sin datos de MercadoPago (no suman en lo que te quedó).</p>` : ''}
@@ -160,6 +165,8 @@ function tarjetaVenta(v) {
           ${v.flex ? (v.flex.diferencia == null
             ? `<div class="text-amber-400/80">Flex ${esc(v.flex.zona)}: sin tarifa</div>`
             : renglon(`Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
+          ${v.despacho ? renglon('Embalaje', '−' + plata(v.despacho.empaque), 'text-red-300/90') : ''}
+          ${v.despacho?.punto ? renglon('Punto de despacho', '+' + plata(v.despacho.punto), 'text-emerald-300') : ''}
           ${v.costo ? renglon('Costo de los productos', '−' + plata(v.costo), 'text-amber-300') : ''}
           ${v.ganancia != null && (v.costo || v.flex) ? renglon('Ganancia', plata(v.ganancia), (v.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold text-xs') : ''}
         </div>`}
@@ -268,6 +275,16 @@ function flexDe(v) {
     const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
     return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
 }
+// Envío de la venta, una vez por orden (primera fila): embalaje (etiqueta $50 + bolsa $70) en todo lo que se despacha y
+// $180 que ML paga por paquete despachado en nuestro punto de despacho (envíos de ML, no Flex). Datos del dueño (12/2026).
+// Igual que envioDe de tienda/lib/gananciasML.js: cambiar en los dos.
+const EMPAQUE = 120, PUNTO_DESPACHO = 180;
+const SE_DESPACHA = ['self_service', 'xd_drop_off', 'cross_docking', 'drop_off'];
+function envioDe(v) {
+    if (!/^ml-\d+-0$/.test(v.id || '') || !SE_DESPACHA.includes(v.mlLogistica)) return null;
+    const punto = v.mlLogistica === 'self_service' ? 0 : PUNTO_DESPACHO;
+    return { empaque: EMPAQUE, punto, neto: punto - EMPAQUE };
+}
 // Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para productos sin costo cargado a mano.
 // Igual que COSTOS_REFERENCIA de tienda/lib/gananciasML.js: cambiar en los dos.
 const COSTOS_REFERENCIA = [
@@ -352,7 +369,7 @@ export function gananciaValor(v, { costoDe } = {}) {
     if (v.canal !== 'ml' || v.mlNeto == null || v.mlCalc !== CALCULO) return null;
     const cu = costoUnitDe(v, costoDe);
     if (cu == null) return null;
-    return v.mlNeto - cu * (Number(v.cantidad) || 0) + (flexDe(v)?.diferencia || 0);
+    return v.mlNeto - cu * (Number(v.cantidad) || 0) + (flexDe(v)?.diferencia || 0) + (envioDe(v)?.neto || 0);
 }
 
 // Ganancia de cualquier venta (para totales): ML como arriba; del local = lo cobrado − costo × cantidad.
@@ -457,7 +474,11 @@ export function gananciaML(v, { costoDe } = {}) {
     // Flex: cuánto queda del envío según la zona (CABA, Z1, Z2, Z3), desde que entra la venta
     const zona = String(fxd?.zona || '').replace(/^zona\s*/i, 'Z');
     const flexPendiente = !v.mlFlex && v.mlLogistica === 'self_service';   // venta vieja sin zona calculada
+    // "producto" ya tiene restado el embalaje; el punto de despacho (envíos de ML) va aparte como el Flex
+    const env = (v.filasKit || [v]).map(envioDe).find(Boolean);
+    const punto = env?.punto || 0;
     const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
+        : punto ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - punto)} · punto +${plata(punto)}`
         : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
         <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
