@@ -31,6 +31,22 @@ const columna = c => {
     return 'otros';
 };
 
+// Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para los productos sin costo cargado a mano
+// (productos_barber.costo manda). Repetido en assets/ganancias-ml.js: cambiar en los dos.
+export const COSTOS_REFERENCIA = [
+    [/aftershave/i, 4500],
+    [/alfombra/i, 9500],
+    [/spray/i, 4250],
+    [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
+];
+const numero = c => c === null || c === undefined || c === '' || isNaN(Number(c)) ? null : Number(c);
+export function costoDeProducto(prod, nombre) {
+    const manual = numero(prod?.costo);
+    if (manual != null) return manual;
+    const n = String(prod?.name || nombre || '');
+    return COSTOS_REFERENCIA.find(([re]) => re.test(n))?.[1] ?? null;
+}
+
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
 export const CALCULO = 2;
 
@@ -192,10 +208,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     }
 
     const prods = Object.fromEntries(prodsSnap.docs.map(d => [d.id, d.data()]));
-    const costoActual = id => {
-        const c = prods[id]?.costo;
-        return c === null || c === undefined || c === '' || isNaN(Number(c)) ? null : Number(c);
-    };
+    const costoActual = (id, nombre) => costoDeProducto(id ? prods[id] : null, nombre);
 
     const grupos = {};
     const totales = { facturado: 0, neto: 0, costo: 0, ganancia: 0, unidades: 0, ventas: new Set(), sinNeto: 0, sinCosto: 0,
@@ -204,7 +217,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         const clave = v.productoId || `ml:${v.mlItemId || v.producto}`;
         const g = grupos[clave] ||= {
             clave, productoId: v.productoId || null, nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto),
-            costoActual: v.productoId ? costoActual(v.productoId) : null,
+            costoActual: costoActual(v.productoId, v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto)),
             unidades: 0, facturado: 0, neto: 0, costo: 0, ganancia: 0, ventas: 0, sinNeto: 0, sinCosto: 0
         };
         const cant = Number(v.cantidad) || 0, facturado = Number(v.total) || 0;
@@ -232,7 +245,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
             facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false, flex: null };
         if (v.mlFlex) o.flex = flexDe(v) || { zona: v.mlFlex.zona, diferencia: null };
         const cant = Number(v.cantidad) || 0;
-        const cu = v.costoUnit != null ? Number(v.costoUnit) : (v.productoId ? costoActual(v.productoId) : null);
+        const cu = v.costoUnit != null ? Number(v.costoUnit) : costoActual(v.productoId, v.mlTitulo || v.producto);
         o.items.push({ nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto), cantidad: cant });
         o.facturado += Number(v.total) || 0;
         if (v.mlNeto != null) {

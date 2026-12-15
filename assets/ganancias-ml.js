@@ -265,11 +265,21 @@ function flexDe(v) {
     const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
     return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
 }
+// Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para productos sin costo cargado a mano.
+// Igual que COSTOS_REFERENCIA de tienda/lib/gananciasML.js: cambiar en los dos.
+const COSTOS_REFERENCIA = [
+    [/aftershave/i, 4500],
+    [/alfombra/i, 9500],
+    [/spray/i, 4250],
+    [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
+];
 const costoRecien = {};   // productoId → costo recién cargado acá (hasta que llegue por el listener de productos)
 function costoUnitDe(v, costoDe) {
     if (v.costoUnit != null) return Number(v.costoUnit);
     const c = v.productoId ? (costoRecien[v.productoId] ?? costoDe?.(v.productoId)) : null;
-    return c != null && c !== '' && !isNaN(Number(c)) ? Number(c) : null;
+    if (c != null && c !== '' && !isNaN(Number(c))) return Number(c);
+    const nombre = v.productoId ? (v.producto || '') : (v.mlTitulo || v.producto || '');   // enlazada: el nombre del producto del local
+    return COSTOS_REFERENCIA.find(([re]) => re.test(nombre))?.[1] ?? null;
 }
 
 // Ganancia de la venta (número) o null si todavía no se puede saber (falta calcular o falta el costo)

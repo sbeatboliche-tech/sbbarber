@@ -33,7 +33,7 @@ import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock, stockCambia
 import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
-import { guardarNetoOrden } from '../lib/gananciasML.js';
+import { guardarNetoOrden, costoDeProducto } from '../lib/gananciasML.js';
 
 const PATH_VENTAS = 'ventas_productos';
 
@@ -131,7 +131,7 @@ async function procesarOrden(orderId, userId) {
                     mlItemId: l.itemId,
                     mlTitulo: l.titulo,
                     ...(comp ? { productoId: comp.prod.id } : { sinEnlazar: true }),
-                    ...(comp && comp.prod.costo != null && comp.prod.costo !== '' && !isNaN(Number(comp.prod.costo)) ? { costoUnit: Number(comp.prod.costo) } : {}),
+                    ...(comp && costoDeProducto(comp.prod, l.titulo) != null ? { costoUnit: costoDeProducto(comp.prod, l.titulo) } : {}),
                     creadoEn: FieldValue.serverTimestamp()
                 });
             });
