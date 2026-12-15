@@ -7,7 +7,8 @@
 // Ganancia  = neto − costo de compra (productos_barber/{id}.costo, lo cargan los dueños en la pantalla; la venta guarda
 //             costoUnit al entrar, así cambiar el costo después no toca las ventas viejas que ya lo tenían).
 // Flex      = en los envíos Flex, lo que paga ML por la zona − lo que cobra la logística (mlFlex en la primera fila de
-//             la orden, ml-{orden}-0; lo pone lib/mlFlex.js al despacharse, tarifas en lib/flexZonas.js tarifaFlex).
+//             la orden, ml-{orden}-0; va desde que entra la venta según la dirección del comprador —estimado— y
+//             lib/mlFlex.js lo confirma al despacharse; tarifas en lib/flexZonas.js tarifaFlex).
 //             La ganancia de la venta la suma: neto + diferencia del Flex − costo.
 //
 // El neto es de la orden entera: se reparte entre sus filas de ventas_productos según el total de cada una
@@ -17,7 +18,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { barberDb } from './barberAdmin.js';
 import { mlFetch, PRODUCTOS } from './ml.js';
 import { pagoMP } from './convenio.js';
-import { tarifaFlex } from './flexZonas.js';
+import { tarifaFlex, zonaDe } from './flexZonas.js';
 
 const VENTAS = 'ventas_productos';
 const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
@@ -171,13 +172,20 @@ export async function guardarNetoOrden(orderId, order = null) {
             ...(primeraFila ? { mlEnvioCobrado: r.envioCobrado, mlPago: r.mp } : {})
         });
     });
-    // Flex ya despachado antes de que existiera la venta: se completa desde la marca del envío
+    // Flex: la ganancia del envío (según la zona) va desde que entra la venta, sin esperar al despacho.
+    // Si ya salió, la zona sale de la marca del envío; si no, de la dirección del comprador (estimado: true hasta que
+    // lib/mlFlex.js lo anota al despacharse con la misma cuenta).
     const primera = filas.docs.find(d => d.id === `ml-${orderId}-0`);
     if (primera && !primera.data().mlFlex && order.shipping?.id) {
+        const zonasDoc = (await db.doc('flex_config/zonas').get()).data()?.zonas;
+        const zonas = Array.isArray(zonasDoc) ? zonasDoc : [];
         const marca = (await db.doc(`ml_flex/${order.shipping.id}`).get()).data();
         if (marca?.zona) {
-            const zonas = (await db.doc('flex_config/zonas').get()).data()?.zonas || [];
-            batch.update(primera.ref, { mlFlex: tarifaFlex(marca.zona, Array.isArray(zonas) ? zonas : []) });
+            batch.update(primera.ref, { mlFlex: tarifaFlex(marca.zona, zonas) });
+        } else if (r.logistica === 'self_service' && !marca?.noFlex) {
+            const s = await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null);
+            const dir = s?.receiver_address || s?.destination?.shipping_address;
+            if (dir) batch.update(primera.ref, { mlFlex: { ...tarifaFlex(zonaDe(dir, zonas), zonas), estimado: true } });
         }
     }
     batch.set(db.doc(`ml_ordenes/${orderId}`), { neto: { ...r, calculadoEn: FieldValue.serverTimestamp() } }, { merge: true });

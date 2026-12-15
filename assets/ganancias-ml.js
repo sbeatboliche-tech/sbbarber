@@ -453,10 +453,11 @@ export function gananciaML(v, { costoDe } = {}) {
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
     }
     // Con Flex: abajo se separa lo que dejó la publicación y lo que dejó el envío (uno solo por venta, aunque sea un kit)
-    const fx = flexDe(v)?.diferencia;
-    // Flex que todavía no salió: la diferencia del envío se suma al despacharse (no es que falte)
-    const flexPendiente = !v.mlFlex && v.mlLogistica === 'self_service';
-    const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${fx >= 0 ? '+' : ''}${plata(fx)}`
+    const fxd = flexDe(v), fx = fxd?.diferencia;
+    // Flex: cuánto queda del envío según la zona (CABA, Z1, Z2, Z3), desde que entra la venta
+    const zona = String(fxd?.zona || '').replace(/^zona\s*/i, 'Z');
+    const flexPendiente = !v.mlFlex && v.mlLogistica === 'self_service';   // venta vieja sin zona calculada
+    const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
         : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
         <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
