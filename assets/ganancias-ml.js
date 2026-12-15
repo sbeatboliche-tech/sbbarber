@@ -256,22 +256,94 @@ async function enviarNetos() {
     if (netoCola.size) enviarNetos();
 }
 
+const CALCULO = 2;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+
+// Diferencia del envío Flex (igual que flexDe del servidor): lo que entró por el envío − la logística
+function flexDe(v) {
+    const f = v.mlFlex;
+    if (!f || f.logistica == null) return null;
+    const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
+    return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
+}
+const costoRecien = {};   // productoId → costo recién cargado acá (hasta que llegue por el listener de productos)
+function costoUnitDe(v, costoDe) {
+    if (v.costoUnit != null) return Number(v.costoUnit);
+    const c = v.productoId ? (costoRecien[v.productoId] ?? costoDe?.(v.productoId)) : null;
+    return c != null && c !== '' && !isNaN(Number(c)) ? Number(c) : null;
+}
+
+// Ganancia de la venta (número) o null si todavía no se puede saber (falta calcular o falta el costo)
+export function gananciaValor(v, { costoDe } = {}) {
+    if (v.canal !== 'ml' || v.mlNeto == null || v.mlCalc !== CALCULO) return null;
+    const cu = costoUnitDe(v, costoDe);
+    if (cu == null) return null;
+    return v.mlNeto - cu * (Number(v.cantidad) || 0) + (flexDe(v)?.diferencia || 0);
+}
+
+// Etiqueta FLEX (solo si el envío es Flex)
+export function etiquetaFlex(v) {
+    if (v.canal !== 'ml' || !(v.mlLogistica === 'self_service' || v.mlFlex)) return '';
+    const fx = flexDe(v);
+    const titulo = fx ? `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
+    return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
+}
+
+// Costo de compra cargado desde la venta misma (sin ir a otra pantalla)
+window.__cargarCostoML = (productoId, nombre) => {
+    const viejo = document.getElementById('gml-costo'); if (viejo) viejo.remove();
+    const f = document.createElement('div');
+    f.id = 'gml-costo';
+    f.className = 'fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+    f.innerHTML = `<form class="w-full sm:max-w-sm bg-zinc-950 border border-white/15 rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
+        <div><h3 class="text-base font-bold text-white">¿Cuánto te cuesta?</h3>
+        <p class="text-xs text-gray-400">${esc(nombre)} — lo que pagás por cada unidad. Con esto se calcula la ganancia de cada venta.</p></div>
+        <input name="costo" type="number" inputmode="decimal" min="0" step="any" required placeholder="Costo por unidad" data-scan="nativo"
+          class="w-full px-3 py-3 rounded-xl bg-black/60 border border-white/20 text-white text-lg outline-none focus:border-white/50">
+        <p data-err class="text-xs text-red-400 hidden"></p>
+        <div class="flex gap-2"><button type="button" data-cancelar class="flex-1 p-3 rounded-xl bg-white/5 border border-white/10 text-sm font-bold text-gray-300">Cancelar</button>
+        <button class="flex-1 p-3 rounded-xl bg-white text-black text-sm font-bold">Guardar</button></div>
+    </form>`;
+    document.body.append(f);
+    f.querySelector('input').focus();
+    f.addEventListener('click', e => { if (e.target === f || e.target.closest('[data-cancelar]')) f.remove(); });
+    f.querySelector('form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = e.target.querySelector('button:not([data-cancelar])');
+        btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+        try {
+            const r = await pedir('action=costo', { productoId, costo: Number(e.target.elements.costo.value) });
+            costoRecien[productoId] = r.costo;
+            f.remove();
+            onNetoCambio?.();
+        } catch (err) {
+            const p = f.querySelector('[data-err]'); p.textContent = 'No se pudo guardar: ' + err.message; p.classList.remove('hidden');
+            btn.disabled = false; btn.textContent = 'Guardar';
+        }
+    });
+};
+
+// Va EN LUGAR del precio en "Ventas del día": ganancia = lo que te quedó − costo + diferencia Flex
 export function gananciaML(v, { costoDe } = {}) {
     if (v.canal !== 'ml') return '';
     const abrir = `onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()"`;
-    if (v.mlNeto == null) {
+    if (v.mlNeto == null || v.mlCalc !== CALCULO) {
         const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
         if (motivo) return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(motivo)}">
             <span class="block text-xs font-bold text-gray-400">sin datos</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
         pedirNeto(v.mlOrderId);
         return `<span class="text-right leading-tight"><span class="block text-xs text-gray-400"><i class="fas fa-circle-notch fa-spin text-[10px]"></i></span><span class="block text-[9px] text-gray-500">calculando</span></span>`;
     }
-    const actual = v.productoId ? costoDe?.(v.productoId) : null;
-    const cu = v.costoUnit != null ? Number(v.costoUnit) : (actual != null && actual !== '' && !isNaN(Number(actual)) ? Number(actual) : null);
-    const ganancia = v.mlNeto + (v.mlFlex?.diferencia || 0) - (cu || 0) * (Number(v.cantidad) || 0);
-    const sinCosto = cu == null;
-    return `<button type="button" ${abrir} class="text-right leading-tight" title="${sinCosto ? 'Falta cargar el costo del producto (Ganancias ML → Por producto)' : 'Ver el desglose'}">
-        <span class="block text-sm font-extrabold ${ganancia >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${ganancia >= 0 ? '+' : ''}${plata(ganancia)}</span>
-        <span class="block text-[9px] ${sinCosto ? 'text-amber-400/80' : 'text-gray-500'}">${sinCosto ? 'ganancia · sin costo' : 'ganancia'}</span>
+    const g = gananciaValor(v, { costoDe });
+    if (g == null) {
+        // Sin costo no hay ganancia: lo que quedó después de ML NO es ganancia (falta lo que pagaste el producto)
+        return v.productoId
+            ? `<button type="button" onclick="event.stopPropagation(); window.__cargarCostoML('${esc(v.productoId)}', ${esc(JSON.stringify(v.producto || ''))})" class="text-right leading-tight">
+                <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
+            : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
+                <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
+    }
+    return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
+        <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
+        <span class="block text-[9px] text-gray-500">ganancia</span>
     </button>`;
 }

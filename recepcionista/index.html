@@ -1801,7 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos } from "../assets/ganancias-ml.js?v=g3"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaValor, etiquetaFlex } from "../assets/ganancias-ml.js?v=g4"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -2995,7 +2995,11 @@ function listenToVentas() {
 }
 
 // Ventas de ML, solo dueños: la ganancia al lado del precio (assets/ganancias-ml.js; el desglose, en Ganancias ML)
-const gananciaVentaML = v => esDuenoSB ? gananciaML(v, { costoDe: id => productoStock[id]?.costo }) : '';
+const costoProductoML = id => productoStock[id]?.costo;
+const gananciaVentaML = v => esDuenoSB ? gananciaML(v, { costoDe: costoProductoML }) : '';
+const flexVentaML = v => esDuenoSB ? etiquetaFlex(v) : '';
+// Total de un grupo de ventas: para los dueños, las de ML suman su ganancia (no lo facturado)
+const totalVentasDueno = ventas => ventas.reduce((s, v) => s + (v.canal === 'ml' && esDuenoSB ? (gananciaValor(v, { costoDe: costoProductoML }) || 0) : (v.total || 0)), 0);
 
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();
@@ -3012,7 +3016,7 @@ function renderVentas() {
         const esML = v.canal === 'ml';
         const icon = v.tipo === 'bebida' ? '🥤' : esML ? '🛒' : '💈';
         const border = v.tipo === 'bebida' ? 'border-cyan-500/40' : esML ? 'border-yellow-500/30' : 'border-indigo-500/40';
-        const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' : '';
+        const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + flexVentaML(v) : '';
         const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : v.afectaCaja === false ? ` <span class="text-gray-500 text-[10px] font-bold">FUERA DE CAJA</span>` : '';
         // ML: los dueños ven la ganancia en lugar del precio; el resto, solo "ML"
         const totalStr = esML ? (esDuenoSB ? gananciaVentaML(v) : `<span class="text-xs text-yellow-600">ML</span>`) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
@@ -3083,7 +3087,7 @@ function renderSalesHistory() {
     const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a)).slice(0, 14);
     list.innerHTML = dates.map(fecha => {
         const items = byDate[fecha].sort((a, b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0));
-        const total = items.reduce((s, v) => s + (v.total || 0), 0);
+        const total = totalVentasDueno(items);
         const rows = items.map(v => {
             const icon = v.tipo === 'bebida' ? '🥤' : '💈';
             const cant = v.cantidad > 1 ? ` ×${v.cantidad}` : '';
@@ -3093,7 +3097,7 @@ function renderSalesHistory() {
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
-                    <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}</span></div>
+                    <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}${flexVentaML(v)}</span></div>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">${v.canal === 'ml' && esDuenoSB ? gananciaVentaML(v) : (v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}</div>
             </div>`;

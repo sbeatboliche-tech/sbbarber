@@ -31,11 +31,17 @@ const columna = c => {
     return 'otros';
 };
 
+// Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
+export const CALCULO = 2;
+
 // Neto y cargos de una orden de ML. null si algún pago no se pudo leer (se reintenta la próxima vez).
+// En Flex, si el comprador pagó el envío, esa plata viene adentro del depósito de MP: se separa (envioCobrado) para que
+// el neto sea solo lo del producto y el envío se cuente una sola vez, en la diferencia con la logística.
 export async function netoDeOrden(order) {
     const pagos = (order.payments || []).filter(p => p.status === 'approved');
     if (!pagos.length) return null;
     const cargos = { comision: 0, envio: 0, impuestos: 0, otros: 0 };
+    const mp = { cobrado: 0, depositado: 0, envioComprador: 0, extra: 0 };
     let neto = 0;
     for (const p of pagos) {
         const pago = await pagoMP(p.id);
@@ -49,18 +55,44 @@ export async function netoDeOrden(order) {
         }
         const recibido = pago.transaction_details?.net_received_amount;
         const devuelto = Number(pago.transaction_amount_refunded) || 0;
-        neto += (recibido != null ? Number(recibido) : (Number(pago.transaction_amount) || 0) - suma) - devuelto;
+        const items = Number(p.transaction_amount ?? pago.transaction_amount) || 0;
+        const dep = (recibido != null ? Number(recibido) : items - suma) - devuelto;
+        neto += dep;
+        mp.depositado += dep;
+        mp.cobrado += Number(pago.transaction_details?.total_paid_amount ?? p.total_paid_amount ?? pago.transaction_amount) || 0;
+        mp.envioComprador += Number(p.shipping_cost ?? pago.shipping_amount) || 0;
+        mp.extra += Math.max(0, dep - (items - suma - devuelto));   // lo depositado de más sobre el producto (envío pagado por el comprador)
+    }
+    const tipoEnvio = order.shipping?.id
+        ? await mlFetch(`/shipments/${order.shipping.id}`).then(x => x.logistic_type || x.logistic?.type || null).catch(() => null) : null;
+    // Flex: lo que pagó el comprador por el envío y vino en el depósito se saca del neto del producto
+    let envioCobrado = 0;
+    if (tipoEnvio === 'self_service' && mp.envioComprador > 0) {
+        envioCobrado = Math.min(mp.envioComprador, mp.extra > 0 ? mp.extra : mp.envioComprador);
+        neto -= envioCobrado;
     }
     // Si el envío a nuestro cargo no vino descontado en el pago, ML lo cobra aparte (factura de ML): se resta igual.
     // En Flex el envío lo hace nuestra logística: eso va aparte (mlFlex), no se resta acá.
-    const tipoEnvio = !cargos.envio && order.shipping?.id
-        ? await mlFetch(`/shipments/${order.shipping.id}`).then(x => x.logistic_type || x.logistic?.type).catch(() => null) : null;
     if (!cargos.envio && order.shipping?.id && tipoEnvio !== 'self_service') {
         const costos = await mlFetch(`/shipments/${order.shipping.id}/costs`).catch(() => null);
         const envio = (costos?.senders || []).reduce((t, s) => t + (Number(s.cost) || 0), 0);
         if (envio > 0) { cargos.envio += envio; neto -= envio; }
     }
-    return { neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])) };
+    return {
+        neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])),
+        logistica: tipoEnvio, envioCobrado: r2(envioCobrado),
+        mp: Object.fromEntries(Object.entries(mp).map(([k, v]) => [k, r2(v)]))
+    };
+}
+
+// Diferencia del envío Flex de una fila: lo que entró por el envío (lo que pagó el comprador y vino en el depósito, o
+// si no, la tarifa de ML de la zona) − lo que cobra la logística. null si no es Flex o falta la tarifa.
+export function flexDe(v) {
+    const f = v.mlFlex;
+    if (!f || f.logistica == null) return null;
+    const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
+    if (paga == null) return null;
+    return { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
 }
 
 // Calcula el neto de la orden y lo reparte en sus filas de ventas_productos. Devuelve true o tira el motivo.
@@ -76,9 +108,14 @@ export async function guardarNetoOrden(orderId, order = null) {
     const batch = db.batch();
     filas.docs.forEach(d => {
         const parte = total ? (Number(d.data().total) || 0) / total : 1 / filas.size;
+        const primeraFila = d.id === `ml-${orderId}-0`;
         batch.update(d.ref, {
             mlNeto: r2(r.neto * parte),
-            mlCargos: Object.fromEntries(Object.entries(r.cargos).map(([k, v]) => [k, r2(v * parte)]))
+            mlCargos: Object.fromEntries(Object.entries(r.cargos).map(([k, v]) => [k, r2(v * parte)])),
+            mlLogistica: r.logistica || null,
+            mlCalc: CALCULO,
+            // el envío es de la orden: va solo en la primera fila (como mlFlex)
+            ...(primeraFila ? { mlEnvioCobrado: r.envioCobrado, mlPago: r.mp } : {})
         });
     });
     // Flex ya despachado antes de que existiera la venta: se completa desde la marca del envío
@@ -118,7 +155,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     let ventas = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
 
     // Completar el neto de las órdenes que no lo tienen
-    const sinNeto = [...new Set(ventas.filter(v => v.mlNeto == null && v.mlOrderId).map(v => v.mlOrderId))];
+    const sinNeto = [...new Set(ventas.filter(v => (v.mlNeto == null || v.mlCalc !== CALCULO) && v.mlOrderId).map(v => v.mlOrderId))];
     let faltan = 0, completadas = 0;
     for (let i = 0; i < sinNeto.length; i += 4) {
         if (Date.now() - inicio > tiempoMax) { faltan = sinNeto.length - i; break; }
@@ -173,9 +210,10 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         const cant = Number(v.cantidad) || 0, facturado = Number(v.total) || 0;
         const cu = v.costoUnit != null ? Number(v.costoUnit) : g.costoActual;
         if (v.mlFlex) {
+            const fx = flexDe(v);
             totales.flex.envios++;
-            if (v.mlFlex.diferencia == null) totales.flex.sinTarifa++;
-            else { totales.flex.pagaML += v.mlFlex.pagaML; totales.flex.logistica += v.mlFlex.logistica; totales.flex.diferencia += v.mlFlex.diferencia; }
+            if (!fx) totales.flex.sinTarifa++;
+            else { totales.flex.pagaML += fx.pagaML; totales.flex.logistica += fx.logistica; totales.flex.diferencia += fx.diferencia; }
         }
         g.unidades += cant; g.facturado += facturado; g.ventas++;
         totales.unidades += cant; totales.facturado += facturado; totales.ventas.add(v.mlOrderId || v.id);
@@ -192,7 +230,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         const k = v.mlOrderId || v.id;
         const o = porOrden[k] ||= { orden: v.mlOrderId || null, fecha: v.fecha, hora: v.creadoEn?.toMillis?.() || 0, items: [],
             facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false, flex: null };
-        if (v.mlFlex) o.flex = v.mlFlex;
+        if (v.mlFlex) o.flex = flexDe(v) || { zona: v.mlFlex.zona, diferencia: null };
         const cant = Number(v.cantidad) || 0;
         const cu = v.costoUnit != null ? Number(v.costoUnit) : (v.productoId ? costoActual(v.productoId) : null);
         o.items.push({ nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto), cantidad: cant });
