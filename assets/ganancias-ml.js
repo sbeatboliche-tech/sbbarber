@@ -290,6 +290,15 @@ export function gananciaValor(v, { costoDe } = {}) {
     return v.mlNeto - cu * (Number(v.cantidad) || 0) + (flexDe(v)?.diferencia || 0);
 }
 
+// Ganancia de cualquier venta (para totales): ML como arriba; del local = lo cobrado − costo × cantidad.
+// null si no se puede saber (sin costo, bebida, regalo, o ML todavía calculando).
+export function gananciaVenta(v, { costoDe } = {}) {
+    if (v.canal === 'ml') return gananciaValor(v, { costoDe });
+    if (v.esRegalo || v.tipo === 'bebida') return null;
+    const cu = costoUnitDe(v, costoDe);
+    return cu == null ? null : (Number(v.total) || 0) - cu * (Number(v.cantidad) || 0);
+}
+
 // Etiqueta FLEX (solo si el envío es Flex)
 export function etiquetaFlex(v) {
     if (v.canal !== 'ml' || !(v.mlLogistica === 'self_service' || v.mlFlex)) return '';
