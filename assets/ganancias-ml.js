@@ -309,6 +309,15 @@ export function agruparKitsML(ventas) {
     }
     return salida.map(x => x.__linea ? unirKit(x.__linea, x.filas) : x);
 }
+// Nombre corto del kit: "Kit x3 Aftershave" (unidades por kit + la palabra que comparten sus productos).
+// Si los productos no comparten nombre (ej. aftershave + spray), queda el título de la publicación.
+function nombreKit(filas, kits) {
+    if (!filas.every(f => f.productoId)) return null;
+    const unidades = Math.round(filas.reduce((t, f) => t + (Number(f.cantidad) || 0), 0) / (kits || 1));
+    const palabras = filas.map(f => String(f.producto || '').trim().split(/\s+/)[0] || '');
+    if (unidades < 2 || !palabras[0] || palabras.some(w => w.toLowerCase() !== palabras[0].toLowerCase())) return null;
+    return `Kit x${unidades} ${palabras[0]}`;
+}
 function unirKit(linea, filas) {
     const base = filas.find(f => f.id === linea) || filas[0];
     const esKit = filas.length > 1 || base.mlKit || unidadesKit(base.mlTitulo) > 1;
@@ -320,7 +329,7 @@ function unirKit(linea, filas) {
         : base.productoId && c % u === 0 ? c / u : c;
     return {
         ...base,
-        producto: base.mlTitulo || base.producto,
+        producto: nombreKit(filas, kits) || base.mlTitulo || base.producto,
         cantidad: kits,
         total: suma('total'),
         mlNeto: filas.every(f => f.mlNeto != null) ? suma('mlNeto') : null,
@@ -417,8 +426,11 @@ export function gananciaML(v, { costoDe } = {}) {
             : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
     }
+    // Con Flex: abajo se separa lo que dejó la publicación y lo que dejó el envío (uno solo por venta, aunque sea un kit)
+    const fx = flexDe(v)?.diferencia;
+    const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${fx >= 0 ? '+' : ''}${plata(fx)}` : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
         <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
-        <span class="block text-[9px] text-gray-500">ganancia</span>
+        <span class="block text-[9px] text-gray-500 whitespace-nowrap">${detalle}</span>
     </button>`;
 }

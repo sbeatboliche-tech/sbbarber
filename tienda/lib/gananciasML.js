@@ -68,6 +68,14 @@ export const lineaDeFila = id => (String(id || '').match(/^(ml-\d+-\d+)(?:-\d+)?
 export function esKitML(filas) {
     return filas.length > 1 || !!filas[0]?.mlKit || unidadesKit(filas[0]?.mlTitulo) > 1;
 }
+// "Kit x3 Aftershave": unidades por kit + la palabra que comparten sus productos (igual que en assets/ganancias-ml.js)
+export function nombreKit(filas) {
+    if (!filas.every(f => f.productoId)) return null;
+    const unidades = Math.round(filas.reduce((t, f) => t + (Number(f.cantidad) || 0), 0) / (kitsVendidos(filas) || 1));
+    const palabras = filas.map(f => String(f.producto || '').trim().split(/\s+/)[0] || '');
+    if (unidades < 2 || !palabras[0] || palabras.some(w => w.toLowerCase() !== palabras[0].toLowerCase())) return null;
+    return `Kit x${unidades} ${palabras[0]}`;
+}
 export function kitsVendidos(filas) {
     const f = filas[0];
     if (f?.mlCantidad != null) return Number(f.mlCantidad);
@@ -285,7 +293,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     }
     // Un renglón por publicación vendida: un kit va con su título y la cantidad de kits, no producto por producto
     const itemsDe = o => Object.values(o.lineas).map(filas => esKitML(filas)
-        ? { nombre: filas[0].mlTitulo || filas[0].producto, cantidad: kitsVendidos(filas), kit: true }
+        ? { nombre: nombreKit(filas) || filas[0].mlTitulo || filas[0].producto, cantidad: kitsVendidos(filas), kit: true }
         : { nombre: filas[0].productoId ? (prods[filas[0].productoId]?.name || filas[0].producto) : (filas[0].mlTitulo || filas[0].producto), cantidad: Number(filas[0].cantidad) || 0 });
     const detalle = Object.values(porOrden).map(({ lineas, ...o }) => ({
         ...o, items: itemsDe({ lineas }), facturado: r2(o.facturado), neto: o.neto == null ? null : r2(o.neto), costo: r2(o.costo),
