@@ -363,7 +363,18 @@ export function gananciaVenta(v, { costoDe } = {}) {
 
 // Etiqueta FLEX (solo si el envío es Flex)
 // Un envío por orden: va en la fila que tiene el Flex (o, si todavía no se anotó, en la primera de la orden)
+// Flex de ML sin anotar todavía: la diferencia del envío se anota cuando el paquete sale, y eso solo lo revisa el
+// servidor al abrir Paquetes Flex (ML no nos avisa de los envíos). Si en la lista hay una venta Flex sin su envío,
+// se le pide al servidor que revise (él ya espera 3 min entre revisiones; acá, como mucho una cada 4 min).
+let flexRevisadoEn = 0;
+function revisarFlexPendiente() {
+    if (!auth?.currentUser || Date.now() - flexRevisadoEn < 4 * 60 * 1000) return;
+    flexRevisadoEn = Date.now();
+    pedir('action=flex', {}).catch(e => console.warn('ML flex:', e.message));   // lo nuevo llega por el listener de ventas
+}
+
 export function etiquetaFlex(v) {
+    if (v.canal === 'ml' && !v.mlFlex && v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')) revisarFlexPendiente();
     if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
     const titulo = fx ? `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';

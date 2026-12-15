@@ -69,7 +69,9 @@ function buscar(lugar, mapa) {
 
 // zonas = flex_config/zonas.zonas [{ nombre, localidades }]. Devuelve el nombre de zona tal como está configurado.
 export function zonaDe(dir, zonas = []) {
-    const lugares = [norm(dir?.city?.name), norm(dir?.neighborhood?.name)].filter(Boolean);
+    // Cada lugar también sin las iniciales sueltas: ML manda "William C. Morris" y en la tabla está "william morris"
+    const lugares = [norm(dir?.city?.name), norm(dir?.neighborhood?.name)].filter(Boolean)
+        .flatMap(l => { const sin = l.replace(/\b[a-z]\b/g, ' ').replace(/\s+/g, ' ').trim(); return sin && sin !== l ? [l, sin] : [l]; });
     const cp = String(dir?.zip_code || '').replace(/\D/g, '');
 
     // 1) Lo que cargó el usuario en cada zona (localidades o códigos postales) manda.

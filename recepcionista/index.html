@@ -1801,7 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML } from "../assets/ganancias-ml.js?v=g8"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML } from "../assets/ganancias-ml.js?v=g9"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -6603,7 +6603,7 @@ const FLEX_TARIFAS = { caba: [3850, 4990], n1: [4730, 6990], n2: [6600, 8990], n
 const flexClave = n => { const t = String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); if (t === 'caba' || t === 'capital' || t === 'capital federal') return 'caba'; const m = /(\d+)\s*$/.exec(t); return m ? 'n' + m[1] : t; };
 const flexConTarifas = z => { const d = FLEX_TARIFAS[flexClave(z.nombre)]; return d ? { ...z, precio: z.precio || d[0], pagaML: z.pagaML || d[1] } : z; };
 const FLEX_ZONAS_BASE = ['CABA', 'Zona 1', 'Zona 2', 'Zona 3'].map(nombre => flexConTarifas({ nombre, precio: 0, pagaML: 0 }));
-let flexDias = [], flexZonas = FLEX_ZONAS_BASE.map(z => ({ ...z })), flexCarga = {}, _flexUnsubs = [];
+let flexDias = [], flexZonas = FLEX_ZONAS_BASE.map(z => ({ ...z })), flexCarga = {}, flexEditado = false, _flexUnsubs = [];
 const flexHoy = () => new Date().toLocaleDateString('en-CA');
 const flexFmtFecha = f => new Date(f + 'T12:00:00').toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' });
 const flexPlata = n => '$' + Math.round(n).toLocaleString('es-AR');
@@ -6629,7 +6629,9 @@ window.openFlexPanel = () => {
         _flexUnsubs.push(onSnapshot(query(collection(db, PATH_FLEX), orderBy('fecha', 'desc'), limit(120)), snap => {
             // Se normaliza todo al leer (fecha AAAA-MM-DD, cantidades enteras): lo que se pinta en HTML sale de acá
             flexDias = snap.docs.map(d => normFlexDia(d.data())).filter(Boolean);
-            if (!Object.keys(flexCarga).length) window.cargarFlexDia(); else renderFlexCarga(); // refresca el resumen sin pisar lo que se está editando
+            // Mientras no se tocó nada a mano, la carga sigue a lo guardado (si entra un paquete de ML con el panel abierto,
+            // Guardar no lo pisa con el número viejo); si se está editando, solo se refresca el resumen
+            if (!flexEditado) window.cargarFlexDia(); else renderFlexCarga();
             renderFlexPanel();
         }));
         _flexUnsubs.push(onSnapshot(doc(db, 'flex_config', 'zonas'), snap => {
@@ -6661,7 +6663,7 @@ window.closeFlexPanel = () => {
     const p = document.getElementById('flex-panel');
     p.classList.add('hidden'); p.classList.remove('flex', 'flex-col');
     _flexUnsubs.forEach(u => u()); _flexUnsubs = [];
-    flexCarga = {};
+    flexCarga = {}; flexEditado = false;
 };
 
 // Lunes a domingo; desplazamiento en semanas (0 = esta, -1 = la pasada)
@@ -6679,6 +6681,7 @@ window.cargarFlexDia = () => {
     const fecha = document.getElementById('flex-fecha-input').value;
     const guardado = flexDias.find(x => x.fecha === fecha);
     flexCarga = { ...(guardado?.zonas || {}) };
+    flexEditado = false;
     renderFlexCarga();
 };
 function renderFlexCarga() {
@@ -6709,8 +6712,9 @@ function renderFlexCarga() {
         ${sinZona ? `<p class="text-[11px] text-amber-400/90 mt-2 leading-snug">${sinZona === 1 ? 'Uno quedó' : sinZona + ' quedaron'} en "Sin zona": pasalos a mano con − y +, y sumá esa localidad a su zona abajo para que la próxima vez entre sola.</p>` : ''}
     </div>` : '';
 }
-window.flexSumar = (n, d) => { flexCarga[n] = Math.max(0, (Number(flexCarga[n]) || 0) + d); renderFlexCarga(); };
+window.flexSumar = (n, d) => { flexEditado = true; flexCarga[n] = Math.max(0, (Number(flexCarga[n]) || 0) + d); renderFlexCarga(); };
 window.flexSetear = (n, v) => {
+    flexEditado = true;
     flexCarga[n] = Math.max(0, parseInt(v) || 0);
     document.getElementById('flex-dia-total').textContent = Object.values(flexCarga).reduce((a, b) => a + (Number(b) || 0), 0);
 };
@@ -6729,6 +6733,7 @@ window.guardarFlexDia = async () => {
             // Se conserva la lista de envíos de ML del día (el webhook la usa para no anotar dos veces)
             const envios = flexDias.find(x => x.fecha === fecha)?.envios || {};
             await setDoc(doc(db, PATH_FLEX, fecha), { fecha, zonas, total, envios, userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+            flexEditado = false;
             btn.innerHTML = '<i class="fas fa-check"></i> Guardado';
             await new Promise(r => setTimeout(r, 900));
         }
