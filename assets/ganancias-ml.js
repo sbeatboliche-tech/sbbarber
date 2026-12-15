@@ -279,11 +279,64 @@ function costoUnitDe(v, costoDe) {
     const c = v.productoId ? (costoRecien[v.productoId] ?? costoDe?.(v.productoId)) : null;
     if (c != null && c !== '' && !isNaN(Number(c))) return Number(c);
     const nombre = v.productoId ? (v.producto || '') : (v.mlTitulo || v.producto || '');   // enlazada: el nombre del producto del local
-    return COSTOS_REFERENCIA.find(([re]) => re.test(nombre))?.[1] ?? null;
+    const ref = COSTOS_REFERENCIA.find(([re]) => re.test(nombre))?.[1] ?? null;
+    // Sin enlazar, el costo sale del título de la publicación: un "Kit x3 Aftershave" cuesta 3 aftershaves, no uno
+    return ref == null ? null : ref * (v.productoId ? 1 : unidadesKit(nombre));
+}
+
+// Unidades que trae una publicación según su título ("Kit x3", "x 3 unidades", "Pack 3"); 1 si no dice.
+// Igual que unidadesKit de tienda/lib/gananciasML.js: cambiar en los dos.
+const MEDIDA = String.raw`(?!\s*(?:ml|cc|gr?|kg|lts?|l|cm|mm|m)\b)`;
+export function unidadesKit(titulo) {
+    const t = String(titulo || '');
+    const m = t.match(new RegExp(String.raw`\b(?:x|por)\s*(\d{1,2})\b` + MEDIDA, 'i'))
+        || t.match(/\b(\d{1,2})\s*(?:u|un|unid|unidades)\b/i)
+        || t.match(new RegExp(String.raw`\b(?:kit|pack|combo)\s*(?:de\s*)?(\d{1,2})\b` + MEDIDA, 'i'));
+    const n = m ? Number(m[1]) : 1;
+    return n >= 2 && n <= 24 ? n : 1;
+}
+
+// Una venta de un kit de ML queda guardada como una fila por producto descontado (ml-{orden}-{i}, ml-{orden}-{i}-1…):
+// en las listas se junta en UNA venta de la publicación, con su título, los kits vendidos, la ganancia de todo el kit
+// y un solo envío Flex (que va en la primera fila). Las demás ventas pasan igual. Los totales dan lo mismo.
+export function agruparKitsML(ventas) {
+    const salida = [], grupos = {};
+    for (const v of ventas) {
+        const m = v.canal === 'ml' && String(v.id || '').match(/^(ml-\d+-\d+)(?:-\d+)?$/);
+        if (!m) { salida.push(v); continue; }
+        if (!grupos[m[1]]) salida.push(grupos[m[1]] = { __linea: m[1], filas: [] });
+        grupos[m[1]].filas.push(v);
+    }
+    return salida.map(x => x.__linea ? unirKit(x.__linea, x.filas) : x);
+}
+function unirKit(linea, filas) {
+    const base = filas.find(f => f.id === linea) || filas[0];
+    const esKit = filas.length > 1 || base.mlKit || unidadesKit(base.mlTitulo) > 1;
+    if (!esKit) return base;
+    const suma = c => filas.reduce((t, f) => t + (Number(f[c]) || 0), 0);
+    const u = unidadesKit(base.mlTitulo), c = Number(base.cantidad) || 1;
+    const kits = base.mlCantidad != null ? Number(base.mlCantidad)
+        : filas.length > 1 ? Math.min(...filas.map(f => Number(f.cantidad) || 1))
+        : base.productoId && c % u === 0 ? c / u : c;
+    return {
+        ...base,
+        producto: base.mlTitulo || base.producto,
+        cantidad: kits,
+        total: suma('total'),
+        mlNeto: filas.every(f => f.mlNeto != null) ? suma('mlNeto') : null,
+        mlCalc: filas.every(f => f.mlCalc === CALCULO) ? CALCULO : null,
+        mlFlex: filas.find(f => f.mlFlex)?.mlFlex || null,
+        mlKit: true,
+        filasKit: filas
+    };
 }
 
 // Ganancia de la venta (número) o null si todavía no se puede saber (falta calcular o falta el costo)
 export function gananciaValor(v, { costoDe } = {}) {
+    if (v.filasKit) {   // kit agrupado: la suma de sus filas (cada producto con su costo; el Flex está en una sola)
+        const gs = v.filasKit.map(f => gananciaValor(f, { costoDe }));
+        return gs.some(g => g == null) ? null : gs.reduce((t, g) => t + g, 0);
+    }
     if (v.canal !== 'ml' || v.mlNeto == null || v.mlCalc !== CALCULO) return null;
     const cu = costoUnitDe(v, costoDe);
     if (cu == null) return null;
@@ -300,8 +353,9 @@ export function gananciaVenta(v, { costoDe } = {}) {
 }
 
 // Etiqueta FLEX (solo si el envío es Flex)
+// Un envío por orden: va en la fila que tiene el Flex (o, si todavía no se anotó, en la primera de la orden)
 export function etiquetaFlex(v) {
-    if (v.canal !== 'ml' || !(v.mlLogistica === 'self_service' || v.mlFlex)) return '';
+    if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
     const titulo = fx ? `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
     return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
@@ -354,9 +408,11 @@ export function gananciaML(v, { costoDe } = {}) {
     }
     const g = gananciaValor(v, { costoDe });
     if (g == null) {
-        // Sin costo no hay ganancia: lo que quedó después de ML NO es ganancia (falta lo que pagaste el producto)
-        return v.productoId
-            ? `<button type="button" onclick="event.stopPropagation(); window.__cargarCostoML('${esc(v.productoId)}', ${esc(JSON.stringify(v.producto || ''))})" class="text-right leading-tight">
+        // Sin costo no hay ganancia: lo que quedó después de ML NO es ganancia (falta lo que pagaste el producto).
+        // En un kit, se pide el del primer producto que no lo tiene.
+        const falta = (v.filasKit || [v]).find(f => costoUnitDe(f, costoDe) == null) || v;
+        return falta.productoId
+            ? `<button type="button" onclick="event.stopPropagation(); window.__cargarCostoML('${esc(falta.productoId)}', ${esc(JSON.stringify(falta.producto || ''))})" class="text-right leading-tight">
                 <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
             : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;

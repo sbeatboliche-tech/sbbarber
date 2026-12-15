@@ -1801,7 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex } from "../assets/ganancias-ml.js?v=g5"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML } from "../assets/ganancias-ml.js?v=g6"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -3015,7 +3015,8 @@ const gananciaLocalTag = v => {
 
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();
-    const ventasHoy = allVentas.filter(v => v.fecha === hoy && !v.eliminado).sort((a,b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0));
+    // Un kit de ML (una fila por producto descontado) se muestra como una sola venta de la publicación
+    const ventasHoy = agruparKitsML(allVentas.filter(v => v.fecha === hoy && !v.eliminado).sort((a,b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0)));
     const list = document.getElementById('ventas-list');
     const totalRow = document.getElementById('ventas-total-row');
     if (ventasHoy.length === 0) {
@@ -3031,7 +3032,7 @@ function renderVentas() {
         const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + flexVentaML(v) : '';
         const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : v.afectaCaja === false ? ` <span class="text-gray-500 text-[10px] font-bold">FUERA DE CAJA</span>` : '';
         // ML: los dueños ven la ganancia en lugar del precio; el resto, solo "ML"
-        const totalStr = esML ? (esDuenoSB ? gananciaVentaML(v) : `<span class="text-xs text-yellow-600">ML</span>`) : gananciaLocalTag(v) + v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
+        const totalStr = esML ? (esDuenoSB ? gananciaVentaML(v) : `<span class="text-xs text-yellow-600">ML</span>`) : gananciaLocalTag(v) + (v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`);
         return `<div class="flex justify-between items-center gap-2 bg-black/30 p-3 rounded-xl border-l-2 ${border}">
             <div class="flex items-center gap-2 flex-1 min-w-0">
                 <span class="text-base leading-none">${icon}</span>
@@ -3042,7 +3043,7 @@ function renderVentas() {
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
                 ${totalStr}
-                <button onclick="window.deleteVenta('${v.id}')" class="text-gray-700 hover:text-red-400 transition ml-1"><i class="fas fa-trash text-xs"></i></button>
+                <button onclick="window.deleteVenta('${v.filasKit ? v.filasKit.map(f => f.id).join(',') : v.id}')" class="text-gray-700 hover:text-red-400 transition ml-1"><i class="fas fa-trash text-xs"></i></button>
             </div>
         </div>`;
     }).join('');
@@ -3113,7 +3114,7 @@ function renderSalesHistory() {
     });
     const dates = Object.keys(byDate).sort((a, b) => b.localeCompare(a)).slice(0, 14);
     list.innerHTML = dates.map(fecha => {
-        const items = byDate[fecha].sort((a, b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0));
+        const items = agruparKitsML(byDate[fecha].sort((a, b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0)));
         const total = totalVentasDueno(items);
         const rows = items.map(v => {
             const icon = v.tipo === 'bebida' ? '🥤' : '💈';
@@ -3165,6 +3166,23 @@ function findRetiroDeVenta(v) {
 }
 
 window.deleteVenta = async (id) => {
+    // Kit de ML agrupado: se borran todas sus filas juntas (el stock de ML lo maneja el webhook)
+    if (id.includes(',')) {
+        const ids = id.split(',');
+        if (!await customConfirm('¿Eliminar esta venta de MercadoLibre?')) return;
+        allVentas = allVentas.map(x => ids.includes(x.id) ? {...x, eliminado: true} : x);
+        renderVentas(); renderSalesHistory();
+        try {
+            const batch = writeBatch(db);
+            ids.forEach(i => batch.update(doc(db, PATH_VENTAS, i), { eliminado: true }));
+            await batch.commit();
+        } catch (e) {
+            console.error('deleteVenta kit:', e);
+            allVentas = allVentas.map(x => ids.includes(x.id) ? {...x, eliminado: false} : x);
+            renderVentas(); renderSalesHistory();
+        }
+        return;
+    }
     const v = allVentas.find(x => x.id === id);
     if (!v) return;
     // Bebida: al borrar la venta la unidad vuelve a la heladera y se anula el retiro del barbero

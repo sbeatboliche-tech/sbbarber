@@ -40,11 +40,40 @@ export const COSTOS_REFERENCIA = [
     [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
 ];
 const numero = c => c === null || c === undefined || c === '' || isNaN(Number(c)) ? null : Number(c);
+// Sin producto del local (publicación sin enlazar) el costo de referencia sale del título de la publicación: si es un
+// kit ("Kit x3 Aftershave") cuesta las unidades del kit, no un aftershave suelto.
 export function costoDeProducto(prod, nombre) {
     const manual = numero(prod?.costo);
     if (manual != null) return manual;
     const n = String(prod?.name || nombre || '');
-    return COSTOS_REFERENCIA.find(([re]) => re.test(n))?.[1] ?? null;
+    const ref = COSTOS_REFERENCIA.find(([re]) => re.test(n))?.[1] ?? null;
+    return ref == null ? null : ref * (prod ? 1 : unidadesKit(n));
+}
+
+// Unidades que trae una publicación según su título ("Kit x3", "x 3 unidades", "Pack 3"); 1 si no dice.
+// Repetido en assets/ganancias-ml.js: cambiar en los dos.
+const MEDIDA = String.raw`(?!\s*(?:ml|cc|gr?|kg|lts?|l|cm|mm|m)\b)`;
+export function unidadesKit(titulo) {
+    const t = String(titulo || '');
+    const m = t.match(new RegExp(String.raw`\b(?:x|por)\s*(\d{1,2})\b` + MEDIDA, 'i'))
+        || t.match(/\b(\d{1,2})\s*(?:u|un|unid|unidades)\b/i)
+        || t.match(new RegExp(String.raw`\b(?:kit|pack|combo)\s*(?:de\s*)?(\d{1,2})\b` + MEDIDA, 'i'));
+    const n = m ? Number(m[1]) : 1;
+    return n >= 2 && n <= 24 ? n : 1;
+}
+
+// Las filas de un kit (ml-{orden}-{i} y ml-{orden}-{i}-{k}: una por producto descontado) son UNA venta de la
+// publicación: un solo nombre (el título), las unidades del kit vendidas y un solo envío.
+export const lineaDeFila = id => (String(id || '').match(/^(ml-\d+-\d+)(?:-\d+)?$/) || [])[1] || null;
+export function esKitML(filas) {
+    return filas.length > 1 || !!filas[0]?.mlKit || unidadesKit(filas[0]?.mlTitulo) > 1;
+}
+export function kitsVendidos(filas) {
+    const f = filas[0];
+    if (f?.mlCantidad != null) return Number(f.mlCantidad);
+    if (filas.length > 1) return Math.min(...filas.map(x => Number(x.cantidad) || 1));
+    const u = unidadesKit(f?.mlTitulo), c = Number(f?.cantidad) || 1;
+    return f?.productoId && c % u === 0 ? c / u : c;
 }
 
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
@@ -241,12 +270,12 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     const porOrden = {};
     for (const v of ventas) {
         const k = v.mlOrderId || v.id;
-        const o = porOrden[k] ||= { orden: v.mlOrderId || null, fecha: v.fecha, hora: v.creadoEn?.toMillis?.() || 0, items: [],
+        const o = porOrden[k] ||= { orden: v.mlOrderId || null, fecha: v.fecha, hora: v.creadoEn?.toMillis?.() || 0, lineas: {},
             facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false, flex: null };
         if (v.mlFlex) o.flex = flexDe(v) || { zona: v.mlFlex.zona, diferencia: null };
         const cant = Number(v.cantidad) || 0;
         const cu = v.costoUnit != null ? Number(v.costoUnit) : costoActual(v.productoId, v.mlTitulo || v.producto);
-        o.items.push({ nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto), cantidad: cant });
+        (o.lineas[lineaDeFila(v.id) || v.id] ||= []).push(v);
         o.facturado += Number(v.total) || 0;
         if (v.mlNeto != null) {
             o.neto = (o.neto || 0) + v.mlNeto;
@@ -254,8 +283,12 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         }
         if (cu == null) o.sinCosto = true; else o.costo += cu * cant;
     }
-    const detalle = Object.values(porOrden).map(o => ({
-        ...o, facturado: r2(o.facturado), neto: o.neto == null ? null : r2(o.neto), costo: r2(o.costo),
+    // Un renglón por publicación vendida: un kit va con su título y la cantidad de kits, no producto por producto
+    const itemsDe = o => Object.values(o.lineas).map(filas => esKitML(filas)
+        ? { nombre: filas[0].mlTitulo || filas[0].producto, cantidad: kitsVendidos(filas), kit: true }
+        : { nombre: filas[0].productoId ? (prods[filas[0].productoId]?.name || filas[0].producto) : (filas[0].mlTitulo || filas[0].producto), cantidad: Number(filas[0].cantidad) || 0 });
+    const detalle = Object.values(porOrden).map(({ lineas, ...o }) => ({
+        ...o, items: itemsDe({ lineas }), facturado: r2(o.facturado), neto: o.neto == null ? null : r2(o.neto), costo: r2(o.costo),
         cargos: Object.fromEntries(Object.entries(o.cargos).map(([k, v]) => [k, r2(v)])),
         ganancia: o.neto == null || o.sinCosto ? null : r2(o.neto + (o.flex?.diferencia || 0) - o.costo)
     })).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);

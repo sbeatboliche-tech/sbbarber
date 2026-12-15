@@ -1154,7 +1154,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex } from "../assets/ganancias-ml.js?v=g5"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML } from "../assets/ganancias-ml.js?v=g6"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1916,7 +1916,7 @@ function renderVentasHistorial() {
     const costoDe = id => stockProductosData[id]?.costo;
     const plataS = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('es-AR');
     el.innerHTML = dates.map(fecha => {
-        const items = byDate[fecha];
+        const items = agruparKitsML(byDate[fecha]);   // un kit de ML = una sola venta de la publicación
         const total = verML ? items.reduce((s,v) => s + (gananciaVenta(v, { costoDe }) || 0), 0) : items.reduce((s,v) => s+(v.total||0), 0);
         const rows = items.map(v => {
             const esML = v.canal === 'ml';
@@ -2633,7 +2633,7 @@ function render() {
         const matchDate = activePeriod === 'dia'
             ? now.toLocaleDateString('en-CA')
             : yesterday.toLocaleDateString('en-CA');
-        const ventasFiltradas = allVentas.filter(v => !v.eliminado && v.fecha === matchDate);
+        const ventasFiltradas = agruparKitsML(allVentas.filter(v => !v.eliminado && v.fecha === matchDate));   // un kit de ML = una sola venta
         if (ventasFiltradas.length > 0) {
             // Ventas de ML: los dueños (en SB) ven la ganancia en lugar del precio, y el total suma esa ganancia (assets/ganancias-ml.js)
             const verML = esDuenoML;

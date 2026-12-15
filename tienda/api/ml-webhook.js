@@ -130,6 +130,10 @@ async function procesarOrden(orderId, userId) {
                     mlOrderId: String(orderId),
                     mlItemId: l.itemId,
                     mlTitulo: l.titulo,
+                    // Publicación vendida: cuántas (mlCantidad) y si es un kit (varias filas o varias unidades por venta),
+                    // para mostrarla como una sola venta con su título y un solo envío (assets/ganancias-ml.js agruparKitsML)
+                    mlCantidad: l.cantidad,
+                    ...(comp && (l.comps.length > 1 || u > 1) ? { mlKit: true, mlUnidades: u } : {}),
                     ...(comp ? { productoId: comp.prod.id } : { sinEnlazar: true }),
                     ...(comp && costoDeProducto(comp.prod, l.titulo) != null ? { costoUnit: costoDeProducto(comp.prod, l.titulo) } : {}),
                     creadoEn: FieldValue.serverTimestamp()
