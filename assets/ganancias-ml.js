@@ -124,7 +124,10 @@ function desgloseTotal(t) {
           ${t.flex.sinTarifa ? `<p class="text-[11px] text-amber-400/80">${t.flex.sinTarifa} envío${t.flex.sinTarifa === 1 ? '' : 's'} en "Sin zona": no suman (asignales zona en Paquetes Flex).</p>` : ''}` : ''}
         ${t.costo || t.ganancia ? `
           ${renglon('Costo de los productos', '−' + plata(t.costo), 'text-amber-300', 'pt-2 mt-1 border-t border-white/10')}
-          ${renglon('Ganancia', plata(t.ganancia), (t.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-extrabold text-base')}` : ''}
+          ${t.flex?.diferencia && t.gananciaProductos != null ? `
+            ${renglon('Ganancia de los productos', plata(t.gananciaProductos), 'text-gray-300')}
+            ${renglon('+ Ganancia de los envíos Flex', plata(t.flex.diferencia), 'text-gray-300')}` : ''}
+          ${renglon(t.flex?.diferencia ? 'Ganancia total (productos + Flex)' : 'Ganancia', plata(t.ganancia), (t.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-extrabold text-base')}` : ''}
         ${t.sinCosto ? `<p class="text-[11px] text-amber-400/80">${t.sinCosto} venta${t.sinCosto === 1 ? '' : 's'} sin costo cargado: no entran en la ganancia. Cargalo en "Por producto".</p>` : ''}
         ${t.sinNeto ? `<p class="text-[11px] text-gray-500">${t.sinNeto} venta${t.sinNeto === 1 ? '' : 's'} todavía sin datos de MercadoPago (no suman en lo que te quedó).</p>` : ''}
     </div>`;
