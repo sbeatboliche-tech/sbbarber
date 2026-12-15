@@ -443,7 +443,7 @@
                         <p class="text-xs text-gray-600 text-center py-2">Sin ventas hoy</p>
                     </div>
                     <div id="ventas-total-row" class="hidden justify-between items-center pt-3 border-t border-white/10 mt-2">
-                        <span class="text-[10px] text-gray-500 uppercase font-bold">Total hoy</span>
+                        <span id="ventas-total-label" class="text-[10px] text-gray-500 uppercase font-bold">Total hoy</span>
                         <span id="ventas-total" class="text-sm font-extrabold text-indigo-300">$0</span>
                     </div>
                 </div>
@@ -1801,7 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaValor, etiquetaFlex } from "../assets/ganancias-ml.js?v=g4"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex } from "../assets/ganancias-ml.js?v=g5"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -2999,7 +2999,19 @@ const costoProductoML = id => productoStock[id]?.costo;
 const gananciaVentaML = v => esDuenoSB ? gananciaML(v, { costoDe: costoProductoML }) : '';
 const flexVentaML = v => esDuenoSB ? etiquetaFlex(v) : '';
 // Total de un grupo de ventas: para los dueños, las de ML suman su ganancia (no lo facturado)
-const totalVentasDueno = ventas => ventas.reduce((s, v) => s + (v.canal === 'ml' && esDuenoSB ? (gananciaValor(v, { costoDe: costoProductoML }) || 0) : (v.total || 0)), 0);
+// Dueños: los totales de ventas son la suma de las ganancias (ML: te quedó − costo + Flex; local: cobrado − costo).
+// Las que no tienen costo (o ML calculando) no suman. El resto del equipo ve lo cobrado, como siempre.
+const gananciaVentaDueno = v => gananciaVenta(v, { costoDe: costoProductoML });
+const totalVentasDueno = ventas => esDuenoSB
+    ? ventas.reduce((s, v) => s + (gananciaVentaDueno(v) || 0), 0)
+    : ventas.reduce((s, v) => s + (v.total || 0), 0);
+const plataSigno = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('es-AR');
+// Ganancia chica al lado del precio de una venta del local (dueños, si el producto tiene costo)
+const gananciaLocalTag = v => {
+    if (!esDuenoSB || v.canal === 'ml') return '';
+    const g = gananciaVentaDueno(v);
+    return g == null ? '' : `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums" title="Ganancia (cobrado − costo)">${g >= 0 ? '+' : ''}${plataSigno(g)}</span>`;
+};
 
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();
@@ -3019,7 +3031,7 @@ function renderVentas() {
         const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + flexVentaML(v) : '';
         const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : v.afectaCaja === false ? ` <span class="text-gray-500 text-[10px] font-bold">FUERA DE CAJA</span>` : '';
         // ML: los dueños ven la ganancia en lugar del precio; el resto, solo "ML"
-        const totalStr = esML ? (esDuenoSB ? gananciaVentaML(v) : `<span class="text-xs text-yellow-600">ML</span>`) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
+        const totalStr = esML ? (esDuenoSB ? gananciaVentaML(v) : `<span class="text-xs text-yellow-600">ML</span>`) : gananciaLocalTag(v) + v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
         return `<div class="flex justify-between items-center gap-2 bg-black/30 p-3 rounded-xl border-l-2 ${border}">
             <div class="flex items-center gap-2 flex-1 min-w-0">
                 <span class="text-base leading-none">${icon}</span>
@@ -3034,8 +3046,23 @@ function renderVentas() {
             </div>
         </div>`;
     }).join('');
+    // `total` es la plata que entra a la caja (sin ML): sigue yendo a la facturación del día.
     const total = ventasHoy.filter(v => v.canal !== 'ml' && v.afectaCaja !== false).reduce((s, v) => s + (v.total || 0), 0);
-    document.getElementById('ventas-total').textContent = `$${total.toLocaleString('es-AR')}`;
+    const totalEl = document.getElementById('ventas-total');
+    const etiqueta = document.getElementById('ventas-total-label');
+    if (esDuenoSB) {
+        // Dueños: "Total ganancias" de todas las ventas del día (ML incluidas)
+        const gan = ventasHoy.map(gananciaVentaDueno);
+        const g = gan.reduce((s, x) => s + (x || 0), 0);
+        const faltan = gan.filter(x => x == null).length;
+        etiqueta.textContent = 'Total ganancias';
+        totalEl.className = `text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}`;
+        totalEl.innerHTML = plataSigno(g) + (faltan ? ` <span class="block text-[9px] font-normal text-gray-500 text-right">${faltan} sin costo / calculando no suma${faltan === 1 ? '' : 'n'}</span>` : '');
+    } else {
+        etiqueta.textContent = 'Total hoy';
+        totalEl.className = 'text-sm font-extrabold text-indigo-300';
+        totalEl.textContent = `$${total.toLocaleString('es-AR')}`;
+    }
     totalRow.classList.remove('hidden'); totalRow.classList.add('flex');
     const cuts = allCuts.filter(c => !c.eliminado && c.createdAt && c.createdAt.toDate() >= today && c.createdAt.toDate() < todayEnd);
     updateDailyTotalStat(cuts.reduce((s,c) => s+(c.price||0), 0), total);
@@ -3099,14 +3126,14 @@ function renderSalesHistory() {
                     <span class="text-sm leading-none">${icon}</span>
                     <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}${flexVentaML(v)}</span></div>
                 </div>
-                <div class="flex items-center gap-2 flex-shrink-0">${v.canal === 'ml' && esDuenoSB ? gananciaVentaML(v) : (v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}</div>
+                <div class="flex items-center gap-2 flex-shrink-0">${gananciaLocalTag(v)}${v.canal === 'ml' && esDuenoSB ? gananciaVentaML(v) : (v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}</div>
             </div>`;
         }).join('');
         const esHoy = fecha === hoy;
         return `<div class="bg-black/30 rounded-xl p-3 border ${esHoy ? 'border-cyan-500/20' : 'border-white/5'}">
             <div class="flex justify-between items-center mb-2">
                 <span class="text-[11px] font-bold ${esHoy ? 'text-cyan-300' : 'text-gray-300'} capitalize">${esHoy ? 'Hoy' : formatFecha(fecha)}</span>
-                ${total > 0 ? `<span class="text-[10px] font-bold text-indigo-300">$${total.toLocaleString('es-AR')}</span>` : ''}
+                ${esDuenoSB ? `<span class="text-[10px] font-bold ${total >= 0 ? 'text-emerald-400' : 'text-red-400'}" title="Suma de las ganancias del día">ganancia ${plataSigno(total)}</span>` : total > 0 ? `<span class="text-[10px] font-bold text-indigo-300">$${total.toLocaleString('es-AR')}</span>` : ''}
             </div>
             ${rows}
         </div>`;

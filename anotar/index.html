@@ -1351,7 +1351,7 @@ function init() {
             if(ES_SB && acceso.dueno){
                 esDuenoML = true;
                 initGananciasML({ auth });
-                alCambiarNetos(() => render());
+                alCambiarNetos(() => { render(); if (!document.getElementById('gastos-view').classList.contains('hidden')) renderVentasHistorial(); });
                 window.abrirGananciasML = abrirGananciasML;
                 document.getElementById('btn-ganancias-ml').classList.remove('hidden');
                 document.getElementById('btn-ganancias-ml').classList.add('flex');
@@ -1911,25 +1911,32 @@ function renderVentasHistorial() {
         const [y,m,d] = f.split('-').map(Number);
         return new Date(y,m-1,d).toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'short'});
     };
+    // Dueños (SB): igual que en recepcionista, las de ML muestran la ganancia y el total del día es la suma de ganancias
+    const verML = esDuenoML;
+    const costoDe = id => stockProductosData[id]?.costo;
+    const plataS = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('es-AR');
     el.innerHTML = dates.map(fecha => {
         const items = byDate[fecha];
-        const total = items.reduce((s,v) => s+(v.total||0), 0);
+        const total = verML ? items.reduce((s,v) => s + (gananciaVenta(v, { costoDe }) || 0), 0) : items.reduce((s,v) => s+(v.total||0), 0);
         const rows = items.map(v => {
-            const icon = v.tipo==='bebida' ? '🥤' : '💈';
+            const esML = v.canal === 'ml';
+            const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
             const cant = v.cantidad>1 ? ` <span class="text-indigo-300 font-bold">×${v.cantidad}</span>` : '';
             const regaloTag = v.esRegalo ? ` <span class="text-[10px] text-pink-400">🎁${v.motivo ? ' ' + v.motivo : ''}</span>` : '';
+            const g = verML && !esML ? gananciaVenta(v, { costoDe }) : null;
+            const mlTag = esML && verML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + etiquetaFlex(v) : '';
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
-                    <span class="text-xs text-gray-200">${v.producto}${cant}${regaloTag}</span>
+                    <span class="text-xs text-gray-200">${v.producto}${cant}${regaloTag}${mlTag}</span>
                 </div>
-                ${(v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}
+                <div class="flex items-center gap-2 flex-shrink-0">${g != null ? `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}">${g >= 0 ? '+' : ''}${plataS(g)}</span>` : ''}${esML && verML ? gananciaML(v, { costoDe }) : (v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
             </div>`;
         }).join('');
         return `<div class="bg-black/30 rounded-xl p-3 border border-white/5">
             <div class="flex justify-between items-center mb-2">
                 <span class="text-[11px] font-bold text-gray-300 capitalize">${fmtFecha(fecha)}</span>
-                ${total>0?`<span class="text-[10px] font-bold text-indigo-300">$${total.toLocaleString('es-AR')}</span>`:''}
+                ${verML ? `<span class="text-[10px] font-bold ${total >= 0 ? 'text-emerald-400' : 'text-red-400'}">ganancia ${plataS(total)}</span>` : total>0?`<span class="text-[10px] font-bold text-indigo-300">$${total.toLocaleString('es-AR')}</span>`:''}
             </div>
             ${rows}
         </div>`;
