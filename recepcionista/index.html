@@ -271,6 +271,9 @@
                         <button id="btn-facturas" type="button" data-solo-sb onclick="window.closeMasMenu(); window.abrirFacturas()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-file-invoice-dollar w-4 text-center text-gray-400"></i> Facturas ARCA
                         </button>
+                        <button id="btn-ganancias-ml" type="button" data-solo-sb onclick="window.closeMasMenu(); window.abrirGananciasML()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
+                            <i class="fas fa-sack-dollar w-4 text-center text-gray-400"></i> Ganancias ML
+                        </button>
                         <button id="btn-equipo" type="button" onclick="window.closeMasMenu(); window.abrirEquipo()" class="hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-users-gear w-4 text-center text-gray-400"></i> <span id="btn-equipo-txt">Equipo</span>
                         </button>
@@ -1798,6 +1801,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
+import { initGananciasML, abrirGananciasML } from "../assets/ganancias-ml.js?v=g1"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -2011,6 +2015,11 @@ async function init() {
                     initFacturas({ auth });
                     window.abrirFacturas = abrirFacturas;
                     document.getElementById('btn-facturas').classList.remove('hidden'); document.getElementById('btn-facturas').classList.add('flex');
+                    // Ganancias ML (assets/ganancias-ml.js): facturado, lo que se lleva ML y lo que queda, por venta
+                    initGananciasML({ auth });
+                    window.abrirGananciasML = abrirGananciasML;
+                    document.getElementById('btn-ganancias-ml').classList.remove('hidden'); document.getElementById('btn-ganancias-ml').classList.add('flex');
+                    renderVentas(); renderSalesHistory();
                 }
                 // Suscripción a la app (assets/suscripcion.js): solo otras barberías. Aviso / bloqueo si no pagan;
                 // nosotros (soporte) vemos el aviso pero nunca quedamos bloqueados.
@@ -2984,6 +2993,20 @@ function listenToVentas() {
     );
 }
 
+// Venta de ML, solo dueños: lo que se llevó ML (comisión, envío, impuestos) y lo que quedó (mlNeto, lo anota el
+// servidor con lo que deposita MercadoPago; ver tienda/lib/gananciasML.js). Barberos y recepción no lo ven.
+const plataML = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+function desgloseVentaML(v) {
+    if (v.canal !== 'ml' || !esDuenoSB) return '';
+    if (v.mlNeto == null) return '<div class="text-[10px] text-gray-500">Calculando lo que te queda…</div>';
+    const c = v.mlCargos || {};
+    const partes = [
+        c.comision ? `ML −${plataML(c.comision)}` : '', c.envio ? `envío −${plataML(c.envio)}` : '',
+        c.impuestos ? `imp. −${plataML(c.impuestos)}` : '', c.otros ? `otros −${plataML(c.otros)}` : ''
+    ].filter(Boolean).join(' · ');
+    return `<div class="text-[10px] leading-snug"><span class="text-red-300/80">${partes}</span>${partes ? ' → ' : ''}<span class="text-emerald-400 font-bold">te quedó ${plataML(v.mlNeto)}</span></div>`;
+}
+
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();
     const ventasHoy = allVentas.filter(v => v.fecha === hoy && !v.eliminado).sort((a,b) => (b.creadoEn?.seconds||0) - (a.creadoEn?.seconds||0));
@@ -3001,13 +3024,14 @@ function renderVentas() {
         const border = v.tipo === 'bebida' ? 'border-cyan-500/40' : esML ? 'border-yellow-500/30' : 'border-indigo-500/40';
         const metodoTag = !esML && v.metodoPago ? ` <span class="${v.metodoPago==='transferencia'?'text-blue-400':'text-emerald-400'}">${v.metodoPago==='transferencia'?'📲':'💵'}</span>` : esML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' : '';
         const regaloTag = v.esRegalo ? ` <span class="text-pink-400">🎁</span>` : v.afectaCaja === false ? ` <span class="text-gray-500 text-[10px] font-bold">FUERA DE CAJA</span>` : '';
-        const totalStr = esML ? `<span class="text-xs text-yellow-600">ML</span>` : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
+        const totalStr = esML ? (esDuenoSB && (v.total || 0) > 0 ? `<span class="text-sm font-bold text-yellow-500">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-yellow-600">ML</span>`) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">🎁 Regalo</span>` : (v.total || 0) > 0 ? `<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>` : `<span class="text-xs text-gray-500">—</span>`;
         return `<div class="flex justify-between items-center bg-black/30 p-3 rounded-xl border-l-2 ${border}">
             <div class="flex items-center gap-2 flex-1 min-w-0">
                 <span class="text-base leading-none">${icon}</span>
                 <div class="min-w-0">
                     <div class="text-xs font-bold text-white">${escHtml(v.producto)}${v.cantidad > 1 ? ` <span class="text-indigo-300">×${v.cantidad}</span>` : ''}${metodoTag}${regaloTag}</div>
                     <div class="text-[10px] text-gray-500">${time}${v.esRegalo && v.motivo ? ` · ${escHtml(v.motivo)}` : ''}</div>
+                    ${desgloseVentaML(v)}
                 </div>
             </div>
             <div class="flex items-center gap-2 flex-shrink-0">
@@ -3079,7 +3103,7 @@ function renderSalesHistory() {
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
-                    <span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}</span>
+                    <div class="min-w-0"><span class="text-xs text-gray-200">${escHtml(v.producto)}${cant}${metodoTag}${regaloTag}</span>${desgloseVentaML(v)}</div>
                 </div>
                 ${(v.total||0) > 0 ? `<span class="text-xs font-bold ${valColor}">$${v.total.toLocaleString('es-AR')}</span>` : ''}
             </div>`;

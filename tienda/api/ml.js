@@ -11,6 +11,8 @@
 //   GET  /api/ml?action=factura-pdf&id=ml-{orden}[&nc=1] → (solo dueños) PDF de la factura o de su nota de crédito
 //   POST /api/ml?action=facturar {orderId} → (solo dueños) factura ya una venta (reintento, o una de antes de ARCA_DESDE)
 //   GET  /api/ml?action=convenio&mes=2026-11 → (solo dueños) ventas y retenciones de IIBB por provincia y simulación
+//   GET  /api/ml?action=ganancias&mes=2026-12 → (solo dueños) facturado, neto de MP y ganancia por producto (lib/gananciasML.js)
+//   POST /api/ml?action=costo {productoId, costo} → (solo dueños) costo de compra del producto (null lo borra)
 //        del Convenio Multilateral (lib/convenio.js) + los meses ya analizados
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
@@ -18,6 +20,7 @@ import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
+import { reporteGanancias, guardarCosto } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
@@ -150,6 +153,13 @@ export default async function handler(req, res) {
                 const [reporte, historial] = await Promise.all([reporteConvenio(String(req.query.mes || ''), { tiempoMax: 40000 }), historialConvenio(12)]);
                 return res.json({ reporte, historial });
             }
+            case 'ganancias':
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json(await reporteGanancias(String(req.query.mes || '')));
+            case 'costo':
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });
         }

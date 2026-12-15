@@ -52,7 +52,7 @@ export function mesAnterior(hoy = new Date()) {
 const mesActual = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit' }).format(new Date());
 
 // Pago de MercadoPago de la venta (el token de ML sirve para la API de MP del mismo vendedor)
-async function pagoMP(id) {
+export async function pagoMP(id) {
     const { token } = await getAccessToken();
     const r = await fetch(`https://api.mercadopago.com/v1/payments/${id}`, { headers: { Authorization: `Bearer ${token}` } });
     if (!r.ok) throw new Error(`MP pago ${id}: ${r.status}`);

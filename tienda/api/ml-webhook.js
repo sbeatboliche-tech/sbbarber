@@ -20,6 +20,10 @@
 // cancelada → Nota de Crédito C. Cada notificación de la orden (ML manda varias: pago, envío, etc.) reintenta lo
 // que haya quedado pendiente. Sin las env vars ARCA_* no hace nada.
 //
+// Ganancias (lib/gananciasML.js): venta pagada → se anota en cada fila lo que deposita MercadoPago (mlNeto) y el costo
+// de compra del producto en ese momento (costoUnit), para la pantalla Ganancias ML. Si falla, se reintenta en la
+// próxima notificación (o lo completa la pantalla al abrirla).
+//
 // ML pide responder 200 en menos de 500 ms: se responde enseguida y el trabajo sigue con waitUntil
 // (si no, Vercel congela la función apenas se manda la respuesta).
 import { waitUntil } from '@vercel/functions';
@@ -29,6 +33,7 @@ import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock, stockCambia
 import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
+import { guardarNetoOrden } from '../lib/gananciasML.js';
 
 const PATH_VENTAS = 'ventas_productos';
 
@@ -126,6 +131,7 @@ async function procesarOrden(orderId, userId) {
                     mlItemId: l.itemId,
                     mlTitulo: l.titulo,
                     ...(comp ? { productoId: comp.prod.id } : { sinEnlazar: true }),
+                    ...(comp && comp.prod.costo != null && comp.prod.costo !== '' && !isNaN(Number(comp.prod.costo)) ? { costoUnit: Number(comp.prod.costo) } : {}),
                     creadoEn: FieldValue.serverTimestamp()
                 });
             });
@@ -159,6 +165,11 @@ async function procesarOrden(orderId, userId) {
             + ` · $${total.toLocaleString('es-AR')}`;
         await enviarPush({ admins: true }, { titulo: '🛒 Venta en MercadoLibre', cuerpo, datos: { tipo: 'ml', orderId } })
             .catch(e => console.error('ML webhook push:', orderId, e));
+    }
+    // Neto de MercadoPago para Ganancias ML (cada notificación lo reintenta hasta que quede)
+    if (pagada) {
+        const m = (await marcaRef.get()).data();
+        if (m?.estado === 'descontado' && !m.neto) await guardarNetoOrden(orderId, order).catch(e => console.error('ML webhook neto:', orderId, e));
     }
     await factura;
 }

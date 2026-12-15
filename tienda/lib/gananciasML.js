@@ -1,0 +1,186 @@
+// "Ganancias ML": cuánto quedó de cada venta de MercadoLibre (pantalla Ganancias ML de recepcionista y anotar, solo dueños).
+//
+// Facturado = lo que pagó el comprador por el producto (ventas_productos.total, lo anota ml-webhook.js).
+// Neto      = lo que deposita MercadoPago por la venta: transaction_details.net_received_amount del pago (ya descontados
+//             comisión de ML, costo de envío a cargo nuestro y retenciones), menos lo devuelto. El detalle sale de
+//             charges_details del pago (solo los cargos "from: collector", los del comprador no son nuestros).
+// Ganancia  = neto − costo de compra (productos_barber/{id}.costo, lo cargan los dueños en la pantalla; la venta guarda
+//             costoUnit al entrar, así cambiar el costo después no toca las ventas viejas que ya lo tenían).
+//
+// El neto es de la orden entera: se reparte entre sus filas de ventas_productos según el total de cada una
+// (kits y órdenes con varios productos). Se guarda en cada fila (mlNeto, mlCargos) y en ml_ordenes/{orden}.neto.
+// ml-webhook.js lo calcula apenas entra la venta; reporteGanancias completa las que falten (las de antes de esto).
+import { FieldValue } from 'firebase-admin/firestore';
+import { barberDb } from './barberAdmin.js';
+import { mlFetch, PRODUCTOS } from './ml.js';
+import { pagoMP } from './convenio.js';
+
+const VENTAS = 'ventas_productos';
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+
+// Tipo de cargo de MP → columna del detalle
+const columna = c => {
+    const t = String(c.type || '').toLowerCase(), n = String(c.name || '').toLowerCase();
+    if (t === 'tax') return 'impuestos';
+    if (t === 'shipping' || /shp|envio|shipping/.test(n)) return 'envio';
+    if (t === 'fee') return 'comision';
+    return 'otros';
+};
+
+// Neto y cargos de una orden de ML. null si algún pago no se pudo leer (se reintenta la próxima vez).
+export async function netoDeOrden(order) {
+    const pagos = (order.payments || []).filter(p => p.status === 'approved');
+    if (!pagos.length) return null;
+    const cargos = { comision: 0, envio: 0, impuestos: 0, otros: 0 };
+    let neto = 0;
+    for (const p of pagos) {
+        const pago = await pagoMP(p.id);
+        let suma = 0;
+        for (const c of pago.charges_details || []) {
+            if (c.accounts?.from && c.accounts.from !== 'collector') continue;
+            const monto = (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0);
+            if (!monto) continue;
+            cargos[columna(c)] += monto;
+            suma += monto;
+        }
+        const recibido = pago.transaction_details?.net_received_amount;
+        const devuelto = Number(pago.transaction_amount_refunded) || 0;
+        neto += (recibido != null ? Number(recibido) : (Number(pago.transaction_amount) || 0) - suma) - devuelto;
+    }
+    // Si el envío a nuestro cargo no vino descontado en el pago, ML lo cobra aparte (factura de ML): se resta igual.
+    if (!cargos.envio && order.shipping?.id) {
+        const costos = await mlFetch(`/shipments/${order.shipping.id}/costs`).catch(() => null);
+        const envio = (costos?.senders || []).reduce((t, s) => t + (Number(s.cost) || 0), 0);
+        if (envio > 0) { cargos.envio += envio; neto -= envio; }
+    }
+    return { neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])) };
+}
+
+// Calcula el neto de la orden y lo reparte en sus filas de ventas_productos. Devuelve false si no se pudo.
+export async function guardarNetoOrden(orderId, order = null) {
+    const db = barberDb();
+    const filas = await db.collection(VENTAS).where('mlOrderId', '==', String(orderId)).get();
+    if (filas.empty) return false;
+    order = order || await mlFetch(`/orders/${orderId}`);
+    if (order.status !== 'paid') return false;
+    const r = await netoDeOrden(order);
+    if (!r) return false;
+    const total = filas.docs.reduce((t, d) => t + (Number(d.data().total) || 0), 0);
+    const batch = db.batch();
+    filas.docs.forEach(d => {
+        const parte = total ? (Number(d.data().total) || 0) / total : 1 / filas.size;
+        batch.update(d.ref, {
+            mlNeto: r2(r.neto * parte),
+            mlCargos: Object.fromEntries(Object.entries(r.cargos).map(([k, v]) => [k, r2(v * parte)]))
+        });
+    });
+    batch.set(db.doc(`ml_ordenes/${orderId}`), { neto: { ...r, calculadoEn: FieldValue.serverTimestamp() } }, { merge: true });
+    await batch.commit();
+    return true;
+}
+
+// Rango [desde, hasta) de fechas 'YYYY-MM-DD' del mes
+function rangoMes(mes) {
+    const [a, m] = mes.split('-').map(Number);
+    const sig = m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
+    return { desde: `${mes}-01`, hasta: `${sig}-01` };
+}
+
+// Resumen del mes por producto. tiempoMax: deja de completar netos pasado ese tiempo (faltan > 0 → volver a pedir).
+export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
+    if (!/^\d{4}-\d{2}$/.test(mes || '')) {
+        mes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit' }).format(new Date());
+    }
+    const inicio = Date.now();
+    const db = barberDb();
+    const { desde, hasta } = rangoMes(mes);
+    // Solo por fecha (sin índice compuesto); las del local se descartan acá
+    const [snap, prodsSnap] = await Promise.all([
+        db.collection(VENTAS).where('fecha', '>=', desde).where('fecha', '<', hasta).get(),
+        db.collection(PRODUCTOS).get()
+    ]);
+    let ventas = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
+
+    // Completar el neto de las órdenes que no lo tienen
+    const sinNeto = [...new Set(ventas.filter(v => v.mlNeto == null && v.mlOrderId).map(v => v.mlOrderId))];
+    let faltan = 0, completadas = 0;
+    for (let i = 0; i < sinNeto.length; i += 4) {
+        if (Date.now() - inicio > tiempoMax) { faltan = sinNeto.length - i; break; }
+        const lote = await Promise.all(sinNeto.slice(i, i + 4).map(id =>
+            guardarNetoOrden(id).catch(e => { console.warn('ganancias ML neto:', id, e.message); return false; })));
+        lote.forEach(ok => ok ? completadas++ : faltan++);
+    }
+    if (completadas) {
+        const again = await db.collection(VENTAS).where('fecha', '>=', desde).where('fecha', '<', hasta).get();
+        ventas = again.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
+    }
+
+    const prods = Object.fromEntries(prodsSnap.docs.map(d => [d.id, d.data()]));
+    const costoActual = id => {
+        const c = prods[id]?.costo;
+        return c === null || c === undefined || c === '' || isNaN(Number(c)) ? null : Number(c);
+    };
+
+    const grupos = {};
+    const totales = { facturado: 0, neto: 0, costo: 0, ganancia: 0, unidades: 0, ventas: new Set(), sinNeto: 0, sinCosto: 0,
+        cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 } };
+    for (const v of ventas) {
+        const clave = v.productoId || `ml:${v.mlItemId || v.producto}`;
+        const g = grupos[clave] ||= {
+            clave, productoId: v.productoId || null, nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto),
+            costoActual: v.productoId ? costoActual(v.productoId) : null,
+            unidades: 0, facturado: 0, neto: 0, costo: 0, ganancia: 0, ventas: 0, sinNeto: 0, sinCosto: 0
+        };
+        const cant = Number(v.cantidad) || 0, facturado = Number(v.total) || 0;
+        const cu = v.costoUnit != null ? Number(v.costoUnit) : g.costoActual;
+        g.unidades += cant; g.facturado += facturado; g.ventas++;
+        totales.unidades += cant; totales.facturado += facturado; totales.ventas.add(v.mlOrderId || v.id);
+        if (v.mlNeto == null) { g.sinNeto++; totales.sinNeto++; continue; }
+        g.neto += v.mlNeto; totales.neto += v.mlNeto;
+        Object.keys(totales.cargos).forEach(k => { totales.cargos[k] += Number(v.mlCargos?.[k]) || 0; });
+        if (cu == null) { g.sinCosto++; totales.sinCosto++; continue; }
+        g.costo += cu * cant; g.ganancia += v.mlNeto - cu * cant;
+        totales.costo += cu * cant; totales.ganancia += v.mlNeto - cu * cant;
+    }
+    // Una fila por venta (orden de ML) con su desglose, la más nueva primero
+    const porOrden = {};
+    for (const v of ventas) {
+        const k = v.mlOrderId || v.id;
+        const o = porOrden[k] ||= { orden: v.mlOrderId || null, fecha: v.fecha, hora: v.creadoEn?.toMillis?.() || 0, items: [],
+            facturado: 0, neto: null, cargos: { comision: 0, envio: 0, impuestos: 0, otros: 0 }, costo: 0, sinCosto: false };
+        const cant = Number(v.cantidad) || 0;
+        const cu = v.costoUnit != null ? Number(v.costoUnit) : (v.productoId ? costoActual(v.productoId) : null);
+        o.items.push({ nombre: v.productoId ? (prods[v.productoId]?.name || v.producto) : (v.mlTitulo || v.producto), cantidad: cant });
+        o.facturado += Number(v.total) || 0;
+        if (v.mlNeto != null) {
+            o.neto = (o.neto || 0) + v.mlNeto;
+            Object.keys(o.cargos).forEach(c => { o.cargos[c] += Number(v.mlCargos?.[c]) || 0; });
+        }
+        if (cu == null) o.sinCosto = true; else o.costo += cu * cant;
+    }
+    const detalle = Object.values(porOrden).map(o => ({
+        ...o, facturado: r2(o.facturado), neto: o.neto == null ? null : r2(o.neto), costo: r2(o.costo),
+        cargos: Object.fromEntries(Object.entries(o.cargos).map(([k, v]) => [k, r2(v)])),
+        ganancia: o.neto == null || o.sinCosto ? null : r2(o.neto - o.costo)
+    })).sort((a, b) => b.fecha.localeCompare(a.fecha) || b.hora - a.hora);
+
+    const filas = Object.values(grupos).map(g => ({ ...g, facturado: r2(g.facturado), neto: r2(g.neto), costo: r2(g.costo), ganancia: r2(g.ganancia) }))
+        .sort((a, b) => b.facturado - a.facturado);
+    return {
+        mes, faltan, filas, ventas: detalle,
+        totales: { ...totales, ventas: totales.ventas.size, facturado: r2(totales.facturado), neto: r2(totales.neto), costo: r2(totales.costo),
+            ganancia: r2(totales.ganancia), cargos: Object.fromEntries(Object.entries(totales.cargos).map(([k, v]) => [k, r2(v)])) }
+    };
+}
+
+// Costo de compra de un producto del local (null lo borra)
+export async function guardarCosto(productoId, costo) {
+    const id = String(productoId || '');
+    if (!id || id.includes('/')) throw new Error('Producto inválido');
+    const valor = costo === null || costo === '' ? null : Math.round(Number(costo) * 100) / 100;
+    if (valor !== null && (!isFinite(valor) || valor < 0)) throw new Error('Costo inválido');
+    const ref = barberDb().doc(`${PRODUCTOS}/${id}`);
+    if (!(await ref.get()).exists) throw new Error('Ese producto no existe');
+    await ref.update({ costo: valor });
+    return { productoId: id, costo: valor };
+}

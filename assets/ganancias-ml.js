@@ -1,0 +1,213 @@
+// Pantalla "Ganancias ML" de recepcionista y anotar (solo dueños de SB): de cada venta de MercadoLibre, cuánto se
+// facturó, cuánto se llevó ML (comisión, envío, impuestos/retenciones) y cuánto quedó de verdad (lo que deposita
+// MercadoPago); con el costo de compra de cada producto, la ganancia. Arriba el desglose del total del mes.
+// Datos: tienda/lib/gananciasML.js vía /api/ml?action=ganancias|costo (el servidor vuelve a chequear que sea dueño).
+
+const API = 'https://tienda.sbbarber.com.ar/api/ml';
+let auth = null;
+let mes = null;          // 'YYYY-MM'
+let datos = null;
+let vista = 'ventas';    // 'ventas' | 'productos'
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const $ = id => document.getElementById(id);
+const plata = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(Number(n) || 0)).toLocaleString('es-AR');
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const mesActual = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', year: 'numeric', month: '2-digit' }).format(new Date());
+const nombreMes = m => { const [a, n] = m.split('-').map(Number); return `${MESES[n - 1]} ${a}`; };
+const moverMes = (m, d) => { let [a, n] = m.split('-').map(Number); n += d; if (n < 1) { n = 12; a--; } if (n > 12) { n = 1; a++; } return `${a}-${String(n).padStart(2, '0')}`; };
+const fechaCorta = f => f ? f.split('-').slice(1).reverse().join('/') : '';
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+
+export function initGananciasML(c) {
+    auth = c.auth;
+    if ($('gml-modal')) return;
+    const m = document.createElement('div');
+    m.id = 'gml-modal';
+    m.className = 'fixed inset-0 bg-black/75 backdrop-blur-md z-[80] hidden flex-col justify-end md:justify-center';
+    m.innerHTML = `
+      <div class="bg-zinc-950 md:rounded-3xl md:max-w-lg md:mx-auto w-full border-t md:border border-white/10 pt-3 pb-8 px-5 shadow-2xl rounded-t-3xl max-h-[92vh] flex flex-col">
+        <div class="w-10 h-1 bg-white/20 rounded-full mx-auto mb-5 md:hidden flex-shrink-0"></div>
+        <div class="flex justify-between items-center mb-3 flex-shrink-0">
+          <div class="min-w-0">
+            <h2 class="text-xl font-extrabold text-white tracking-tight">Ganancias MercadoLibre</h2>
+            <p class="text-[11px] text-gray-500 mt-0.5">Lo que facturaste y lo que realmente te quedó</p>
+          </div>
+          <button type="button" data-g="cerrar" class="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center text-gray-400 hover:bg-white/15 transition active:scale-90 flex-shrink-0" aria-label="Cerrar">
+            <i class="fas fa-times text-sm"></i>
+          </button>
+        </div>
+        <div class="flex items-center justify-between mb-3 flex-shrink-0">
+          <button type="button" data-g="mes" data-d="-1" class="w-9 h-9 rounded-xl bg-white/5 border border-white/10 text-gray-300 active:scale-90"><i class="fas fa-chevron-left text-xs"></i></button>
+          <span id="gml-mes" class="text-sm font-bold text-white capitalize"></span>
+          <button type="button" data-g="mes" data-d="1" class="w-9 h-9 rounded-xl bg-white/5 border border-white/10 text-gray-300 active:scale-90 disabled:opacity-30"><i class="fas fa-chevron-right text-xs"></i></button>
+        </div>
+        <div id="gml-cuerpo" class="overflow-y-auto flex-1 space-y-4 -mx-1 px-1"></div>
+      </div>`;
+    document.body.appendChild(m);
+    m.addEventListener('click', e => {
+        if (e.target === m) return cerrar();
+        const b = e.target.closest('[data-g]');
+        if (!b) return;
+        const a = b.dataset.g;
+        if (a === 'cerrar') cerrar();
+        else if (a === 'mes') { mes = moverMes(mes, Number(b.dataset.d)); cargar(); }
+        else if (a === 'vista') { vista = b.dataset.v; pintar(); }
+        else if (a === 'recargar') cargar();
+        else if (a === 'costo') editarCosto(b);
+    });
+    m.addEventListener('submit', e => {
+        e.preventDefault();
+        if (e.target.dataset.costo) guardarCosto(e.target);
+    });
+}
+
+export function abrirGananciasML() {
+    mes = mes || mesActual();
+    const m = $('gml-modal');
+    m.classList.remove('hidden'); m.classList.add('flex');
+    cargar();
+}
+function cerrar() { const m = $('gml-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
+async function pedir(qs, body) {
+    const token = await auth.currentUser.getIdToken();
+    const r = await fetch(`${API}?${qs}`, body
+        ? { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { headers: { Authorization: `Bearer ${token}` } });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Error ${r.status}`);
+    return r.json();
+}
+
+async function cargar() {
+    $('gml-mes').textContent = nombreMes(mes);
+    $('gml-modal').querySelector('[data-d="1"]').disabled = mes >= mesActual();
+    const cuerpo = $('gml-cuerpo');
+    cuerpo.innerHTML = '<p class="text-sm text-gray-500 py-6 text-center"><i class="fas fa-circle-notch fa-spin mr-2"></i>Calculando… (la primera vez de cada mes tarda un poco: se consulta cada venta en MercadoPago)</p>';
+    const pedido = mes;
+    try {
+        const d = await pedir(`action=ganancias&mes=${mes}`);
+        if (pedido !== mes) return;
+        datos = d;
+        pintar();
+    } catch (e) {
+        cuerpo.innerHTML = `<p class="text-sm text-red-400 py-6 text-center">No se pudo cargar: ${esc(e.message)}</p>
+          <button type="button" data-g="recargar" class="w-full p-3 rounded-xl bg-white/5 border border-white/10 text-sm font-bold text-white">Reintentar</button>`;
+    }
+}
+
+// Renglón del desglose: etiqueta a la izquierda, monto a la derecha
+const renglon = (txt, monto, clase = 'text-gray-300', extra = '') =>
+    `<div class="flex justify-between items-baseline gap-3 ${extra}"><span class="${clase}">${txt}</span><span class="${clase} tabular-nums">${monto}</span></div>`;
+
+function desgloseTotal(t) {
+    const c = t.cargos;
+    const descontado = c.comision + c.envio + c.impuestos + c.otros;
+    const conNeto = t.facturado - (t.sinNetoFacturado || 0);
+    return `<div class="rounded-2xl border border-white/10 bg-white/[.03] p-4 text-sm space-y-1.5">
+        <div class="flex justify-between items-center mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500">Desglose del total</span>
+          <span class="text-[11px] text-gray-500">${t.ventas} venta${t.ventas === 1 ? '' : 's'} · ${t.unidades} u.</span>
+        </div>
+        ${renglon('Facturado', plata(t.facturado), 'text-white font-bold')}
+        ${renglon('Comisión de MercadoLibre', '−' + plata(c.comision), 'text-red-300')}
+        ${c.envio ? renglon('Envíos a tu cargo', '−' + plata(c.envio), 'text-red-300') : ''}
+        ${renglon('Impuestos y retenciones', '−' + plata(c.impuestos), 'text-red-300')}
+        ${c.otros ? renglon('Otros cargos de MP', '−' + plata(c.otros), 'text-red-300') : ''}
+        ${renglon('Te quedó (lo que deposita MP)', plata(t.neto), 'text-emerald-300 font-extrabold text-base', 'pt-2 mt-1 border-t border-white/10')}
+        <p class="text-[11px] text-gray-500">ML se llevó ${plata(descontado)}: te quedás con el ${pct(t.neto, conNeto)}% de lo facturado.</p>
+        ${t.costo || t.ganancia ? `
+          ${renglon('Costo de los productos', '−' + plata(t.costo), 'text-amber-300', 'pt-2 mt-1 border-t border-white/10')}
+          ${renglon('Ganancia', plata(t.ganancia), (t.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-extrabold text-base')}` : ''}
+        ${t.sinCosto ? `<p class="text-[11px] text-amber-400/80">${t.sinCosto} venta${t.sinCosto === 1 ? '' : 's'} sin costo cargado: no entran en la ganancia. Cargalo en "Por producto".</p>` : ''}
+        ${t.sinNeto ? `<p class="text-[11px] text-gray-500">${t.sinNeto} venta${t.sinNeto === 1 ? '' : 's'} todavía sin datos de MercadoPago (no suman en lo que te quedó).</p>` : ''}
+    </div>`;
+}
+
+function tarjetaVenta(v) {
+    const c = v.cargos;
+    const items = v.items.map(i => `${i.cantidad > 1 ? i.cantidad + '× ' : ''}${esc(i.nombre)}`).join(' + ');
+    const cargos = v.neto == null ? '' : [
+        c.comision ? `Comisión ML −${plata(c.comision)}` : '',
+        c.envio ? `Envío −${plata(c.envio)}` : '',
+        c.impuestos ? `Impuestos −${plata(c.impuestos)}` : '',
+        c.otros ? `Otros −${plata(c.otros)}` : ''
+    ].filter(Boolean);
+    return `<div class="rounded-xl border border-white/10 bg-black/30 p-3">
+        <div class="flex justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-bold text-white">${items}</div>
+            <div class="text-[10px] text-gray-500">${fechaCorta(v.fecha)}${v.orden ? ` · #${esc(v.orden)}` : ''}</div>
+          </div>
+          <div class="text-right flex-shrink-0">
+            <div class="text-[10px] text-gray-500">Facturado</div>
+            <div class="text-sm font-bold text-white tabular-nums">${plata(v.facturado)}</div>
+          </div>
+        </div>
+        ${v.neto == null ? '<p class="text-[11px] text-gray-500 mt-2">Sin datos de MercadoPago todavía</p>' : `
+        <div class="mt-2 pt-2 border-t border-white/5 text-[11px] space-y-0.5">
+          ${cargos.map(t => `<div class="text-red-300/90">${t}</div>`).join('')}
+          ${renglon('Recibiste', `${plata(v.neto)} <span class="text-gray-500 font-normal">(${pct(v.neto, v.facturado)}%)</span>`, 'text-emerald-300 font-bold text-xs')}
+          ${v.ganancia != null && v.costo ? renglon(`Ganancia (costo ${plata(v.costo)})`, plata(v.ganancia), (v.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold text-xs') : ''}
+        </div>`}
+    </div>`;
+}
+
+function tarjetaProducto(p) {
+    const costoBtn = p.productoId
+        ? `<button type="button" data-g="costo" data-id="${esc(p.productoId)}" data-costo="${p.costoActual ?? ''}" class="text-[11px] font-bold px-2 py-1 rounded-md border ${p.costoActual == null ? 'border-amber-500/40 text-amber-300' : 'border-white/15 text-gray-300'}">${p.costoActual == null ? '+ Cargar costo' : `Costo c/u ${plata(p.costoActual)}`}</button>`
+        : '<span class="text-[10px] text-gray-500">Enlazá la publicación a un producto para cargarle el costo</span>';
+    return `<div class="rounded-xl border border-white/10 bg-black/30 p-3 text-[11px]">
+        <div class="flex justify-between gap-3 mb-1.5">
+          <div class="text-xs font-bold text-white min-w-0">${esc(p.nombre)} <span class="text-gray-500 font-normal">× ${p.unidades}</span></div>
+          <div data-caja-costo class="flex-shrink-0">${costoBtn}</div>
+        </div>
+        ${renglon('Facturado', plata(p.facturado))}
+        ${renglon('Te quedó (MP)', plata(p.neto), 'text-emerald-300')}
+        ${p.costo ? renglon('Costo', '−' + plata(p.costo), 'text-amber-300') : ''}
+        ${p.costo ? renglon('Ganancia', plata(p.ganancia), (p.ganancia >= 0 ? 'text-emerald-300' : 'text-red-400') + ' font-bold') : ''}
+        ${p.sinNeto ? `<div class="text-gray-500">${p.sinNeto} sin datos de MP</div>` : ''}
+    </div>`;
+}
+
+function pintar() {
+    const d = datos;
+    const cuerpo = $('gml-cuerpo');
+    if (!d.ventas.length) {
+        cuerpo.innerHTML = '<p class="text-sm text-gray-500 py-8 text-center">No hubo ventas de MercadoLibre este mes.</p>';
+        return;
+    }
+    d.totales.sinNetoFacturado = d.ventas.filter(v => v.neto == null).reduce((t, v) => t + v.facturado, 0);
+    const tab = (v, txt) => `<button type="button" data-g="vista" data-v="${v}" class="flex-1 py-2 rounded-lg text-xs font-bold transition ${vista === v ? 'bg-white text-black' : 'text-gray-400'}">${txt}</button>`;
+    cuerpo.innerHTML = `
+        ${d.faltan ? `<div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 flex justify-between items-center gap-3">
+            <span>Faltan consultar ${d.faltan} venta${d.faltan === 1 ? '' : 's'} en MercadoPago.</span>
+            <button type="button" data-g="recargar" class="font-bold underline flex-shrink-0">Seguir</button></div>` : ''}
+        ${desgloseTotal(d.totales)}
+        <div class="flex gap-1 p-1 rounded-xl bg-white/5 border border-white/10">${tab('ventas', 'Por venta')}${tab('productos', 'Por producto')}</div>
+        <div class="space-y-2">${vista === 'ventas' ? d.ventas.map(tarjetaVenta).join('') : d.filas.map(tarjetaProducto).join('')}</div>
+        <p class="text-[10px] text-gray-600 text-center">"Te quedó" es lo que MercadoPago deposita por la venta. Las retenciones de IIBB se pueden recuperar solo si estás en Convenio Multilateral (ver Facturas ARCA).</p>`;
+}
+
+function editarCosto(b) {
+    const caja = b.closest('[data-caja-costo]');
+    caja.innerHTML = `<form data-costo="${esc(b.dataset.id)}" class="flex items-center gap-1">
+        <input name="costo" type="number" inputmode="decimal" min="0" step="any" value="${esc(b.dataset.costo)}" placeholder="Costo c/u" data-scan="nativo"
+          class="w-24 px-2 py-1 rounded-md bg-black/60 border border-white/20 text-white text-xs outline-none focus:border-white/50">
+        <button class="px-2 py-1 rounded-md bg-white text-black text-xs font-bold"><i class="fas fa-check"></i></button>
+    </form>`;
+    caja.querySelector('input').focus();
+}
+
+async function guardarCosto(form) {
+    const btn = form.querySelector('button');
+    const valor = form.elements.costo.value.trim();
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    try {
+        await pedir('action=costo', { productoId: form.dataset.costo, costo: valor === '' ? null : Number(valor) });
+        await cargar();
+    } catch (e) {
+        alert('No se pudo guardar el costo: ' + e.message);
+        btn.disabled = false; btn.innerHTML = '<i class="fas fa-check"></i>';
+    }
+}

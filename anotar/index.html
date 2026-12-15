@@ -362,9 +362,14 @@
                     <span class="text-[10px] text-indigo-400 font-medium">+ / − suman o restan 1 · tocá el número para fijarlo</span>
                 </div>
             </div>
-            <button onclick="window.iniciarScanCarga()" class="flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-white text-black active:scale-95 transition flex-shrink-0">
-                <i class="fas fa-barcode"></i> Escanear
-            </button>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <button id="btn-ganancias-ml" onclick="window.abrirGananciasML()" class="hidden items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-yellow-400/15 border border-yellow-400/30 text-yellow-300 active:scale-95 transition" title="Ganancias de MercadoLibre">
+                    <i class="fas fa-sack-dollar"></i> ML
+                </button>
+                <button onclick="window.iniciarScanCarga()" class="flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-xl bg-white text-black active:scale-95 transition">
+                    <i class="fas fa-barcode"></i> Escanear
+                </button>
+            </div>
         </header>
         <div class="px-4 pt-3 pb-2 space-y-2 border-b border-white/5">
             <div class="relative">
@@ -1149,6 +1154,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
+import { initGananciasML, abrirGananciasML } from "../assets/ganancias-ml.js?v=g1"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1340,6 +1346,13 @@ function init() {
                 admin: ADMINS.includes(user.email), barberia: BARBERIA_ID, plataforma, actualizado: serverTimestamp()
             }));
             checkUpdatesBadge();
+            // Ganancias ML (assets/ganancias-ml.js): solo los dueños, en SB (la cuenta de ML es de SB)
+            if(ES_SB && acceso.dueno){
+                initGananciasML({ auth });
+                window.abrirGananciasML = abrirGananciasML;
+                document.getElementById('btn-ganancias-ml').classList.remove('hidden');
+                document.getElementById('btn-ganancias-ml').classList.add('flex');
+            }
             if(ADMINS.includes(user.email)){
                 document.getElementById('admin-settings-btn').classList.remove('hidden');
                 document.getElementById('stock-fab').classList.remove('hidden');
