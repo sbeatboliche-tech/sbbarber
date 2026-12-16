@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /recepcionista/
+Disallow: /anotar/
+Disallow: /panel/
+Disallow: /edicion/
+Disallow: /vendedores/
+Disallow: /estadisticas/
+Disallow: /pantalla/
+
+Sitemap: https://sbbarber.com.ar/sitemap.xml
+Sitemap: https://tienda.sbbarber.com.ar/sitemap.xml
