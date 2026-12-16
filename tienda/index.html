@@ -1424,7 +1424,7 @@ async function buscarHop() {
         let mismos = pts.filter(p => p[3] === cp);
         if (!mismos.length) { const n = +cp; let mejor = Infinity; pts.forEach(p => { const d = Math.abs(+p[3] - n); if (d < mejor) mejor = d; }); mismos = pts.filter(p => Math.abs(+p[3] - n) === mejor); }
         const la = mismos.reduce((a, p) => a + p[4], 0) / mismos.length, lo = mismos.reduce((a, p) => a + p[5], 0) / mismos.length;
-        lista = _hopCercanos(pts, la, lo);
+        lista = _hopCercanos(pts, la, lo).map(x => ({ p: x.p, d: null })); // la distancia al centro del CP confunde
     } else {
         const pal = _hopNorm(q).split(/\s+/).filter(Boolean);
         lista = pts.filter(p => { const t = _hopNorm(p[1] + ' ' + p[2] + ' ' + p[3]); return pal.every(w => t.includes(w)); }).slice(0, 8).map(p => ({ p, d: null }));
