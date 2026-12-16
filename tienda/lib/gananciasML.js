@@ -117,6 +117,13 @@ export async function netoDeOrden(order) {
         mp.envioComprador += Number(p.shipping_cost ?? pago.shipping_amount) || 0;
         mp.extra += Math.max(0, dep - (items - suma - devuelto));   // lo depositado de más sobre el producto (envío pagado por el comprador)
     }
+    // Recién pagada, MP a veces todavía no le descontó al pago la comisión de ML (pasó el 16/12/2026 con la orden
+    // 2000020253055422: "te quedó" el 97% y la ganancia salió el doble). Si el pago no trae ningún cargo de comisión
+    // pero la orden sí tiene costo por venta (sale_fee, por unidad), se resta ese, para no contar la comisión como ganancia.
+    if (!cargos.comision) {
+        const comisionOrden = (order.order_items || []).reduce((t, oi) => t + (Number(oi.sale_fee) || 0) * (Number(oi.quantity) || 0), 0);
+        if (comisionOrden > 0) { cargos.comision += comisionOrden; neto -= comisionOrden; }
+    }
     const tipoEnvio = order.shipping?.id
         ? await mlFetch(`/shipments/${order.shipping.id}`).then(x => x.logistic_type || x.logistic?.type || null).catch(() => null) : null;
     // Flex: lo que pagó el comprador por el envío y vino en el depósito se saca del neto del producto

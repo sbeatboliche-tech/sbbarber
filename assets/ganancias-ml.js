@@ -293,6 +293,15 @@ const COSTOS_REFERENCIA = [
     [/spray/i, 4250],
     [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
 ];
+// Costo de un producto del local para costoDe de recepcionista y anotar: el cargado a mano o, si no tiene, el de
+// referencia por el nombre DEL PRODUCTO (como el servidor), no por el de la venta: las ventas viejas de ML se guardaron
+// con el título de la publicación ("Desinfectante Everest", "After shave Original Celeste") y no coincidían.
+export function costoDeProductoLocal(prod, nombreBase) {
+    const c = prod?.costo;
+    if (c != null && c !== '' && !isNaN(Number(c))) return Number(c);
+    const nombre = String(prod?.name || nombreBase || '');
+    return nombre ? COSTOS_REFERENCIA.find(([re]) => re.test(nombre))?.[1] ?? null : null;
+}
 const costoRecien = {};   // productoId → costo recién cargado acá (hasta que llegue por el listener de productos)
 function costoUnitDe(v, costoDe) {
     if (v.costoUnit != null) return Number(v.costoUnit);
