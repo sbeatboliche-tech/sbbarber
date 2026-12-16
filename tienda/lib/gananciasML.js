@@ -86,7 +86,7 @@ export function kitsVendidos(filas) {
 }
 
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
-export const CALCULO = 2;
+export const CALCULO = 3;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez
 
 // Neto y cargos de una orden de ML. null si algún pago no se pudo leer (se reintenta la próxima vez).
 // En Flex, si el comprador pagó el envío, esa plata viene adentro del depósito de MP: se separa (envioCobrado) para que
@@ -124,8 +124,8 @@ export async function netoDeOrden(order) {
         const comisionOrden = (order.order_items || []).reduce((t, oi) => t + (Number(oi.sale_fee) || 0) * (Number(oi.quantity) || 0), 0);
         if (comisionOrden > 0) { cargos.comision += comisionOrden; neto -= comisionOrden; }
     }
-    const tipoEnvio = order.shipping?.id
-        ? await mlFetch(`/shipments/${order.shipping.id}`).then(x => x.logistic_type || x.logistic?.type || null).catch(() => null) : null;
+    const envio = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
+    const tipoEnvio = envio ? (envio.logistic_type || envio.logistic?.type || null) : null;
     // Flex: lo que pagó el comprador por el envío y vino en el depósito se saca del neto del producto
     let envioCobrado = 0;
     if (tipoEnvio === 'self_service' && mp.envioComprador > 0) {
@@ -142,6 +142,8 @@ export async function netoDeOrden(order) {
     return {
         neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])),
         logistica: tipoEnvio, envioCobrado: r2(envioCobrado),
+        // Carrito: ML arma una orden por producto pero un solo envío; el envío "es" de la orden que figura en él
+        envioId: order.shipping?.id ? String(order.shipping.id) : null, envioOrden: envio?.order_id ? String(envio.order_id) : null,
         mp: Object.fromEntries(Object.entries(mp).map(([k, v]) => [k, r2(v)]))
     };
 }
@@ -150,7 +152,7 @@ export async function netoDeOrden(order) {
 // si no, la tarifa de ML de la zona) − lo que cobra la logística. null si no es Flex o falta la tarifa.
 export function flexDe(v) {
     const f = v.mlFlex;
-    if (!f || f.logistica == null) return null;
+    if (!f || f.logistica == null || v.mlEnvioDe) return null;   // mlEnvioDe: el envío del carrito está en otra orden
     const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
     if (paga == null) return null;
     return { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
@@ -162,7 +164,7 @@ export function flexDe(v) {
 export const EMPAQUE = 120, PUNTO_DESPACHO = 180;
 const SE_DESPACHA = ['self_service', 'xd_drop_off', 'cross_docking', 'drop_off'];
 export function envioDe(v) {
-    if (!/^ml-\d+-0$/.test(v.id || '') || !SE_DESPACHA.includes(v.mlLogistica)) return null;
+    if (!/^ml-\d+-0$/.test(v.id || '') || !SE_DESPACHA.includes(v.mlLogistica) || v.mlEnvioDe) return null;
     const punto = v.mlLogistica === 'self_service' ? 0 : PUNTO_DESPACHO;
     return { empaque: EMPAQUE, punto, neto: punto - EMPAQUE };
 }
@@ -177,6 +179,8 @@ export async function guardarNetoOrden(orderId, order = null) {
     const r = await netoDeOrden(order);
     if (!r) throw new Error('La venta no tiene un pago aprobado en MercadoPago');
     const total = filas.docs.reduce((t, d) => t + (Number(d.data().total) || 0), 0);
+    // Carrito: si el envío figura a nombre de otra orden, el Flex, el embalaje y el punto de despacho van solo en esa
+    const envioDe = r.envioOrden && r.envioOrden !== String(orderId) ? r.envioOrden : null;
     const batch = db.batch();
     filas.docs.forEach(d => {
         const parte = total ? (Number(d.data().total) || 0) / total : 1 / filas.size;
@@ -186,6 +190,9 @@ export async function guardarNetoOrden(orderId, order = null) {
             mlCargos: Object.fromEntries(Object.entries(r.cargos).map(([k, v]) => [k, r2(v * parte)])),
             mlLogistica: r.logistica || null,
             mlCalc: CALCULO,
+            mlEnvioId: r.envioId || null,
+            mlEnvioDe: envioDe,
+            ...(envioDe ? { mlFlex: FieldValue.delete() } : {}),
             // el envío es de la orden: va solo en la primera fila (como mlFlex)
             ...(primeraFila ? { mlEnvioCobrado: r.envioCobrado, mlPago: r.mp } : {})
         });
@@ -194,7 +201,7 @@ export async function guardarNetoOrden(orderId, order = null) {
     // Si ya salió, la zona sale de la marca del envío; si no, de la dirección del comprador (estimado: true hasta que
     // lib/mlFlex.js lo anota al despacharse con la misma cuenta).
     const primera = filas.docs.find(d => d.id === `ml-${orderId}-0`);
-    if (primera && !primera.data().mlFlex && order.shipping?.id) {
+    if (primera && !envioDe && !primera.data().mlFlex && order.shipping?.id) {
         const zonasDoc = (await db.doc('flex_config/zonas').get()).data()?.zonas;
         const zonas = Array.isArray(zonasDoc) ? zonasDoc : [];
         const marca = (await db.doc(`ml_flex/${order.shipping.id}`).get()).data();

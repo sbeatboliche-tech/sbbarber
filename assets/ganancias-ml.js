@@ -266,12 +266,12 @@ async function enviarNetos() {
     if (netoCola.size) enviarNetos();
 }
 
-const CALCULO = 2;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+const CALCULO = 3;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
 
 // Diferencia del envío Flex (igual que flexDe del servidor): lo que entró por el envío − la logística
 function flexDe(v) {
     const f = v.mlFlex;
-    if (!f || f.logistica == null) return null;
+    if (!f || f.logistica == null || v.mlEnvioDe) return null;   // mlEnvioDe: el envío del carrito está en otra orden
     const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
     return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
 }
@@ -281,7 +281,7 @@ function flexDe(v) {
 const EMPAQUE = 120, PUNTO_DESPACHO = 180;
 const SE_DESPACHA = ['self_service', 'xd_drop_off', 'cross_docking', 'drop_off'];
 function envioDe(v) {
-    if (!/^ml-\d+-0$/.test(v.id || '') || !SE_DESPACHA.includes(v.mlLogistica)) return null;
+    if (!/^ml-\d+-0$/.test(v.id || '') || !SE_DESPACHA.includes(v.mlLogistica) || v.mlEnvioDe) return null;
     const punto = v.mlLogistica === 'self_service' ? 0 : PUNTO_DESPACHO;
     return { empaque: EMPAQUE, punto, neto: punto - EMPAQUE };
 }
@@ -336,7 +336,36 @@ export function agruparKitsML(ventas) {
         if (!grupos[m[1]]) salida.push(grupos[m[1]] = { __linea: m[1], filas: [] });
         grupos[m[1]].filas.push(v);
     }
-    return salida.map(x => x.__linea ? unirKit(x.__linea, x.filas) : x);
+    return agruparEnvios(salida.map(x => x.__linea ? unirKit(x.__linea, x.filas) : x));
+}
+// Carrito de ML: el comprador lleva varios productos, ML arma una orden por cada uno pero sale UN solo envío
+// (mismo mlEnvioId). En las listas va como una sola venta: "3 productos · 1 envío: A + B + C", con un solo Flex.
+function agruparEnvios(items) {
+    const salida = [], grupos = {};
+    for (const v of items) {
+        const id = v.canal === 'ml' && (v.mlEnvioId || v.filasKit?.[0]?.mlEnvioId);
+        if (!id) { salida.push(v); continue; }
+        if (!grupos[id]) salida.push(grupos[id] = { __envio: id, items: [] });
+        grupos[id].items.push(v);
+    }
+    return salida.map(x => x.__envio ? unirEnvio(x.items) : x);
+}
+function unirEnvio(items) {
+    if (items.length < 2) return items[0];
+    const lider = items.find(v => !v.mlEnvioDe && /^ml-\d+-0$/.test(v.id || '')) || items[0];
+    const suma = c => items.reduce((t, v) => t + (Number(v[c]) || 0), 0);
+    return {
+        ...lider,
+        producto: `${items.length} productos · 1 envío: ${items.map(v => v.producto).join(' + ')}`,
+        cantidad: suma('cantidad'),
+        total: suma('total'),
+        mlNeto: items.every(v => v.mlNeto != null) ? suma('mlNeto') : null,
+        mlCalc: items.every(v => v.mlCalc === CALCULO) ? CALCULO : null,
+        mlFlex: lider.mlFlex || null,
+        mlKit: false,
+        mlEnvioGrupo: true,
+        filasKit: items.flatMap(v => v.filasKit || [v])
+    };
 }
 // Nombre corto del kit: "Kit x3 Aftershave" (unidades por kit + la palabra que comparten sus productos).
 // Si los productos no comparten nombre (ej. aftershave + spray), queda el título de la publicación.
@@ -464,7 +493,8 @@ export function gananciaML(v, { costoDe } = {}) {
         const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
         if (motivo) return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(motivo)}">
             <span class="block text-xs font-bold text-gray-400">sin datos</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
-        pedirNeto(v.mlOrderId);
+        // kit o carrito agrupado: se piden todas sus órdenes que falten
+        new Set((v.filasKit || [v]).filter(f => f.mlNeto == null || f.mlCalc !== CALCULO).map(f => f.mlOrderId)).forEach(o => o && pedirNeto(o));
         return `<span class="text-right leading-tight"><span class="block text-xs text-gray-400"><i class="fas fa-circle-notch fa-spin text-[10px]"></i></span><span class="block text-[9px] text-gray-500">calculando</span></span>`;
     }
     const g = gananciaValor(v, { costoDe });
@@ -486,8 +516,8 @@ export function gananciaML(v, { costoDe } = {}) {
     // "producto" ya tiene restado el embalaje; el punto de despacho (envíos de ML) va aparte como el Flex
     const env = (v.filasKit || [v]).map(envioDe).find(Boolean);
     const punto = env?.punto || 0;
-    const detalle = fx ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
-        : punto ? `${v.mlKit ? 'kit' : 'producto'} ${plata(g - punto)} · punto +${plata(punto)}`
+    const detalle = fx ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
+        : punto ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - punto)} · punto +${plata(punto)}`
         : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
         <span class="block text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${g >= 0 ? '+' : ''}${plata(g)}</span>
