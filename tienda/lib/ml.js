@@ -299,7 +299,9 @@ export async function sincronizarStock(ids = null) {
             const conVariante = filas.filter(f => f.variationId);
             // Se lee antes de escribir para dejar anotado qué va a quedar en ML (ver stockCambiadoEnML): así el aviso
             // de "publicación modificada" que dispara este mismo PUT no se confunde con un cambio hecho a mano en ML.
-            const item = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations`);
+            const item = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations,status`);
+            // Publicación finalizada o inactiva (ML no deja tocarle el stock): no vende, se saltea sin marcar error.
+            if (['closed', 'inactive'].includes(item.status)) continue;
             let destino; // [{ varId, available }] lo que va a quedar
             if (conVariante.length) {
                 const variations = (item.variations || []).map(v => {
