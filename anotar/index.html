@@ -2920,6 +2920,7 @@ document.querySelector('button[onclick="window.setPeriod(\'historial\',this)"]')
 // ---- STOCK DE PRODUCTOS ----
 const PATH_PRODUCTOS = ruta('productos_barber');
 let stockProductosData = {};
+let ultimaFirmaCostos = '';   // costos de los productos con los que se dibujó la ganancia de las ventas
 let stockProductosLoaded = false;
 let currentStockMov = null;
 
@@ -2954,6 +2955,13 @@ function listenToStockProductos() {
         snap.docs.forEach(d => { stockProductosData[d.id] = { id: d.id, ...d.data() }; });
         stockProductosLoaded = true;
         rebuildProductosBarber();
+        // La ganancia de las ventas usa el costo de cada producto: si llegaron o cambiaron costos, se redibujan las
+        // ventas (si no, las que se dibujaron antes de que cargaran los productos quedaban en "cargar costo")
+        const firmaCostos = Object.entries(stockProductosData).map(([id, p]) => id + ':' + (p.costo ?? '') + ':' + (p.name || '')).join('|');
+        if (firmaCostos !== ultimaFirmaCostos) {
+            ultimaFirmaCostos = firmaCostos;
+            render(); if (!document.getElementById('gastos-view').classList.contains('hidden')) renderVentasHistorial();
+        }
         if (!document.getElementById('stock-productos-view').classList.contains('hidden')) {
             renderStockProductos();
         }

@@ -1944,6 +1944,7 @@ const GASTOS_CATS = [
 let app, auth, db, currentUser;
 let allCuts = [], allStock = [], allVentas = [], allTurnos = [], allGastos = [], allConteos = [], allMlDespachos = [], allPickitDespachos = [];
 let productoStock = {};
+let ultimaFirmaCostos = '';   // costos de los productos con los que se dibujó la ganancia de las ventas
 let currentMovement = null, currentProductoMovement = null, salidaTipo = 'venta', drinkSalidaTipo = 'venta';
 let newItemPhoto = null, editItemPhoto = null, editItemId = null, editPhotoCollection = null;
 let newProductoPhoto = null;
@@ -3622,6 +3623,10 @@ async function listenToProductos() {
         PRODUCTOS_BARBER = [...baseProds, ...customProds];
         productosCargados = true;
         renderProductoStock();
+        // La ganancia de las ventas usa el costo de cada producto: si llegaron o cambiaron costos, se redibujan las
+        // ventas (si no, las que se dibujaron antes de que cargaran los productos quedaban en "cargar costo")
+        const firmaCostos = Object.entries(productoStock).map(([id, p]) => id + ':' + (p.costo ?? '') + ':' + (p.name || '')).join('|');
+        if (firmaCostos !== ultimaFirmaCostos) { ultimaFirmaCostos = firmaCostos; renderVentas(); renderSalesHistory(); }
         if (!document.getElementById('ventas-modal').classList.contains('hidden')) renderProductosGrid();
         if (esVisible('codigo-producto-modal')) renderCodigosProducto();
         if (scanCarga) renderScanCarga();
