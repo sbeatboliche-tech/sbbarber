@@ -425,6 +425,13 @@
         .wa-fab svg { width:29px; height:29px; fill:#fff; display:block; pointer-events:none; }
         @media(max-width:640px){ .wa-fab { bottom:86px; width:50px; height:50px; } .wa-fab svg { width:26px; height:26px; } }
 
+        /* Lista de productos del pie (la escribe scripts/tienda-seo-productos.mjs; para Google y para el que baja hasta el final) */
+        .footer-productos { max-width:720px; margin:8px auto 26px; padding-top:22px; border-top:1px solid rgba(0,0,0,.08); }
+        .footer-productos h2 { font-size:13px; font-weight:800; letter-spacing:.02em; margin-bottom:6px; }
+        .footer-productos p { font-size:11.5px; color:var(--g500); margin-bottom:12px; }
+        .footer-productos ul { list-style:none; display:flex; flex-wrap:wrap; justify-content:center; gap:6px 14px; }
+        .footer-productos a { font-size:11.5px; color:var(--g400); text-decoration:none; }
+        .footer-productos a:hover { color:var(--ink); text-decoration:underline; }
         /* Footer con prueba social */
         .footer-stars { color:#d4af37; letter-spacing:3px; font-size:15px; margin-bottom:6px; }
         .footer-review { display:inline-block; font-size:12px; font-weight:700; color:var(--g400); text-decoration:none; border-bottom:1px solid var(--g800); padding-bottom:2px; transition:color .2s, border-color .2s; }
@@ -2182,6 +2189,27 @@ function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }); }
 
 <!-- TIENDA FOOTER -->
 <footer class="tienda-footer">
+    <!-- SEO-PRODUCTOS -->
+    <nav class="footer-productos" aria-label="Productos de la tienda">
+        <h2>Tienda SB Barber · Insumos de barbería</h2>
+        <p>Productos profesionales de barbería con envío a todo el país y retiro gratis en Dávila 951, CABA.</p>
+        <ul>
+        <li><a href="/p/aftershave-original-black-1785530263418">Aftershave Original Black</a></li>
+        <li><a href="/p/alfombra-everest-profesional-30-cm-45-cm-negro-1785876303879">Alfombra Antideslizante Everest 30 Cm 45 Cm Negro</a></li>
+        <li><a href="/p/alfombra-engomada-antideslizante-1789200523254">Alfombra Engomada Antideslizante</a></li>
+        <li><a href="/p/cepillo-andis-naranja-1789857902735">Cepillo Andis naranja</a></li>
+        <li><a href="/p/cepillo-andis-violeta-1789857950823">Cepillo Andis Violeta</a></li>
+        <li><a href="/p/navaja-profesional-everest-negro-1785876371776">Navaja Profesional Everest Negro</a></li>
+        <li><a href="/p/polvo-texturizador">Polvo Texturizador Opcion</a></li>
+        <li><a href="/p/pomada-brillante">Pomada Brillante</a></li>
+        <li><a href="/p/pomada-cera-original-black-matte-50ml-1789199331644">Pomada Cera Original Black Matte 50ml</a></li>
+        <li><a href="/p/pomada-mate">Pomada Mate</a></li>
+        <li><a href="/p/quita-pelo-con-talquera-1788910279164">Quita Pelo con talquera</a></li>
+        <li><a href="/p/set-de-peines-profesionales-x10-con-estuche-1797115483599">Set de Peines Profesionales x10 con Estuche</a></li>
+        <li><a href="/p/desinfectante-everest-5-en-1-1788563040800">Spray Desinfectante Everest 5 en 1</a></li>
+        </ul>
+    </nav>
+    <!-- /SEO-PRODUCTOS -->
     <div class="footer-stars">★★★★★</div>
     <a class="footer-review" href="https://g.page/r/CYjlyyErmrYQEBM/review" target="_blank" rel="noopener">Dejanos tu reseña en Google</a>
     <div class="footer-meta">
