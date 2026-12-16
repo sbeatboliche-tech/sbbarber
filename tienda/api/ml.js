@@ -166,6 +166,21 @@ export default async function handler(req, res) {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
+            case 'envio': {
+                // Diagnóstico (solo dueños): el envío de una orden tal como lo devuelve ML, con sus costos
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const orden = String(req.query.orden || '').replace(/\D/g, '');
+                if (!orden) return res.status(400).json({ error: 'Falta la orden' });
+                const o = await mlFetch(`/orders/${orden}`);
+                const id = o.shipping?.id;
+                if (!id) return res.json({ orden, sinEnvio: true });
+                const [envio, costos, costosNuevo] = await Promise.all([
+                    mlFetch(`/shipments/${id}`).catch(e => ({ error: e.message })),
+                    mlFetch(`/shipments/${id}/costs`).catch(e => ({ error: e.message })),
+                    mlFetch(`/shipments/${id}/costs?x-format-new=true`).catch(e => ({ error: e.message }))
+                ]);
+                return res.json({ orden, envioId: id, pack: o.pack_id || null, tags: o.tags, envio: { logistic_type: envio.logistic_type, status: envio.status, mode: envio.mode, shipping_option: envio.shipping_option, base_cost: envio.base_cost, cost_components: envio.cost_components, order_cost: envio.order_cost }, costos, costosNuevo });
+            }
             case 'neto': {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
