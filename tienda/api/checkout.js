@@ -79,7 +79,8 @@ export default async function handler(req, res) {
             id: i.id,
             title: i.name,
             quantity: qty,
-            unit_price: realPrice,
+            // Retiro en el local: 10% OFF también pagando con MP (mismo redondeo por unidad que la tienda)
+            unit_price: (shipping?.mode || 'pickup') === 'pickup' ? Math.round(realPrice * 0.9) : realPrice,
             currency_id: 'ARS'
         });
     }
