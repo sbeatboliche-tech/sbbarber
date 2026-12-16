@@ -432,6 +432,7 @@ function revisarFlexPendiente() {
 }
 
 export function etiquetaFlex(v) {
+    if (v.mlEnvioDe) return '';   // carrito: el Flex va en la venta que lleva el envío
     if (v.canal === 'ml' && !v.mlFlex && v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')) revisarFlexPendiente();
     if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
