@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Edición de videos · SB BARBER</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #0a0a0a; color: #e8e8e8; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; padding: 24px; }
+    .caja { width: 100%; max-width: 440px; text-align: center; }
+    h1 { font-size: 15px; letter-spacing: .22em; text-transform: uppercase; margin: 0 0 6px; }
+    .sub { color: #8a8a8a; font-size: 13px; margin-bottom: 28px; }
+    .estado { font-size: 13px; color: #a3a3a3; margin-bottom: 18px; min-height: 18px; }
+    a.boton { display: block; padding: 15px; background: #e8e8e8; color: #0a0a0a; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 13px; text-decoration: none; }
+    .ayuda { display: none; margin-top: 22px; text-align: left; font-size: 13px; line-height: 1.6; color: #bdbdbd; border: 1px solid rgba(255,255,255,.12); padding: 14px 16px; }
+    .ayuda b { color: #fff; }
+</style>
+</head>
+<body>
+<!-- El editor del video de las teles corre en la compu del local (video-tele/servidor.mjs, http://localhost:3940/edicion):
+     arma el video con Chrome y ffmpeg, así que no puede vivir en GitHub Pages. Esta página es el acceso fácil:
+     si el menú está abierto en esta compu, entra solo; si no, explica cómo abrirlo. -->
+<div class="caja">
+    <h1>SB BARBER</h1>
+    <div class="sub">Edición del video de las teles</div>
+    <div class="estado" id="estado">Buscando el editor en esta compu…</div>
+    <a class="boton" id="abrir" href="http://localhost:3940/edicion">Abrir editor</a>
+    <div class="ayuda" id="ayuda">
+        El editor no está abierto en esta compu. Para abrirlo:<br>
+        1. Doble clic en el ícono <b>"Crear video Instagram"</b> del Escritorio<br>
+        &nbsp;&nbsp;&nbsp;(o en <b>video-tele/abrir-menu.bat</b> de la carpeta sbbarbergit).<br>
+        2. Se abre solo en el navegador. Si no, volvé a esta página y tocá <b>Abrir editor</b>.<br><br>
+        Funciona solo en la compu del local: ahí están los videos y el programa que los arma.
+    </div>
+</div>
+<script>
+    const EDITOR = 'http://localhost:3940/edicion';
+    const ayuda = () => {
+        document.getElementById('estado').textContent = 'No encontré el editor abierto.';
+        document.getElementById('ayuda').style.display = 'block';
+    };
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 2500);
+    fetch('http://localhost:3940/edicion', { mode: 'no-cors', signal: ctrl.signal })
+        .then(() => { clearTimeout(t); document.getElementById('estado').textContent = 'Abriendo el editor…'; location.href = EDITOR; })
+        .catch(() => { clearTimeout(t); ayuda(); });
+</script>
+</body>
+</html>
