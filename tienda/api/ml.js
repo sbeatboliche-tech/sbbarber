@@ -24,7 +24,7 @@ import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/con
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
-import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio } from '../lib/ml.js';
+import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo } from '../lib/ml.js';
 
 const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
 
@@ -80,6 +80,11 @@ export default async function handler(req, res) {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños pueden cambiar precios de ML' });
                 return res.json(await cambiarPrecio(req.body?.itemId, req.body?.precio));
+            case 'tipo':
+                // Clásica / Premium de una publicación ({itemId} consulta, {itemId, tipo} cambia). Solo dueños.
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños pueden cambiar publicaciones de ML' });
+                return res.json(await cambiarTipo(req.body?.itemId, req.body?.tipo));
             case 'flex':
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 // {dias} para traer envíos más viejos a pedido (botón del panel); por defecto los últimos 10 días

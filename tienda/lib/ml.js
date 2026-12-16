@@ -122,14 +122,14 @@ export async function listarPublicaciones() {
     // ("Resource deprecated - client no longer allowed to consume this resource", visto el 04/12/2026).
     for (let i = 0; i < ids.length; i += 8) {
         const lote = await Promise.all(ids.slice(i, i + 8).map(id =>
-            mlFetch(`/items/${id}?attributes=id,title,price,available_quantity,thumbnail,variations,status,listing_type_id,sold_quantity,catalog_listing,catalog_product_id,user_product_id,item_relations`)
+            mlFetch(`/items/${id}?attributes=id,title,price,available_quantity,thumbnail,variations,status,listing_type_id,sold_quantity,catalog_listing,catalog_product_id,user_product_id,item_relations,shipping`)
                 .then(body => ({ code: 200, body }))
                 .catch(e => { console.warn('ML item:', id, e.message); return { code: 500 }; })));
         for (const { code, body: it } of lote) {
             if (code !== 200 || !it) continue;
             const base = { itemId: it.id, title: it.title, thumbnail: it.thumbnail, status: it.status, precio: Number(it.price) || 0,
                 tipo: it.listing_type_id || null, vendidas: it.sold_quantity ?? null, catalogo: !!it.catalog_listing,
-                catalogoId: it.catalog_product_id || null, userProductId: it.user_product_id || null };
+                catalogoId: it.catalog_product_id || null, userProductId: it.user_product_id || null, envioGratis: !!it.shipping?.free_shipping };
             if (Array.isArray(it.variations) && it.variations.length) {
                 for (const v of it.variations) {
                     const nombre = (v.attribute_combinations || []).map(a => a.value_name).filter(Boolean).join(' / ');
@@ -170,6 +170,25 @@ export async function cambiarPrecio(itemId, precio) {
         : { price: precio };
     const r = await mlFetch(path, { method: 'PUT', body });
     return { itemId, precio: Number(r.price) || precio };
+}
+
+// Tipo de publicación (gold_special = Clásica, gold_pro = Premium con cuotas). Sin tipo solo consulta:
+// devuelve el actual, si tiene envío gratis y a qué tipos se puede pasar.
+const TIPOS = ['gold_special', 'gold_pro'];
+export async function cambiarTipo(itemId, tipo) {
+    itemId = String(itemId || '');
+    if (!ITEM_ID_RE.test(itemId)) throw new Error('Publicación inválida');
+    const path = `/items/${encodeURIComponent(itemId)}`;
+    const it = await mlFetch(`${path}?attributes=id,listing_type_id,price,shipping,status`);
+    const actual = { itemId, tipo: it.listing_type_id, precio: it.price, envioGratis: !!it.shipping?.free_shipping, status: it.status };
+    if (!tipo) {
+        const mejoras = await mlFetch(`${path}/available_upgrades`).catch(e => ({ error: e.message }));
+        return { ...actual, mejoras: Array.isArray(mejoras) ? mejoras.map(m => m.id) : mejoras };
+    }
+    if (!TIPOS.includes(tipo)) throw new Error('Tipo inválido');
+    if (tipo === actual.tipo) return actual;
+    await mlFetch(`${path}/listing_type`, { method: 'POST', body: { id: tipo } });
+    return cambiarTipo(itemId);
 }
 
 // Los enlaces los escribe el cliente (cualquier usuario logueado puede), así que se validan antes de
