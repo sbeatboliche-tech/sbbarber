@@ -585,7 +585,7 @@
 <!-- BENEFICIOS / CONFIANZA -->
 <div class="benefits reveal" style="animation-delay:.22s">
     <div class="benefit"><svg viewBox="0 0 24 24"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg><span>Envío a todo el país</span></div>
-    <div class="benefit"><svg viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg><span>Retiro gratis + 10% OFF en el local</span></div>
+    <div class="benefit"><svg viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg><span>Retiro gratis en el local</span></div>
     <div class="benefit"><svg viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg><span>Productos originales</span></div>
 </div>
 
@@ -648,7 +648,7 @@
             <span class="cart-total-label">Total</span>
             <span id="cart-total" class="cart-total-value">$0</span>
         </div>
-        <div style="font-size:11.5px;color:#a3a3a3;text-align:center;line-height:1.6;margin-bottom:10px;">💸 <b style="color:#4ade80;">10% OFF</b> por transferencia o retirando en el local · Retiro <b style="color:#4ade80;">gratis</b><br>Compra en 3 pasos rápidos, sin crear cuenta</div>
+        <div style="font-size:11.5px;color:#a3a3a3;text-align:center;line-height:1.6;margin-bottom:10px;">💸 <b style="color:#4ade80;">10% OFF</b> pagando por transferencia · Retiro en local <b style="color:#4ade80;">gratis</b><br>Compra en 3 pasos rápidos, sin crear cuenta</div>
         <button class="btn-checkout" onclick="openCheckout()">Comprar ahora</button>
     </div>
 </div>
@@ -687,7 +687,7 @@
                 <div class="ship-options">
                     <button id="ship-pickup" class="ship-opt active" onclick="setShipping('pickup')">
                         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>
-                        <span>Retiro en local <b style="color:#4ade80;">gratis · 10% OFF</b></span>
+                        <span>Retiro en local <b style="color:#4ade80;">gratis</b></span>
                     </button>
                     <button id="ship-delivery" class="ship-opt" onclick="setShipping('delivery')">
                         <svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
@@ -699,7 +699,7 @@
                     </button>
                 </div>
                 <div id="shipping-detail" class="co-card">
-                    <span id="shipping-detail-text">📍 <strong>Dávila 951, Parque Chacabuco</strong><br><span class="ship-sub">Mar–Sáb 11:00–19:30 · <strong>Gratis y 10% OFF</strong></span></span>
+                    <span id="shipping-detail-text">📍 <strong>Dávila 951, Parque Chacabuco</strong><br><span class="ship-sub">Mar–Sáb 11:00–19:30 · <strong>Gratis</strong></span></span>
                     <div id="delivery-fields" style="display:none;">
                         <div style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);margin-bottom:10px;">
                             <span style="font-size:16px;line-height:1.2;">📦</span>
@@ -814,9 +814,8 @@ const PRODUCTS = [
 ];
 
 const TRANSFER_DISCOUNT = 0.10;
-// 10% OFF pagando por transferencia o retirando en el local (también con MercadoPago). Por unidad, igual que
-// api/checkout.js, para que el total que se ve sea el que cobra MP.
-function hayDescuento(){ return activeTab==='transfer' || shippingMode==='pickup'; }
+// 10% OFF pagando por transferencia (calculado por unidad).
+function hayDescuento(){ return activeTab==='transfer'; }
 function montoDescuento(){ return hayDescuento() ? cart.reduce((s,i)=>s+(i.price-Math.round(i.price*(1-TRANSFER_DISCOUNT)))*i.qty,0) : 0; }
 // Bloque de precio compartido por card de producto, card de kit y modal de detalle.
 // El precio grande y en verde es el de transferencia (el más barato) — es el que
@@ -1897,7 +1896,7 @@ function renderSummary() {
     if (shippingMode === 'hop') pintarInfoHop();
     const base=getTotal(), final=getFinalTotal();
     const discountAmt = montoDescuento();
-    const discRow = discountAmt>0 ? `<div class="summary-item"><span class="summary-key" style="color:#4ade80;">Descuento ${activeTab==='transfer'?'transferencia':'retiro en local'} (10%)</span><span style="font-weight:700;flex-shrink:0;color:#4ade80;">− $${discountAmt.toLocaleString('es-AR')}</span></div>` : '';
+    const discRow = discountAmt>0 ? `<div class="summary-item"><span class="summary-key" style="color:#4ade80;">Descuento transferencia (10%)</span><span style="font-weight:700;flex-shrink:0;color:#4ade80;">− $${discountAmt.toLocaleString('es-AR')}</span></div>` : '';
     const freeShip = qualifiesFreeShip();
     const shipValue = freeShip
         ? '<span style="color:#4ade80">Gratis</span>'
