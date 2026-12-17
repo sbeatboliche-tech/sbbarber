@@ -26,7 +26,7 @@ import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
-import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo } from '../lib/ml.js';
+import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
 
 const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
 
@@ -55,7 +55,7 @@ export default async function handler(req, res) {
                 if (cuenta && OWNERS.includes(user.email)) {
                     try {
                         const app = await mlFetch(`/applications/${encodeURIComponent(process.env.ML_CLIENT_ID)}`);
-                        avisos = Object.fromEntries(Object.entries(app).filter(([k]) => /notification|topic/i.test(k)));
+                        avisos = Object.fromEntries(Object.entries(app).filter(([k]) => /notification|topic|scope|permission|feature/i.test(k)));
                     } catch (e) { avisos = { error: String(e.message).slice(0, 200) }; }
                 }
                 return res.json({ conectado: !!cuenta, nickname: cuenta?.nickname || null, ...(avisos ? { avisos } : {}) });
@@ -188,6 +188,30 @@ export default async function handler(req, res) {
                 // POST con reparar=1: las procesa. Lo pide recepcionista/anotar al abrir (assets/ganancias-ml.js).
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await auditarVentasML({ dias: req.query.dias, reparar: req.method === 'POST' && !!req.query.reparar }));
+            case 'subir-facturas': {
+                // (solo dueños) Sube a ML las facturas ya emitidas que no se pudieron adjuntar a la venta (hasta 15 por llamada;
+                // la app de ML necesita el permiso de Facturación). Devuelve cuántas quedan.
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const db = barberDb();
+                const pend = (await db.collection(FACTURAS).where('estado', '==', 'emitida').get()).docs
+                    .filter(d => !d.data().mlSubida?.ok && !d.data().homologacion && d.data().packId);
+                const resultados = [];
+                for (const d of pend.slice(0, 15)) {
+                    const fa = d.data();
+                    try {
+                        const nombre = `Factura-C-${String(fa.ptoVta).padStart(5, '0')}-${String(fa.nro).padStart(8, '0')}.pdf`;
+                        await subirDocumentoFiscal(fa.packId, await facturaPdf(fa), nombre);
+                        await d.ref.set({ mlSubida: { ok: true, en: new Date() } }, { merge: true });
+                        resultados.push({ id: d.id, ok: true });
+                    } catch (e) {
+                        await d.ref.set({ mlSubida: { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
+                        resultados.push({ id: d.id, ok: false, error: String(e.message).slice(0, 200) });
+                        if (/UNAUTHORIZED|forbidden|403/i.test(e.message)) break;   // sin permiso fallan todas: no insistir
+                    }
+                }
+                return res.json({ pendientes: pend.length - resultados.filter(r => r.ok).length, resultados });
+            }
             case 'reprocesar': {
                 // (solo dueños) Vuelve a pasar ventas por el mismo proceso del webhook (registra la venta, descuenta stock,
                 // factura si falta; todo idempotente por ml_ordenes y arca_facturas). Para las que no entraron (ver auditar).
