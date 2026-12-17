@@ -8,9 +8,23 @@
 //     gratis desde FREE_SHIP_THRESHOLD (sobre el subtotal sin descuento) o si algún producto tiene envío gratis
 //   - transferencia: 10% de descuento por unidad, redondeado como en el navegador
 // Si se cambia algo de esto en index.html hay que cambiarlo acá (y al revés).
-import { fetchFirestoreDoc } from './firestore.js';
+
+// Como fetchFirestoreDoc pero sin "fallar abierto": null solo si el documento no existe (404); cualquier otro error
+// corta el pedido (si no, un error de red podía hacer que se cobre el precio base en vez del del admin).
+const DOCS = 'https://firestore.googleapis.com/v1/projects/sbbarbertienda/databases/(default)/documents';
+async function leerDoc(ruta) {
+    const r = await fetch(`${DOCS}/${ruta}`);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('No pudimos confirmar los precios. Probá de nuevo en un momento.');
+    const d = await r.json();
+    const dec = v => v.stringValue ?? (v.integerValue !== undefined ? Number(v.integerValue) : v.doubleValue ?? v.booleanValue
+        ?? (v.mapValue ? Object.fromEntries(Object.entries(v.mapValue.fields || {}).map(([k, x]) => [k, dec(x)])) : v.arrayValue ? (v.arrayValue.values || []).map(dec) : null));
+    return Object.fromEntries(Object.entries(d.fields || {}).map(([k, v]) => [k, dec(v)]));
+}
 
 // Precios de PRODUCTS en tienda/index.html (hoy todos están pisados por productos del admin)
+const BASE_NOMBRES = { 'polvo-texturizador': 'Polvo Texturizador 15gr', 'pomada-mate': 'Pomada Mate 90gr', 'pomada-brillante': 'Pomada Brillante 50gr', 'polvo-texturizador-black': 'Polvo Texturizador Original Black 5gr', 'capa-everest': 'Capa de Corte Everest' };
+
 export const BASE_PRICES = {
     'polvo-texturizador': 12000,
     'pomada-mate': 12000,
@@ -32,19 +46,19 @@ export async function productoTienda(id) {
     if (!id || id.length > 200 || id.includes('/')) return null;
     const enc = encodeURIComponent(id);
     const [custom, kit, cfg] = await Promise.all([
-        fetchFirestoreDoc(`tienda_productos_custom/${enc}`),
-        fetchFirestoreDoc(`tienda_kits_custom/${enc}`),
-        fetchFirestoreDoc(`tienda_productos/${enc}`)
+        leerDoc(`tienda_productos_custom/${enc}`),
+        leerDoc(`tienda_kits_custom/${enc}`),
+        leerDoc(`tienda_productos/${enc}`)
     ]);
     if (custom) {
         if (custom.hidden || num(custom.price) == null) return null;
-        return { precio: num(custom.price), envioGratis: !!custom.freeShipping, nombre: custom.name || '' };
+        return { precio: num(custom.price), envioGratis: !!custom.freeShipping, nombre: custom.name || '', variantes: Array.isArray(custom.variantes) ? custom.variantes.map(String) : null };
     }
     if (kit) {
         if (kit.hidden || num(kit.price) == null) return null;
         return { precio: num(kit.price), envioGratis: !!kit.freeShipping, nombre: kit.name || '' };
     }
-    if (BASE_PRICES[id] != null && !(cfg && cfg.hidden)) return { precio: BASE_PRICES[id], envioGratis: false, nombre: cfg?.name || '' };
+    if (BASE_PRICES[id] != null && !(cfg && cfg.hidden)) return { precio: BASE_PRICES[id], envioGratis: false, nombre: cfg?.name || BASE_NOMBRES[id] };
     return null;
 }
 
@@ -69,7 +83,12 @@ export async function calcularPedido(items, shipping, { transferencia = false } 
         if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 100) throw new Error(`Cantidad inválida para ${i?.id}`);
         const p = await productoTienda(i.id);
         if (!p) throw new Error(`Producto inválido: ${i?.id}`);
-        filas.push({ id: String(i.id), nombre: String(i.name || p.nombre || i.id).slice(0, 150), precio: p.precio, cantidad, variante: String(i.variant || '').slice(0, 60), envioGratis: p.envioGratis });
+        // Nombre del servidor (no el que manda el navegador); el color solo si es uno de los del producto
+        let variante = String(i.variant || '').slice(0, 60);
+        if (p.variantes && p.variantes.length && !p.variantes.includes(variante)) throw new Error(`Elegí una opción válida de ${p.nombre || i.id}`);
+        if (!p.variantes || !p.variantes.length) variante = '';
+        const nombre = `${p.nombre || i.id}${variante ? ' ' + variante : ''}`.slice(0, 150);
+        filas.push({ id: String(i.id), nombre, precio: p.precio, cantidad, variante, envioGratis: p.envioGratis });
     }
     const subtotal = filas.reduce((s, f) => s + f.precio * f.cantidad, 0);
     const descuento = transferencia
@@ -80,7 +99,7 @@ export async function calcularPedido(items, shipping, { transferencia = false } 
     const envioGratis = filas.some(f => f.envioGratis) || subtotal >= FREE_SHIP_THRESHOLD;
     let envio = 0;
     if (modo !== 'pickup' && !envioGratis) {
-        const cfg = (await fetchFirestoreDoc('tienda_config/envios')) || {};
+        const cfg = (await leerDoc('tienda_config/envios')) || {};
         if (modo === 'hop') envio = num(cfg.HOP) > 0 ? num(cfg.HOP) : HOP_RATE;
         else {
             const zona = zonaEnvio(shipping);
