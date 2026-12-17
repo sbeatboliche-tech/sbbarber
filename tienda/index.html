@@ -1980,18 +1980,24 @@ async function submitCheckout() {
             const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,orderId,shipping})});
             const data=await res.json();
             if(!res.ok||!data.init_point) throw new Error(data.error||'Error al procesar el pago');
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:getFinalTotal(),status:'pendiente_pago',metodoPago:'mercadopago'});
+            // El total y el envío salen del servidor (lib/precioTienda.js), no de lo que calculó este navegador
+            const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
+            if (data.envio != null) shipping.cost = Number(data.envio);
+            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:totalReal,status:'pendiente_pago',metodoPago:'mercadopago'});
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             window.location.href=data.init_point;
         } else {
             const base=getTotal();
             const discountAmt=montoDescuento();
             const res=await fetch('/api/notify-transfer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,orderId,total:getFinalTotal(),discount:discountAmt,shipping})});
-            if(!res.ok) throw new Error('Error al confirmar el pedido');
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:getFinalTotal(),discount:discountAmt,status:'pendiente_transferencia',metodoPago:'transferencia'});
+            const data=await res.json().catch(()=>({}));
+            if(!res.ok) throw new Error(data.error||'Error al confirmar el pedido');
+            const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
+            if (data.envio != null) shipping.cost = Number(data.envio);
+            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:totalReal,discount:data.descuento!=null?Number(data.descuento):discountAmt,status:'pendiente_transferencia',metodoPago:'transferencia'});
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             cart=[];saveCart();updateCartUI();
-            window.location.href=`/gracias.html?order=${orderId}&status=transfer&shipping=${shippingMode}&total=${getFinalTotal()}`;
+            window.location.href=`/gracias.html?order=${orderId}&status=transfer&shipping=${shippingMode}&total=${totalReal}`;
         }
     } catch(err) {
         errEl.textContent=err.message||'Hubo un error. Intentá de nuevo.';

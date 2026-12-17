@@ -1,58 +1,9 @@
 import { writeFirestoreDoc } from '../lib/firestore.js';
+import { calcularPedido } from '../lib/precioTienda.js';
 
-const FIRESTORE_PROJECT_ID = 'sb-barber-6dc16';
-const FIRESTORE_API_KEY = 'AIzaSyAXUQmV19Z0VNbOlrrk_IcMc2GKQZ8yk7w';
-
-// Precio real de los 10 productos base (tal como están hoy en tienda/index.html y
-// tienda/admin.html — no se editan desde Firestore). Si cambia un precio ahí, hay que
-// actualizarlo también acá para que el checkout no rechace el producto.
-const BASE_PRICES = {
-    'polvo-texturizador': 12000,
-    'pomada-mate': 12000,
-    'pomada-brillante': 12000,
-    'polvo-texturizador-black': 10000,
-    'aftershave-celeste-black': 10900,
-    'aftershave-violeta-black': 10200,
-    'quita-pelo-lujo': 6900,
-    'peine-toniguy': 3900,
-    'capa-everest': 17000,
-    'desinfectante-everest': 10200
-};
-
-function decodeFirestoreValue(v) {
-    if (!v) return null;
-    if (v.integerValue !== undefined) return Number(v.integerValue);
-    if (v.doubleValue !== undefined) return Number(v.doubleValue);
-    if (v.stringValue !== undefined) return v.stringValue;
-    if (v.booleanValue !== undefined) return v.booleanValue;
-    return null;
-}
-
-async function fetchFirestorePrice(collection, id) {
-    try {
-        const url = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(id)}?key=${FIRESTORE_API_KEY}`;
-        const res = await fetch(url);
-        if (!res.ok) return null;
-        const data = await res.json();
-        const price = data.fields?.price ? decodeFirestoreValue(data.fields.price) : null;
-        return price != null ? Number(price) : null;
-    } catch (e) {
-        return null;
-    }
-}
-
-// Nunca confiar en el precio que manda el navegador: se resuelve acá el precio real
-// (Firestore primero — ahí puede haber un override incluso para un id de la base, como
-// cuando el admin lo "oculta" o edita — y recién si no hay nada ahí se usa BASE_PRICES).
-async function resolveRealPrice(id) {
-    const customPrice = await fetchFirestorePrice('tienda_productos_custom', id);
-    if (customPrice != null) return customPrice;
-    const kitPrice = await fetchFirestorePrice('tienda_kits_custom', id);
-    if (kitPrice != null) return kitPrice;
-    if (BASE_PRICES[id] != null) return BASE_PRICES[id];
-    return null;
-}
-
+// Precio, envío y total se calculan en el servidor (lib/precioTienda.js): antes el checkout leía los precios de
+// otro proyecto de Firebase (sb-barber-6dc16, el de la barbería) y MercadoPago cobraba más que lo que mostraba la tienda,
+// y el costo del envío lo mandaba el navegador.
 export default async function handler(req, res) {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
@@ -67,32 +18,22 @@ export default async function handler(req, res) {
 
     const baseUrl = process.env.STORE_URL || 'https://tienda.sbbarber.com.ar';
 
-    const mpItems = [];
-    for (const i of items) {
-        const qty = Number(i.quantity);
-        if (!qty || qty < 1) return res.status(400).json({ error: `Cantidad inválida para ${i.id}` });
-        const realPrice = await resolveRealPrice(i.id);
-        if (realPrice == null) {
-            return res.status(400).json({ error: `Producto inválido: ${i.id}` });
-        }
-        mpItems.push({
-            id: i.id,
-            title: i.name,
-            quantity: qty,
-            unit_price: realPrice,
-            currency_id: 'ARS'
-        });
-    }
-    const shippingCost = Number(shipping?.cost || 0);
+    if (!/^[\w-]{1,80}$/.test(String(orderId || ''))) return res.status(400).json({ error: 'Pedido inválido' });
+    let pedido;
+    try { pedido = await calcularPedido(items, shipping); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+    const mpItems = pedido.items.map(f => ({ id: f.id, title: f.nombre, quantity: f.cantidad, unit_price: f.precio, currency_id: 'ARS' }));
+    const shippingCost = pedido.envio;
     if (shippingCost > 0) {
         mpItems.push({
             id: 'envio',
-            title: 'Envío a domicilio',
+            title: pedido.modo === 'hop' ? 'Envío Andreani a Punto HOP' : 'Envío a domicilio',
             quantity: 1,
             unit_price: shippingCost,
             currency_id: 'ARS'
         });
     }
+    const envioGuardado = shipping ? { ...shipping, cost: shippingCost } : null;
 
     const orderTotal = mpItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
 
@@ -116,13 +57,13 @@ export default async function handler(req, res) {
             buyer_name: buyer.name,
             buyer_email: buyer.email,
             buyer_phone: buyer.phone || '',
-            items_summary: items.map(i => `${i.quantity}x ${i.name}`).join(', '),
+            items_summary: pedido.items.map(f => `${f.cantidad}x ${f.nombre}`).join(', '),
             total: String(mpItems.reduce((s, i) => s + i.unit_price * i.quantity, 0)),
             shipping_mode: shipping?.mode || 'pickup',
             shipping_address: shipping?.address || '',
             shipping_cost: String(shippingCost),
             // Color/opción de cada item, en el mismo orden que items: el webhook descuenta el stock de esa variante
-            stock_items: JSON.stringify(items.map(i => ({ id: String(i.id), v: String(i.variant || '').slice(0, 60) })))
+            stock_items: JSON.stringify(pedido.items.map(f => ({ id: f.id, v: f.variante })))
         }
     };
 
@@ -132,8 +73,8 @@ export default async function handler(req, res) {
     const total = mpItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
     await writeFirestoreDoc(`tienda_pedidos/${orderId}`, {
         buyer,
-        shipping: shipping || null,
-        items: items.map(i => ({ id: i.id, name: i.name, price: i.price, quantity: Number(i.quantity) })),
+        shipping: envioGuardado,
+        items: pedido.items.map(f => ({ id: f.id, name: f.nombre, price: f.precio, quantity: f.cantidad, variant: f.variante })),
         total,
         status: 'pendiente_pago',
         metodoPago: 'mercadopago',
@@ -151,7 +92,7 @@ export default async function handler(req, res) {
         });
         const data = await mpRes.json();
         if (!mpRes.ok) return res.status(500).json({ error: 'Error MercadoPago', detail: data });
-        res.json({ init_point: data.init_point, id: data.id });
+        res.json({ init_point: data.init_point, id: data.id, total, envio: shippingCost });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Error del servidor' });

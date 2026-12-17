@@ -3,6 +3,7 @@ import { writeFirestoreDoc } from '../lib/firestore.js';
 import { orderLabel, emailShell, itemRows, esc } from '../lib/email.js';
 import { getAdminDb, usuarioTienda, DUENOS_TIENDA } from '../lib/firebaseAdmin.js';
 import { descontarVentaTienda } from '../lib/stockTienda.js';
+import { calcularPedido } from '../lib/precioTienda.js';
 
 // POST ?action=aprobada {orderId} (admin de la tienda, solo dueños): la transferencia ya se cobró →
 // descuenta el stock del local (enlazado a la tienda) y lo copia a ML y a la tienda. Una sola vez por pedido.
@@ -26,8 +27,16 @@ export default async function handler(req, res) {
         catch (e) { console.error('transferencia aprobada:', e); return res.status(500).json({ error: 'No se pudo descontar el stock' }); }
     }
 
-    const { items, buyer, orderId, total, discount, shipping } = req.body;
-    const ship = shipping || { mode: 'pickup', address: '', cost: 0 };
+    const { items: itemsCliente, buyer, orderId, shipping } = req.body || {};
+    if (!buyer?.name || !/^[\w-]{1,80}$/.test(String(orderId || ''))) return res.status(400).json({ error: 'Faltan datos' });
+    // Precio, descuento, envío y total los calcula el servidor (lib/precioTienda.js): el mail con "Total a recibir"
+    // y el monto que se le pide al comprador no pueden salir de lo que mande el navegador.
+    let pedido;
+    try { pedido = await calcularPedido(itemsCliente, shipping, { transferencia: true }); }
+    catch (e) { return res.status(400).json({ error: e.message }); }
+    const items = pedido.items.map(f => ({ id: f.id, name: f.nombre, price: f.precio, quantity: f.cantidad, variant: f.variante }));
+    const total = pedido.total, discount = pedido.descuento;
+    const ship = { ...(shipping || { mode: 'pickup', address: '' }), cost: pedido.envio };
 
     // Registrar el pedido acá (servidor) además de en el navegador del comprador: si el
     // guardado del cliente falla (red, bloqueador de contenido), el pedido igual queda
@@ -35,7 +44,7 @@ export default async function handler(req, res) {
     await writeFirestoreDoc(`tienda_pedidos/${orderId}`, {
         buyer,
         shipping: ship,
-        items: (items || []).map(i => ({ id: i.id, name: i.name, price: i.price, quantity: Number(i.quantity), variant: String(i.variant || '').slice(0, 60) })),
+        items,
         total,
         discount: discount || 0,
         status: 'pendiente_transferencia',
@@ -65,7 +74,7 @@ export default async function handler(req, res) {
             });
         }
 
-        res.status(200).json({ ok: true });
+        res.status(200).json({ ok: true, total, descuento: discount, envio: pedido.envio });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Error al enviar notificación' });

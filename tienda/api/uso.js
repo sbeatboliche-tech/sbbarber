@@ -14,6 +14,7 @@ import backupHandler from '../lib/backup.js';
 import { altaUsuario, bajaUsuario, crearBarberia, eliminarMiCuenta } from '../lib/usuarios.js';
 import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas } from '../lib/suscripciones.js';
 import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
+import { auditarVentasML } from '../lib/mlAuditoria.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -80,6 +81,11 @@ async function cronSuscripciones(req, res) {
     try {
         const r = await revisarTodas();
         console.log('cron suscripciones:', JSON.stringify(r));   // el detalle queda en los logs de Vercel, no en la respuesta
+        // Ventas de ML de los últimos 3 días que no entraron (aviso de ML perdido): se registran igual aunque nadie abra la app
+        try {
+            const a = await auditarVentasML({ dias: 3, reparar: true });
+            console.log('cron ML auditar:', a.pagadas, 'pagadas,', a.faltan.length, 'sin registrar,', a.faltan.filter(f => f.reparada).length, 'reparadas');
+        } catch (e) { console.error('cron ML auditar:', e); }
         // Del 2 al 7 de cada mes: cierre (análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
         // si el mes quedó incompleto, lo reintenta al día siguiente). Ver lib/convenio.js.
         const diaAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit' }).format(new Date()));
