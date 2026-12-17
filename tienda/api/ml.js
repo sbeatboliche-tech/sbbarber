@@ -24,7 +24,7 @@ import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/con
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
-import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo } from '../lib/ml.js';
+import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo } from '../lib/ml.js';
 
 const APP_URL = 'https://sbbarber.com.ar/recepcionista/';
 
@@ -180,6 +180,29 @@ export default async function handler(req, res) {
                     mlFetch(`/shipments/${id}/costs?x-format-new=true`).catch(e => ({ error: e.message }))
                 ]);
                 return res.json({ orden, envioId: id, pack: o.pack_id || null, tags: o.tags, envio: { logistic_type: envio.logistic_type, status: envio.status, mode: envio.mode, shipping_option: envio.shipping_option, base_cost: envio.base_cost, cost_components: envio.cost_components, order_cost: envio.order_cost }, costos, costosNuevo });
+            }
+            case 'auditar': {
+                // (solo dueños) Ventas pagadas de ML de los últimos días que no quedaron en ventas_productos, con la marca de ml_ordenes
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const dias = Math.min(31, Math.max(1, Number(req.query.dias) || 7));
+                const { userId } = await getAccessToken();
+                const desde = new Date(Date.now() - dias * 864e5).toISOString().replace('Z', '-00:00');
+                const ordenes = [];
+                for (let offset = 0; offset < 1000; offset += 50) {
+                    const q = new URLSearchParams({ seller: String(userId), 'order.date_created.from': desde, sort: 'date_desc', limit: '50', offset: String(offset) });
+                    const r = await mlFetch(`/orders/search?${q}`);
+                    ordenes.push(...(r.results || []));
+                    if ((r.results || []).length < 50) break;
+                }
+                const db = barberDb();
+                const faltan = [];
+                for (const o of ordenes.filter(o => o.status === 'paid')) {
+                    const filas = await db.collection('ventas_productos').where('mlOrderId', '==', String(o.id)).limit(1).get();
+                    if (!filas.empty) continue;
+                    const marca = await db.doc(`ml_ordenes/${o.id}`).get();
+                    faltan.push({ orden: String(o.id), fecha: o.date_closed || o.date_created, pack: o.pack_id || null, items: (o.order_items || []).map(i => `${i.quantity}x ${i.item?.title}`), marca: marca.exists ? marca.data() : null });
+                }
+                return res.json({ dias, pagadas: ordenes.filter(o => o.status === 'paid').length, faltan });
             }
             case 'neto': {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
