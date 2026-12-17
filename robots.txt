@@ -7,6 +7,7 @@ Disallow: /edicion/
 Disallow: /vendedores/
 Disallow: /estadisticas/
 Disallow: /pantalla/
+Disallow: /ig/
 
 Sitemap: https://sbbarber.com.ar/sitemap.xml
 Sitemap: https://tienda.sbbarber.com.ar/sitemap.xml
