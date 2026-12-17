@@ -21,6 +21,7 @@ const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
 
 export function initGananciasML(c) {
     auth = c.auth;
+    revisarVentasPerdidas();
     if ($('gml-modal')) return;
     const m = document.createElement('div');
     m.id = 'gml-modal';
@@ -69,6 +70,22 @@ export function abrirGananciasML() {
     cargar();
 }
 function cerrar() { const m = $('gml-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+
+// Si el aviso de ML de una venta se perdió (o se cortó), la venta no entra a ventas_productos ni descuenta stock.
+// Al abrir la app (cada 20 min como mucho) el servidor busca las ventas pagadas de los últimos 3 días sin registrar y
+// las pasa por el mismo proceso del webhook (/api/ml?action=auditar&reparar=1; idempotente). El listener trae las filas.
+async function revisarVentasPerdidas() {
+    try {
+        const ultima = Number(localStorage.getItem('sb_ml_auditar') || 0);
+        if (Date.now() - ultima < 20 * 60 * 1000) return;
+        localStorage.setItem('sb_ml_auditar', String(Date.now()));
+        for (let i = 0; i < 20 && !auth?.currentUser; i++) await new Promise(r => setTimeout(r, 500));
+        if (!auth?.currentUser) return;
+        const r = await pedir('action=auditar&reparar=1&dias=3', {});
+        const n = (r.faltan || []).filter(f => f.reparada).length;
+        if (n) console.log('Ventas de ML recuperadas:', n);
+    } catch (e) { console.warn('Revisar ventas ML:', e.message); }
+}
 
 async function pedir(qs, body) {
     const token = await auth.currentUser.getIdToken();

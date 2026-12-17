@@ -183,7 +183,9 @@ export default async function handler(req, res) {
                 return res.json({ orden, envioId: id, pack: o.pack_id || null, tags: o.tags, envio: { logistic_type: envio.logistic_type, status: envio.status, mode: envio.mode, shipping_option: envio.shipping_option, base_cost: envio.base_cost, cost_components: envio.cost_components, order_cost: envio.order_cost }, costos, costosNuevo });
             }
             case 'auditar': {
-                // (solo dueños) Ventas pagadas de ML de los últimos días que no quedaron en ventas_productos, con la marca de ml_ordenes
+                // (solo dueños) Ventas pagadas de ML de los últimos días que no quedaron en ventas_productos, con la marca de ml_ordenes.
+                // POST con reparar=1: las que no tienen marca (el webhook nunca las procesó: el aviso de ML se perdió o se cortó)
+                // pasan por el mismo proceso del webhook. Lo pide recepcionista/anotar al abrir (assets/ganancias-ml.js).
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 const dias = Math.min(31, Math.max(1, Number(req.query.dias) || 7));
                 const { userId } = await getAccessToken();
@@ -202,6 +204,14 @@ export default async function handler(req, res) {
                     if (!filas.empty) continue;
                     const marca = await db.doc(`ml_ordenes/${o.id}`).get();
                     faltan.push({ orden: String(o.id), fecha: o.date_closed || o.date_created, pack: o.pack_id || null, items: (o.order_items || []).map(i => `${i.quantity}x ${i.item?.title}`), marca: marca.exists ? marca.data() : null });
+                }
+                if (req.method === 'POST' && req.query.reparar) {
+                    const cuenta = await getCuenta();
+                    for (const f of faltan.filter(f => !f.marca).slice(0, 10)) {
+                        try { await procesarOrden(f.orden, cuenta?.userId); f.reparada = (await db.doc(`ml_ordenes/${f.orden}`).get()).exists; }
+                        catch (e) { console.error('ML auditar:', f.orden, e); f.error = String(e.message).slice(0, 200); }
+                    }
+                    if (faltan.some(f => f.reparada)) console.log('ML auditar: reparadas', faltan.filter(f => f.reparada).map(f => f.orden).join(','));
                 }
                 return res.json({ dias, pagadas: ordenes.filter(o => o.status === 'paid').length, faltan });
             }
