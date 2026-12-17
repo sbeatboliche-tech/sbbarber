@@ -74,7 +74,7 @@ export default async function handler(req, res) {
             });
         }
 
-        res.status(200).json({ ok: true, total, descuento: discount, envio: pedido.envio });
+        res.status(200).json({ ok: true, total, descuento: discount, envio: pedido.envio, items });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Error al enviar notificación' });

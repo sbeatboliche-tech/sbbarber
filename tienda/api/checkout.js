@@ -70,11 +70,12 @@ export default async function handler(req, res) {
     // Registrar el pedido acá (servidor), antes de mandar al comprador a MercadoPago: si se
     // guardara solo desde el navegador, la redirección a MercadoPago puede cortar ese fetch
     // a mitad de camino y el pedido queda sin registrar (ver saveOrder en index.html).
+    const itemsPedido = pedido.items.map(f => ({ id: f.id, name: f.nombre, price: f.precio, quantity: f.cantidad, variant: f.variante }));
     const total = mpItems.reduce((s, i) => s + i.unit_price * i.quantity, 0);
     await writeFirestoreDoc(`tienda_pedidos/${orderId}`, {
         buyer,
         shipping: envioGuardado,
-        items: pedido.items.map(f => ({ id: f.id, name: f.nombre, price: f.precio, quantity: f.cantidad, variant: f.variante })),
+        items: itemsPedido,
         total,
         status: 'pendiente_pago',
         metodoPago: 'mercadopago',
@@ -92,7 +93,7 @@ export default async function handler(req, res) {
         });
         const data = await mpRes.json();
         if (!mpRes.ok) return res.status(500).json({ error: 'Error MercadoPago', detail: data });
-        res.json({ init_point: data.init_point, id: data.id, total, envio: shippingCost });
+        res.json({ init_point: data.init_point, id: data.id, total, envio: shippingCost, items: itemsPedido });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Error del servidor' });

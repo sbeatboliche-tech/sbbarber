@@ -1980,10 +1980,11 @@ async function submitCheckout() {
             const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,orderId,shipping})});
             const data=await res.json();
             if(!res.ok||!data.init_point) throw new Error(data.error||'Error al procesar el pago');
-            // El total y el envío salen del servidor (lib/precioTienda.js), no de lo que calculó este navegador
+            // El total, el envío y los precios de cada item salen del servidor (lib/precioTienda.js), no de lo que calculó este navegador:
+            // el servidor ya guardó el pedido y este saveOrder lo pisa, así que tiene que guardar lo mismo
             const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
             if (data.envio != null) shipping.cost = Number(data.envio);
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:totalReal,status:'pendiente_pago',metodoPago:'mercadopago'});
+            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items:Array.isArray(data.items)?data.items:items,total:totalReal,status:'pendiente_pago',metodoPago:'mercadopago'});
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             window.location.href=data.init_point;
         } else {
@@ -1994,7 +1995,7 @@ async function submitCheckout() {
             if(!res.ok) throw new Error(data.error||'Error al confirmar el pedido');
             const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
             if (data.envio != null) shipping.cost = Number(data.envio);
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items,total:totalReal,discount:data.descuento!=null?Number(data.descuento):discountAmt,status:'pendiente_transferencia',metodoPago:'transferencia'});
+            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items:Array.isArray(data.items)?data.items:items,total:totalReal,discount:data.descuento!=null?Number(data.descuento):discountAmt,status:'pendiente_transferencia',metodoPago:'transferencia'});
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             cart=[];saveCart();updateCartUI();
             window.location.href=`/gracias.html?order=${orderId}&status=transfer&shipping=${shippingMode}&total=${totalReal}`;
