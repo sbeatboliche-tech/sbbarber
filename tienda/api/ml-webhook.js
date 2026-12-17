@@ -48,7 +48,7 @@ export default async function handler(req, res) {
     res.status(200).end();
 }
 
-async function procesarOrden(orderId, userId) {
+export async function procesarOrden(orderId, userId) {
     const cuenta = await getCuenta();
     if (!cuenta || String(cuenta.userId) !== String(userId)) return; // notificación de otra cuenta
 

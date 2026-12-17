@@ -21,6 +21,7 @@ import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
+import { procesarOrden } from './ml-webhook.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
@@ -203,6 +204,20 @@ export default async function handler(req, res) {
                     faltan.push({ orden: String(o.id), fecha: o.date_closed || o.date_created, pack: o.pack_id || null, items: (o.order_items || []).map(i => `${i.quantity}x ${i.item?.title}`), marca: marca.exists ? marca.data() : null });
                 }
                 return res.json({ dias, pagadas: ordenes.filter(o => o.status === 'paid').length, faltan });
+            }
+            case 'reprocesar': {
+                // (solo dueños) Vuelve a pasar ventas por el mismo proceso del webhook (registra la venta, descuenta stock,
+                // factura si falta; todo idempotente por ml_ordenes y arca_facturas). Para las que no entraron (ver auditar).
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const ordenes = [...new Set((Array.isArray(req.body?.ordenes) ? req.body.ordenes : []).map(o => String(o).replace(/\D/g, '')).filter(Boolean))].slice(0, 10);
+                const cuenta = await getCuenta();
+                const resultados = [];
+                for (const orden of ordenes) {
+                    try { await procesarOrden(orden, cuenta?.userId); resultados.push({ orden, ok: (await barberDb().doc(`ml_ordenes/${orden}`).get()).exists }); }
+                    catch (e) { console.error('ML reprocesar:', orden, e); resultados.push({ orden, ok: false, error: String(e.message).slice(0, 300) }); }
+                }
+                return res.json({ resultados });
             }
             case 'neto': {
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
