@@ -81,6 +81,7 @@ function armar(p, cfg = {}, custom = false) {
         description: cfg.description || p.description || '',
         price: Number(p.price) || 0,
         image: (custom ? conLinks('tienda_productos_custom', p).image : p.image) || '',
+        imagenes: ((custom ? conLinks('tienda_productos_custom', p).images : p.images) || []).filter(u => typeof u === 'string' && /^https?:/.test(u)),
         agotado: stock === 0 || stock === '0',
         variantes: Array.isArray(p.variantes) ? p.variantes.map(String) : [],
         categoria: p.categoria || ''
@@ -200,8 +201,17 @@ async function sitemap(res) {
 }
 
 // Formato RSS 2.0 de Google Merchant Center. Sin código de barras: identifier_exists = no.
+// Prioridad en la publicidad (Meta arma con custom_label_0 un "conjunto de productos" que el anuncio muestra
+// primero; el orden del feed también va así). Pedido del dueño (18/12/2026): spray y aftershaves primero,
+// después los de foto más linda (estudio sobre el cuero), el resto al final.
+const PRIORIDAD_1 = /desinfectante|clipper spray|after ?shave/i;
+const PRIORIDAD_2 = /tru barber|everest profesional|tijera|navaja profesional|cepillo de cuello|cepillo andis|quita pelo|pomada cera original/i;
+// La alfombra Tru Barber va en el grupo 1 (apuesta del dueño), después del spray y los aftershaves.
+const prioridad = p => PRIORIDAD_1.test(p.name) || PRIORIDAD_1.test(p.id) ? 1 : /tru barber/i.test(p.name) ? 1.5 : (PRIORIDAD_2.test(p.name) ? 2 : 3);
+const ETIQUETA = { 1: 'prioridad-1-spray-aftershave', 1.5: 'prioridad-1-spray-aftershave', 2: 'prioridad-2-destacados', 3: 'prioridad-3-resto' };
+
 async function feed(res) {
-    const productos = await todosLosProductos();
+    const productos = (await todosLosProductos()).sort((a, b) => prioridad(a) - prioridad(b));
     const item = p => [
         '  <item>',
         `    <g:id>${esc(p.id)}</g:id>`,
@@ -209,6 +219,8 @@ async function feed(res) {
         `    <description>${esc(recorte(p.description || p.name, 5000))}</description>`,
         `    <link>${esc(urlDe(p.id))}</link>`,
         `    <g:image_link>${esc(p.image || FALLBACK_IMAGE)}</g:image_link>`,
+        ...(p.imagenes || []).filter(u => u !== p.image).slice(0, 10).map(u => `    <g:additional_image_link>${esc(u)}</g:additional_image_link>`),
+        `    <g:custom_label_0>${ETIQUETA[prioridad(p)]}</g:custom_label_0>`,
         `    <g:availability>${p.agotado ? 'out_of_stock' : 'in_stock'}</g:availability>`,
         `    <g:price>${p.price.toFixed(2)} ARS</g:price>`,
         '    <g:condition>new</g:condition>',
