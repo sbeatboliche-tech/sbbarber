@@ -872,6 +872,24 @@ function selectVariant(e, id, variant) {
     document.querySelectorAll(`[data-pid="${id}"] .variant-opt`).forEach(btn=>{
         btn.classList.toggle('active', btn.dataset.v === variant);
     });
+    // Si el color tiene su propia foto, se muestra esa (en la tarjeta y en el detalle abierto)
+    const p = (typeof getAllProducts === 'function' ? getAllProducts() : PRODUCTS).find(x => x.id === id);
+    const idx = fotoDeVariante(p, variant);
+    if (idx != null) {
+        cardGoto(null, id, idx);
+        if (_detailId === id) _detailSliderA(idx, 'smooth');
+    }
+}
+// Foto de cada color: imagenVariante = { Negro: 0, Blanco: 1 } (posición en images)
+function fotoDeVariante(p, v) {
+    const i = p && p.imagenVariante ? p.imagenVariante[v] : null;
+    return Number.isInteger(i) && i >= 0 && i < productImages(p).length ? i : null;
+}
+let _detailFotoBase = 0;  // foto a la que vuelve el detalle (la del color elegido)
+function _detailSliderA(idx, behavior) {
+    _detailFotoBase = idx;
+    const el = document.getElementById('item-detail-slider');
+    if (el) el.scrollTo({ left: idx * el.clientWidth, behavior: behavior || 'auto' });
 }
 window.selectVariant = selectVariant;
 // Stock por color: lo copia el servidor desde el stock del local (productos enlazados con variante, ver lib/ml.js)
@@ -1069,8 +1087,11 @@ function openItemDetail(id, type, silent) {
         // imagen(es) — deslizable si hay más de una foto cargada
         const imgWrap = document.getElementById('item-detail-imgs');
         const detailImgs = productImages(p);
+        _detailFotoBase = 0;
         if(detailImgs.length) {
             renderDetailImageSlider(imgWrap, detailImgs, p.name || '');
+            const fv = p.variantes && p.variantes.length ? fotoDeVariante(p, variantInicial(p)) : null;
+            if (fv) requestAnimationFrame(() => _detailSliderA(fv));
         } else {
             imgWrap.innerHTML = p.icon || `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#333;font-size:48px;">📦</div>`;
         }
@@ -1579,8 +1600,8 @@ window._onDetailSliderScroll = function(el) {
     if (dots) dots.querySelectorAll('.carousel-dot').forEach((d,i) => d.classList.toggle('active', i === idx));
     // Si el usuario deslizó a otra foto y se queda quieto 5s, volvemos solos a la portada.
     clearTimeout(_detailSliderResetTimer);
-    if (idx !== 0) {
-        _detailSliderResetTimer = setTimeout(() => { el.scrollTo({ left: 0, behavior: 'smooth' }); }, 5000);
+    if (idx !== _detailFotoBase) {
+        _detailSliderResetTimer = setTimeout(() => { el.scrollTo({ left: _detailFotoBase * el.clientWidth, behavior: 'smooth' }); }, 5000);
     }
 };
 // ── Carrusel de fotos en la tarjeta de producto ──
@@ -1685,14 +1706,15 @@ function renderProducts() {
         const low = typeof stock === 'number' && stock > 0 && stock <= 5;
         const imgs = productImages(p);
         _cardImgs[p.id] = imgs;
-        _cardSlideIdx[p.id] = 0;
+        const ini = (p.variantes && p.variantes.length && fotoDeVariante(p, variantInicial(p))) || 0;
+        _cardSlideIdx[p.id] = ini;
         const imgHtml = imgs.length
-            ? `<img class="prod-slide-img" src="${imgOpt(imgs[0],400)}" alt="${p.name || ''}" width="400" height="400" loading="lazy" decoding="async" onerror="${imgOnError(imgs[0])}">`
+            ? `<img class="prod-slide-img" src="${imgOpt(imgs[ini],400)}" alt="${p.name || ''}" width="400" height="400" loading="lazy" decoding="async" onerror="${imgOnError(imgs[ini])}">`
             : (p.icon || '');
         const carouselHtml = imgs.length > 1 ? `
                 <button type="button" class="carousel-arrow prev" onclick="cardSlide(event,'${p.id}',-1)" aria-label="Foto anterior">‹</button>
                 <button type="button" class="carousel-arrow next" onclick="cardSlide(event,'${p.id}',1)" aria-label="Foto siguiente">›</button>
-                <div class="carousel-dots">${imgs.map((_,di)=>`<span class="carousel-dot${di===0?' active':''}" onclick="cardGoto(event,'${p.id}',${di})"></span>`).join('')}</div>` : '';
+                <div class="carousel-dots">${imgs.map((_,di)=>`<span class="carousel-dot${di===ini?' active':''}" onclick="cardGoto(event,'${p.id}',${di})"></span>`).join('')}</div>` : '';
         return `
         <div class="product-card ${rc}" style="${_prodFirst ? `animation-delay:${i*.1}s;` : ''}cursor:pointer;" onclick="openItemDetail('${p.id}','product')">
             <div class="product-image-wrap" data-pid="${p.id}">
@@ -1772,7 +1794,10 @@ function addToCart(id, variant) {
     if (stockVar != null && enCarrito && enCarrito.qty >= stockVar) { showToast('No hay más stock disponible'); return; }
     const ex = cart.find(x=>x.id===id && x.variant===selVariant);
     if(ex) ex.qty++;
-    else cart.push({...p, name: cfg.name || p.name, price, qty:1, variant: selVariant});
+    else {
+        const fv = fotoDeVariante(p, selVariant);
+        cart.push({...p, ...(fv != null ? { image: productImages(p)[fv] } : {}), name: cfg.name || p.name, price, qty:1, variant: selVariant});
+    }
     if (typeof fbq === 'function') fbq('track', 'AddToCart', { content_ids:[id], content_type:'product', value:price, currency:'ARS' });
     saveCart(); updateCartUI(); if (window._markCarrito) window._markCarrito(); showToast('Agregado al carrito'); bounceCart();
 }
