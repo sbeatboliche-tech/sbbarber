@@ -4,7 +4,7 @@
 // mira lo que sí se ve: las ventas de ML de cada día (ventas_productos, canal 'ml') y el stock de las publicaciones.
 // Con el permiso activado, `estadoAds()` pasa a dar las métricas de las campañas (gasto, clics, ROAS).
 //
-// PRUEBA: el plan de Navidad 2026 que aprobó el dueño (SB Rentable a $4.000/día y ROAS 5x desde el 19/12).
+// PRUEBA: el plan de Navidad 2026 que aprobó el dueño (SB Rentable a $4.000/día y ROAS 5x desde la noche del 19/12).
 // Se compara cuántos kits por día se venden desde ese día contra los 14 días anteriores; el día `evaluar`
 // avisa si conviene seguir o volver atrás, y el día `volver` recuerda dejarla como estaba.
 import { mlFetch, listarPublicaciones } from './ml.js';
@@ -17,8 +17,8 @@ const v = (n) => ({ headers: { 'api-version': String(n) } });
 
 export const PRUEBA = {
     campania: 'SB Rentable - Kits y AS',
-    desde: '2026-12-19',
-    evaluar: '2026-12-22',
+    desde: '2026-12-20',          // primer día completo (el cambio se hizo la noche del 19)
+    evaluar: '2026-12-23',
     volver: '2026-12-25',
     antes: 'presupuesto $2.500/día y ROAS objetivo 8x',
     kit: /kit\s*x3\s*after/i,          // título de la publicación que se publicita (Kit X3 aftershave)
