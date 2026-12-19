@@ -1086,6 +1086,7 @@
                         <span id="julia-dia-total" class="text-lg font-extrabold text-pink-400 tabular-nums">0</span>
                     </div>
                     <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
+                    <button onclick="window.cobrarJulia()" id="btn-cobrar-julia" class="w-full mt-2 bg-transparent border border-pink-400/50 hover:bg-pink-500/10 text-pink-300 font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"><i class="fas fa-hand-holding-usd"></i> <span id="julia-cobrar-label">Cobrar</span></button>
                     <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-5 mb-2">Por semana (lunes a domingo)</div>
                     <div id="julia-semanas" class="space-y-2"><p class="text-xs text-gray-600 text-center py-3">Sin envíos cargados</p></div>
                 </div>
@@ -6721,7 +6722,7 @@ window.openFlexPanel = () => {
     document.getElementById('julia-fecha-input').value = flexHoy();
     if (_flexUnsubs.length < 3) {
         _flexUnsubs.push(onSnapshot(query(collection(db, PATH_JULIA), orderBy('fecha', 'desc'), limit(200)), snap => {
-            juliaDias = snap.docs.map(d => normFlexDia(d.data())).filter(Boolean);
+            juliaDias = snap.docs.map(d => normJuliaDia(d.data())).filter(Boolean);
             if (!juliaEditado) window.cargarJuliaDia(); else renderJuliaCarga();
             renderJuliaSemanas();
         }));
@@ -6839,8 +6840,77 @@ window.editarFlexDia = (fecha) => {
 // ---- Envíos de Julia (clienta que despacha sus paquetes en la barbería) ----
 // flex_julia/{AAAA-MM-DD} = { fecha, zonas: {zona: n}, total }. Va aparte de flex_despachos: no suma a los Flex de ML
 // ni a su ganancia. Por semana se ve cuántos paquetes fueron y cuánto da a la tarifa de la logística de cada zona.
+// Cobro: cada día guarda en cobradoZonas los paquetes que ya se le cobraron (por zona). Lo pendiente es zonas − cobradoZonas,
+// así si se agregan paquetes a un día ya cobrado solo se cobra la diferencia. Precio = lo que cobra la logística en esa zona.
 const PATH_JULIA = 'flex_julia';
 let juliaDias = [], juliaCarga = {}, juliaEditado = false;
+function normJuliaDia(x) {
+    const d = normFlexDia(x);
+    if (!d) return null;
+    const cobradoZonas = {};
+    Object.entries(x.cobradoZonas && typeof x.cobradoZonas === 'object' ? x.cobradoZonas : {}).forEach(([k, v]) => { const n = flexCant(v); if (n) cobradoZonas[String(k)] = n; });
+    return { ...d, cobradoZonas, cobradoEn: x.cobradoEn?.toDate ? x.cobradoEn.toDate() : null };
+}
+const juliaPrecio = z => flexZonas.find(x => x.nombre === z)?.precio || 0;
+// Paquetes sin cobrar de un día, por zona
+const juliaPendDia = x => Object.fromEntries(Object.entries(x.zonas).map(([z, n]) => [z, Math.max(0, n - (x.cobradoZonas[z] || 0))]).filter(([, n]) => n > 0));
+function juliaPendiente() {
+    const zonas = {}, dias = [];
+    juliaDias.forEach(x => {
+        const p = juliaPendDia(x);
+        if (!Object.keys(p).length) return;
+        dias.push(x);
+        Object.entries(p).forEach(([z, n]) => { zonas[z] = (zonas[z] || 0) + n; });
+    });
+    const paquetes = Object.values(zonas).reduce((a, b) => a + b, 0);
+    const plata = Object.entries(zonas).reduce((s, [z, n]) => s + n * juliaPrecio(z), 0);
+    return { zonas, dias: dias.sort((a, b) => a.fecha.localeCompare(b.fecha)), paquetes, plata };
+}
+function renderJuliaCobrar() {
+    const lbl = document.getElementById('julia-cobrar-label');
+    if (!lbl) return;
+    const p = juliaPendiente();
+    lbl.textContent = p.paquetes ? `Cobrar · ${flexPlata(p.plata)}` : 'Cobrar';
+}
+window.cobrarJulia = () => {
+    const p = juliaPendiente();
+    const ultimo = juliaDias.map(x => x.cobradoEn).filter(Boolean).sort((a, b) => b - a)[0];
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.6);display:flex;align-items:flex-end;justify-content:center;padding-bottom:env(safe-area-inset-bottom,16px)';
+    const filas = Object.entries(p.zonas).sort((a, b) => b[1] - a[1]).map(([z, n]) => {
+        const pr = juliaPrecio(z);
+        return `<div style="display:flex;justify-content:space-between;gap:12px;font-size:13px;padding:6px 0;border-bottom:1px solid #222">
+            <span style="color:#d4d4d4">${escHtml(z)} <span style="color:#737373">· ${n} × ${pr ? flexPlata(pr) : "<span style='color:#f87171'>sin precio</span>"}</span></span>
+            <span style="color:#fafafa;font-weight:700;font-variant-numeric:tabular-nums">${flexPlata(n * pr)}</span></div>`;
+    }).join('');
+    const sinPrecio = Object.keys(p.zonas).some(z => !juliaPrecio(z));
+    ov.innerHTML = `<div style="background:#141414;border:1px solid #2a2a2a;border-radius:20px 20px 0 0;padding:24px 20px;width:100%;max-width:480px;max-height:85vh;overflow:auto">
+        <p style="color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 6px;text-align:center">A cobrarle a Julia</p>
+        <p style="color:#f472b6;font-size:34px;font-weight:800;margin:0;text-align:center;font-variant-numeric:tabular-nums">${flexPlata(p.plata)}</p>
+        <p style="color:#737373;font-size:12px;margin:4px 0 16px;text-align:center">${p.paquetes ? `${p.paquetes} paquete${p.paquetes === 1 ? '' : 's'} sin cobrar` : 'No tiene nada pendiente'}${ultimo ? ` · último cobro ${ultimo.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}` : ''}</p>
+        ${filas}
+        ${sinPrecio ? '<p style="color:#f87171;font-size:11px;margin:8px 0 0">Hay zonas sin precio: cargalo en "Zonas y precios".</p>' : ''}
+        ${p.dias.length ? `<p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaPendDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>` : ''}
+        <div style="display:flex;gap:10px;margin-top:20px">
+            <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Cerrar</button>
+            ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Ya me pagó</button>` : ''}
+        </div></div>`;
+    const cerrar = () => ov.remove();
+    ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
+    ov.querySelector('[data-a="cerrar"]').onclick = cerrar;
+    const btnPago = ov.querySelector('[data-a="pago"]');
+    if (btnPago) btnPago.onclick = async () => {
+        btnPago.disabled = true; btnPago.textContent = 'Guardando…';
+        try {
+            // Marca como cobrado todo lo que estaba pendiente (cobradoZonas = zonas de cada día incluido)
+            const batch = writeBatch(db);
+            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: { ...x.zonas }, cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null }));
+            await batch.commit();
+            cerrar();
+        } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Ya me pagó'; }
+    };
+    document.body.appendChild(ov);
+};
 const juliaTotal = () => Object.values(juliaCarga).reduce((a, b) => a + (Number(b) || 0), 0);
 window.cargarJuliaDia = () => {
     const fecha = document.getElementById('julia-fecha-input').value;
@@ -6862,6 +6932,11 @@ function renderJuliaCarga() {
 }
 window.juliaSumar = (n, d) => { juliaEditado = true; juliaCarga[n] = Math.max(0, (Number(juliaCarga[n]) || 0) + d); renderJuliaCarga(); };
 window.juliaSetear = (n, v) => { juliaEditado = true; juliaCarga[n] = Math.max(0, parseInt(v) || 0); document.getElementById('julia-dia-total').textContent = juliaTotal(); };
+// Al guardar un día se conserva lo que ya estaba cobrado (setDoc pisa el doc entero)
+const juliaCobroDe = fecha => {
+    const x = juliaDias.find(d => d.fecha === fecha);
+    return x && Object.keys(x.cobradoZonas).length ? { cobradoZonas: x.cobradoZonas, ...(x.cobradoEn ? { cobradoEn: x.cobradoEn } : {}) } : {};
+};
 window.guardarJuliaDia = async () => {
     const fecha = document.getElementById('julia-fecha-input').value;
     if (!fecha) return alert('Elegí la fecha');
@@ -6873,9 +6948,9 @@ window.guardarJuliaDia = async () => {
         if (total === 0) {
             // Sin paquetes: se deja el día en 0 (borrar del todo solo pueden los dueños)
             if (juliaDias.some(x => x.fecha === fecha) && await customConfirm(`¿Dejar en 0 los envíos de Julia del ${flexFmtFecha(fecha)}?`))
-                await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas: {}, total: 0, userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+                await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas: {}, total: 0, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
         } else {
-            await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas, total, userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+            await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas, total, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
             juliaEditado = false;
             btn.innerHTML = '<i class="fas fa-check"></i> Guardado';
             await new Promise(r => setTimeout(r, 900));
@@ -6903,11 +6978,15 @@ function renderJuliaSemanas() {
         dias.forEach(x => Object.entries(x.zonas).forEach(([z, n]) => { zonas[z] = (zonas[z] || 0) + n; }));
         const total = dias.reduce((s, x) => s + x.total, 0);
         const plata = Object.entries(zonas).reduce((s, [z, n]) => s + n * precio(z), 0);
+        const falta = dias.reduce((s, x) => s + Object.entries(juliaPendDia(x)).reduce((a, [z, n]) => a + n * precio(z), 0), 0);
+        const sinCobrar = dias.some(x => Object.keys(juliaPendDia(x)).length);
+        const estado = !sinCobrar ? '<span class="text-[10px] font-bold text-green-400 ml-2"><i class="fas fa-check"></i> cobrado</span>'
+            : falta < plata ? `<span class="text-[10px] font-bold text-amber-400 ml-2">falta ${flexPlata(falta)}</span>` : '';
         const dom = new Date(lunes + 'T12:00:00'); dom.setDate(dom.getDate() + 6);
         const titulo = lunes === lunesHoy ? 'Esta semana' : `${flexFmtFecha(lunes)} al ${flexFmtFecha(dom.toLocaleDateString('en-CA'))}`;
         return `<div class="bg-black/20 border ${lunes === lunesHoy ? 'border-pink-400/30' : 'border-white/5'} rounded-xl px-3 py-2.5">
             <div class="flex items-baseline justify-between gap-3">
-                <span class="text-sm text-white capitalize">${titulo}</span>
+                <span class="text-sm text-white"><span class="capitalize">${titulo}</span>${estado}</span>
                 <span class="text-right"><span class="text-lg font-extrabold text-pink-400 tabular-nums">${total}</span> <span class="text-[11px] text-gray-400">paq.</span></span>
             </div>
             <div class="flex justify-between gap-3 text-[11px] text-gray-500 mt-0.5">
@@ -6917,6 +6996,7 @@ function renderJuliaSemanas() {
             <div class="flex flex-wrap gap-1.5 mt-2">${dias.map(x => `<button type="button" onclick="window.editarJuliaDia('${x.fecha}')" class="text-[10px] px-2 py-1 rounded-md bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10 capitalize">${flexFmtFecha(x.fecha)} · ${x.total}</button>`).join('')}</div>
         </div>`;
     }).join('') || '<p class="text-xs text-gray-600 text-center py-3">Sin envíos cargados</p>';
+    renderJuliaCobrar();
 }
 
 function renderFlexPanel() {
