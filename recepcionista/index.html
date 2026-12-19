@@ -6657,7 +6657,7 @@ const PATH_FLEX = 'flex_despachos';
 // Precio de la logística y lo que paga ML por envío Flex (12/2026). CABA = zona cercana de ML, Zona 1 = media
 // distancia, Zona 2 = lejanas, Zona 3 = muy lejanas. Si la zona guardada no los tiene, valen estos (los mismos que
 // tienda/lib/flexZonas.js usa para la ganancia de cada venta).
-const FLEX_TARIFAS = { caba: [3850, 4990], n1: [4730, 6990], n2: [6600, 8990], n3: [9500, 10490] };
+const FLEX_TARIFAS = { caba: [3850, 4990], n1: [4730, 6990], n2: [6600, 8990], n3: [9130, 10490] };
 const flexClave = n => { const t = String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim(); if (t === 'caba' || t === 'capital' || t === 'capital federal') return 'caba'; const m = /(\d+)\s*$/.exec(t); return m ? 'n' + m[1] : t; };
 const flexConTarifas = z => { const d = FLEX_TARIFAS[flexClave(z.nombre)]; return d ? { ...z, precio: z.precio || d[0], pagaML: z.pagaML || d[1] } : z; };
 const FLEX_ZONAS_BASE = ['CABA', 'Zona 1', 'Zona 2', 'Zona 3'].map(nombre => flexConTarifas({ nombre, precio: 0, pagaML: 0 }));

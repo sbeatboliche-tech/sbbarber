@@ -97,7 +97,7 @@ const clave = n => { const t = norm(n); if (t === 'caba' || t === 'capital' || t
 // los tiene, valen estos (12/2026). Zonas de ML ↔ las de la logística: CABA = cercanas, Zona 1 = media distancia,
 // Zona 2 = lejanas, Zona 3 = muy lejanas.
 export const PAGA_ML_FLEX = { caba: 4990, n1: 6990, n2: 8990, n3: 10490 };
-export const LOGISTICA_FLEX = { caba: 3850, n1: 4730, n2: 6600, n3: 9500 };
+export const LOGISTICA_FLEX = { caba: 3850, n1: 4730, n2: 6600, n3: 9130 };
 export function tarifaFlex(zona, zonas = []) {
     const k = clave(zona);
     const z = zonas.find(x => clave(x.nombre) === k) || {};
