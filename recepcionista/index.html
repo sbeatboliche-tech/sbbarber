@@ -1074,6 +1074,22 @@
                     <button type="button" id="btn-flex-historial" onclick="window.flexTraerViejos()" class="w-full mt-3 text-xs font-bold py-2.5 rounded-lg bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10 transition"><i class="fas fa-clock-rotate-left mr-1"></i> Traer envíos de ML de los últimos 60 días</button>
                 </div>
 
+                <!-- Julia: clienta que despacha sus paquetes acá (se cargan a mano, aparte de los Flex de ML) -->
+                <div class="glass-card rounded-2xl p-5">
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1 flex items-center gap-2"><i class="fas fa-user-tag text-pink-400"></i> Envíos de Julia</h3>
+                    <p class="text-[11px] text-gray-500 mb-4">Los paquetes que Julia despacha acá. Se anotan a mano y no se mezclan con tus envíos Flex de MercadoLibre.</p>
+                    <label class="text-[10px] text-gray-500 uppercase tracking-widest mb-1.5 block">Fecha</label>
+                    <input type="date" id="julia-fecha-input" onchange="window.cargarJuliaDia()" class="w-full bg-black/30 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white focus:border-pink-400 outline-none mb-3">
+                    <div id="julia-zonas-carga" class="space-y-2"></div>
+                    <div class="flex items-center justify-between mt-4 px-1">
+                        <span class="text-xs text-gray-500">Total del día</span>
+                        <span id="julia-dia-total" class="text-lg font-extrabold text-pink-400 tabular-nums">0</span>
+                    </div>
+                    <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
+                    <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-5 mb-2">Por semana (lunes a domingo)</div>
+                    <div id="julia-semanas" class="space-y-2"><p class="text-xs text-gray-600 text-center py-3">Sin envíos cargados</p></div>
+                </div>
+
                 <!-- Zonas -->
                 <div class="glass-card rounded-2xl p-5">
                     <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1 flex items-center gap-2"><i class="fas fa-map-location-dot text-yellow-400"></i> Zonas y precios</h3>
@@ -6698,9 +6714,20 @@ window.openFlexPanel = () => {
             renderFlexZonasEdit();
             renderFlexCarga();
             renderFlexPanel();
+            renderJuliaCarga();
+            renderJuliaSemanas();
+        }));
+    }
+    document.getElementById('julia-fecha-input').value = flexHoy();
+    if (_flexUnsubs.length < 3) {
+        _flexUnsubs.push(onSnapshot(query(collection(db, PATH_JULIA), orderBy('fecha', 'desc'), limit(200)), snap => {
+            juliaDias = snap.docs.map(d => normFlexDia(d.data())).filter(Boolean);
+            if (!juliaEditado) window.cargarJuliaDia(); else renderJuliaCarga();
+            renderJuliaSemanas();
         }));
     }
     window.cargarFlexDia();
+    window.cargarJuliaDia();
     renderFlexZonasEdit();
     renderFlexPanel();
     // Que el servidor anote las ventas Flex de ML que ya salieron (lo nuevo entra solo por el listener)
@@ -6722,6 +6749,7 @@ window.closeFlexPanel = () => {
     p.classList.add('hidden'); p.classList.remove('flex', 'flex-col');
     _flexUnsubs.forEach(u => u()); _flexUnsubs = [];
     flexCarga = {}; flexEditado = false;
+    juliaCarga = {}; juliaEditado = false;
 };
 
 // Lunes a domingo; desplazamiento en semanas (0 = esta, -1 = la pasada)
@@ -6807,6 +6835,89 @@ window.editarFlexDia = (fecha) => {
     window.cargarFlexDia();
     document.getElementById('flex-fecha-input').scrollIntoView({ behavior: 'smooth', block: 'center' });
 };
+
+// ---- Envíos de Julia (clienta que despacha sus paquetes en la barbería) ----
+// flex_julia/{AAAA-MM-DD} = { fecha, zonas: {zona: n}, total }. Va aparte de flex_despachos: no suma a los Flex de ML
+// ni a su ganancia. Por semana se ve cuántos paquetes fueron y cuánto da a la tarifa de la logística de cada zona.
+const PATH_JULIA = 'flex_julia';
+let juliaDias = [], juliaCarga = {}, juliaEditado = false;
+const juliaTotal = () => Object.values(juliaCarga).reduce((a, b) => a + (Number(b) || 0), 0);
+window.cargarJuliaDia = () => {
+    const fecha = document.getElementById('julia-fecha-input').value;
+    juliaCarga = { ...(juliaDias.find(x => x.fecha === fecha)?.zonas || {}) };
+    juliaEditado = false;
+    renderJuliaCarga();
+};
+function renderJuliaCarga() {
+    const el = document.getElementById('julia-zonas-carga');
+    if (!el) return;
+    const nombres = [...new Set([...flexZonas.map(z => z.nombre), ...Object.keys(juliaCarga)])].filter(n => n && n !== 'Sin zona');
+    el.innerHTML = nombres.map(n => `<div class="flex items-center gap-3 bg-black/20 rounded-xl px-3 py-2">
+        <span class="flex-1 min-w-0 text-sm font-bold text-white truncate">${escHtml(n)}</span>
+        <button type="button" onclick="window.juliaSumar('${jsAttr(n)}', -1)" class="w-9 h-9 rounded-lg bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10 transition active:scale-95"><i class="fas fa-minus text-xs"></i></button>
+        <input type="number" min="0" step="1" inputmode="numeric" value="${juliaCarga[n] || ''}" placeholder="0" oninput="window.juliaSetear('${jsAttr(n)}', this.value)" class="w-16 text-center bg-black/30 border border-gray-700 rounded-lg py-2 text-sm text-white font-bold tabular-nums focus:border-pink-400 outline-none">
+        <button type="button" onclick="window.juliaSumar('${jsAttr(n)}', 1)" class="w-9 h-9 rounded-lg bg-pink-500 text-white hover:bg-pink-400 transition active:scale-95"><i class="fas fa-plus text-xs"></i></button>
+    </div>`).join('');
+    document.getElementById('julia-dia-total').textContent = juliaTotal();
+}
+window.juliaSumar = (n, d) => { juliaEditado = true; juliaCarga[n] = Math.max(0, (Number(juliaCarga[n]) || 0) + d); renderJuliaCarga(); };
+window.juliaSetear = (n, v) => { juliaEditado = true; juliaCarga[n] = Math.max(0, parseInt(v) || 0); document.getElementById('julia-dia-total').textContent = juliaTotal(); };
+window.guardarJuliaDia = async () => {
+    const fecha = document.getElementById('julia-fecha-input').value;
+    if (!fecha) return alert('Elegí la fecha');
+    const zonas = Object.fromEntries(Object.entries(juliaCarga).map(([k, v]) => [k, Number(v) || 0]).filter(([, v]) => v > 0));
+    const total = Object.values(zonas).reduce((a, b) => a + b, 0);
+    const btn = document.getElementById('btn-save-julia');
+    btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    try {
+        if (total === 0) {
+            // Sin paquetes: se deja el día en 0 (borrar del todo solo pueden los dueños)
+            if (juliaDias.some(x => x.fecha === fecha) && await customConfirm(`¿Dejar en 0 los envíos de Julia del ${flexFmtFecha(fecha)}?`))
+                await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas: {}, total: 0, userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+        } else {
+            await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas, total, userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+            juliaEditado = false;
+            btn.innerHTML = '<i class="fas fa-check"></i> Guardado';
+            await new Promise(r => setTimeout(r, 900));
+        }
+    } catch (e) { alert('Error al guardar: ' + e.message); }
+    btn.disabled = false; btn.textContent = 'Guardar';
+};
+window.editarJuliaDia = (fecha) => {
+    document.getElementById('julia-fecha-input').value = fecha;
+    window.cargarJuliaDia();
+    document.getElementById('julia-fecha-input').scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+// Lunes de la semana de una fecha AAAA-MM-DD
+const lunesDe = f => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toLocaleDateString('en-CA'); };
+function renderJuliaSemanas() {
+    const el = document.getElementById('julia-semanas');
+    if (!el) return;
+    const semanas = {};
+    juliaDias.filter(x => x.total > 0).forEach(x => { (semanas[lunesDe(x.fecha)] ||= []).push(x); });
+    const precio = n => flexZonas.find(z => z.nombre === n)?.precio || 0;
+    const lunesHoy = lunesDe(flexHoy());
+    el.innerHTML = Object.keys(semanas).sort().reverse().slice(0, 12).map(lunes => {
+        const dias = semanas[lunes].sort((a, b) => a.fecha.localeCompare(b.fecha));
+        const zonas = {};
+        dias.forEach(x => Object.entries(x.zonas).forEach(([z, n]) => { zonas[z] = (zonas[z] || 0) + n; }));
+        const total = dias.reduce((s, x) => s + x.total, 0);
+        const plata = Object.entries(zonas).reduce((s, [z, n]) => s + n * precio(z), 0);
+        const dom = new Date(lunes + 'T12:00:00'); dom.setDate(dom.getDate() + 6);
+        const titulo = lunes === lunesHoy ? 'Esta semana' : `${flexFmtFecha(lunes)} al ${flexFmtFecha(dom.toLocaleDateString('en-CA'))}`;
+        return `<div class="bg-black/20 border ${lunes === lunesHoy ? 'border-pink-400/30' : 'border-white/5'} rounded-xl px-3 py-2.5">
+            <div class="flex items-baseline justify-between gap-3">
+                <span class="text-sm text-white capitalize">${titulo}</span>
+                <span class="text-right"><span class="text-lg font-extrabold text-pink-400 tabular-nums">${total}</span> <span class="text-[11px] text-gray-400">paq.</span></span>
+            </div>
+            <div class="flex justify-between gap-3 text-[11px] text-gray-500 mt-0.5">
+                <span class="truncate">${Object.entries(zonas).sort((a, b) => b[1] - a[1]).map(([z, n]) => `${escHtml(z)} ${n}`).join(' · ')}</span>
+                ${plata ? `<span class="whitespace-nowrap text-gray-300" title="Paquetes × lo que cobra la logística en cada zona">${flexPlata(plata)}</span>` : ''}
+            </div>
+            <div class="flex flex-wrap gap-1.5 mt-2">${dias.map(x => `<button type="button" onclick="window.editarJuliaDia('${x.fecha}')" class="text-[10px] px-2 py-1 rounded-md bg-white/5 border border-white/10 text-gray-300 hover:bg-white/10 capitalize">${flexFmtFecha(x.fecha)} · ${x.total}</button>`).join('')}</div>
+        </div>`;
+    }).join('') || '<p class="text-xs text-gray-600 text-center py-3">Sin envíos cargados</p>';
+}
 
 function renderFlexPanel() {
     renderFlexPeriodo();
