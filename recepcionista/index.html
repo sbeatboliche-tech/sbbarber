@@ -1826,7 +1826,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal } from "../assets/ganancias-ml.js?v=g18"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia } from "../assets/ganancias-ml.js?v=g19"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -3081,10 +3081,10 @@ function renderVentas() {
         // Dueños: "Total ganancias" de todas las ventas del día (ML incluidas)
         const gan = ventasHoy.map(gananciaVentaDueno);
         const g = gan.reduce((s, x) => s + (x || 0), 0);
-        const faltan = gan.filter(x => x == null).length;
         etiqueta.textContent = 'Total ganancias';
-        totalEl.className = `text-sm font-extrabold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}`;
-        totalEl.innerHTML = plataSigno(g) + (faltan ? ` <span class="block text-[9px] font-normal text-gray-500 text-right">${faltan} sin costo / calculando no suma${faltan === 1 ? '' : 'n'}</span>` : '');
+        totalEl.className = `text-sm font-extrabold text-right ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}`;
+        // Siempre dice cuántas ventas hay (y cuántas de ML), y cuáles todavía no suman (ML sin informar lo que cobra, o sin costo)
+        totalEl.innerHTML = plataSigno(g) + ` <span class="block text-[9px] font-normal text-gray-500 text-right">${notaVentasDia(ventasHoy, gan)}</span>`;
     } else {
         etiqueta.textContent = 'Total hoy';
         totalEl.className = 'text-sm font-extrabold text-indigo-300';

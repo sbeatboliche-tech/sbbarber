@@ -1154,7 +1154,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e4";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal } from "../assets/ganancias-ml.js?v=g18"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia } from "../assets/ganancias-ml.js?v=g19"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -2642,7 +2642,6 @@ function render() {
             // Las que no tienen costo (o ML calculando) no suman y se avisa cuántas son. El resto ve lo cobrado.
             const gan = verML ? ventasFiltradas.map(v => gananciaVenta(v, { costoDe })) : [];
             const totalV = verML ? gan.reduce((s,g) => s + (g || 0), 0) : ventasFiltradas.reduce((s,v) => s+(v.total||0), 0);
-            const sinGanancia = verML ? gan.filter(g => g == null).length : 0;
             let ventasRows = ventasFiltradas.map(v => {
                 const esML = v.canal === 'ml';
                 const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
@@ -2670,7 +2669,7 @@ function render() {
                 </div>
                 <div class="space-y-2 mb-3">${ventasRows}</div>
                 <div class="flex justify-between items-center pt-2 border-t border-white/10"><span class="text-[10px] text-gray-500 uppercase font-bold">${verML ? 'Total ganancias' : 'Total ventas'}</span><span class="text-sm font-extrabold ${verML ? (totalV >= 0 ? 'text-emerald-400' : 'text-red-400') : 'text-indigo-300'}">${totalV < 0 ? '−' : ''}$${Math.round(Math.abs(totalV)).toLocaleString('es-AR')}</span></div>
-                ${sinGanancia ? `<p class="text-[10px] text-gray-500 text-right mt-1">${sinGanancia} venta${sinGanancia === 1 ? '' : 's'} sin costo cargado (o calculando) no suma${sinGanancia === 1 ? '' : 'n'}</p>` : ''}`;
+                ${verML ? `<p class="text-[10px] text-gray-500 text-right mt-1">${notaVentasDia(ventasFiltradas, gan)}</p>` : ''}`;
             list.appendChild(ventasDiv);
         }
     }

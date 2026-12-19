@@ -254,16 +254,18 @@ async function guardarCosto(form) {
 // costoDe(productoId) → costo de compra actual (productos_barber.costo); la venta usa su costoUnit si lo tiene.
 // Si la venta todavía no tiene mlNeto (entró antes de esto, o el webhook no pudo), se le pide al servidor que la
 // calcule ya (/api/ml?action=neto); el listener de ventas trae el resultado. Si no se puede, queda "sin datos" con el
-// motivo (no "calculando" para siempre). Tocar la ganancia abre la pantalla con el desglose completo.
-const netoPedido = new Set();   // órdenes ya pedidas en esta sesión
+// motivo y se reintenta cada 5 min ("esperando ganancia", la venta se ve y se cuenta igual). Tocar la ganancia abre la pantalla con el desglose completo.
+const netoPedido = new Map();   // orden → cuándo se pidió (se vuelve a pedir cada 5 min mientras falte)
 const netoError = {};           // orden → motivo
+const NETO_REINTENTO = 5 * 60 * 1000;
 let netoCola = new Set(), netoTimer = null, netoEnviando = false, onNetoCambio = null;
 
 export function alCambiarNetos(fn) { onNetoCambio = fn; }
 
 function pedirNeto(orden) {
-    if (!orden || !auth?.currentUser || netoPedido.has(orden)) return;
-    netoPedido.add(orden); netoCola.add(orden);
+    if (!orden || !auth?.currentUser) return;
+    if (netoPedido.has(orden) && Date.now() - netoPedido.get(orden) < NETO_REINTENTO) return;
+    netoPedido.set(orden, Date.now()); netoCola.add(orden);
     clearTimeout(netoTimer);
     netoTimer = setTimeout(enviarNetos, 300);
 }
@@ -274,7 +276,7 @@ async function enviarNetos() {
     ordenes.forEach(o => netoCola.delete(o));
     try {
         const { resultados } = await pedir('action=neto', { ordenes });
-        resultados.forEach(r => { if (!r.ok) netoError[r.orden] = r.error || 'Sin datos de MercadoPago'; });
+        resultados.forEach(r => { if (r.ok) delete netoError[r.orden]; else netoError[r.orden] = r.error || 'Sin datos de MercadoPago'; });
     } catch (e) {
         ordenes.forEach(o => { netoError[o] = e.message; });
     }
@@ -503,17 +505,36 @@ document.addEventListener('click', e => {
     window.__cargarCostoML(id, b.dataset.nombre || '');
 }, true);
 
+// Venta de ML que todavía no tiene lo que cobra ML (mlNeto) o lo calculó otra versión: se muestra "esperando ganancia"
+export function esperandoGanancia(v) {
+    return v?.canal === 'ml' && (v.filasKit || [v]).some(f => f.mlNeto == null || f.mlCalc !== CALCULO);
+}
+
+// Pie de "Ventas del día" para los dueños: cuántas ventas hay y cuáles todavía no suman a "Total ganancias".
+// ventas = ya agrupadas (agruparKitsML); gan = gananciaVenta de cada una, en el mismo orden.
+export function notaVentasDia(ventas, gan) {
+    const n = ventas.length, ml = ventas.filter(v => v.canal === 'ml').length;
+    const esperando = ventas.filter(esperandoGanancia).length;
+    const sinCosto = ventas.filter((v, i) => gan[i] == null && !esperandoGanancia(v) && !v.esRegalo && v.tipo !== 'bebida').length;
+    const partes = [`${n} venta${n === 1 ? '' : 's'}${ml ? ` (${ml} de ML)` : ''}`];
+    if (esperando) partes.push(`${esperando} esperando ganancia de ML`);
+    if (sinCosto) partes.push(`${sinCosto} sin costo cargado`);
+    return partes.join(' · ') + (esperando || sinCosto ? ' — todavía no suma' + (esperando + sinCosto === 1 ? '' : 'n') : '');
+}
+
 // Va EN LUGAR del precio en "Ventas del día": ganancia = lo que te quedó − costo + diferencia Flex
 export function gananciaML(v, { costoDe } = {}) {
     if (v.canal !== 'ml') return '';
     const abrir = `onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()"`;
-    if (v.mlNeto == null || v.mlCalc !== CALCULO) {
+    if (esperandoGanancia(v)) {
+        // ML a veces tarda en informar lo que cobra (detalle del cobro): la venta se muestra igual, con lo cobrado,
+        // y "esperando ganancia" hasta que llega. Se vuelve a pedir cada 5 min (kit o carrito: todas sus órdenes).
         const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
-        if (motivo) return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(motivo)}">
-            <span class="block text-xs font-bold text-gray-400">sin datos</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
-        // kit o carrito agrupado: se piden todas sus órdenes que falten
         new Set((v.filasKit || [v]).filter(f => f.mlNeto == null || f.mlCalc !== CALCULO).map(f => f.mlOrderId)).forEach(o => o && pedirNeto(o));
-        return `<span class="text-right leading-tight"><span class="block text-xs text-gray-400"><i class="fas fa-circle-notch fa-spin text-[10px]"></i></span><span class="block text-[9px] text-gray-500">calculando</span></span>`;
+        const titulo = 'ML todavía no informó cuánto cobra por esta venta' + (motivo ? ` (${motivo})` : '') + '. La ganancia aparece sola cuando llega.';
+        return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(titulo)}">
+            <span class="block text-sm font-bold text-gray-300 tabular-nums">${Number(v.total) > 0 ? plata(v.total) : ''}</span>
+            <span class="block text-[9px] font-bold text-amber-300/90 whitespace-nowrap"><i class="fas fa-hourglass-half text-[8px]"></i> esperando ganancia</span></button>`;
     }
     const g = gananciaValor(v, { costoDe });
     if (g == null) {
