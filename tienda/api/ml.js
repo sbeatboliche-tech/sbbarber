@@ -14,6 +14,7 @@
 //   GET  /api/ml?action=ganancias&mes=2026-12 → (solo dueños) facturado, neto de MP y ganancia por producto (lib/gananciasML.js)
 //   POST /api/ml?action=costo {productoId, costo} → (solo dueños) costo de compra del producto (null lo borra)
 //   POST /api/ml?action=neto {ordenes: []} → (solo dueños) calcula ya lo que dejó cada venta (la pide Ventas del día)
+//   GET  /api/ml?action=ads[&hoy=YYYY-MM-DD] → (solo dueños) revisión de la publicidad (lib/mlAds.js), sin mandar avisos
 //        del Convenio Multilateral (lib/convenio.js) + los meses ya analizados
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
@@ -24,7 +25,7 @@ import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/con
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
-import { probarAds } from '../lib/mlAds.js';
+import { revisionPublicidad } from '../lib/mlAds.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -242,7 +243,7 @@ export default async function handler(req, res) {
             }
             case 'ads': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
-                return res.json(await probarAds());
+                return res.json(await revisionPublicidad(/^\d{4}-\d\d-\d\d$/.test(req.query.hoy || '') ? req.query.hoy : undefined));
             }
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });

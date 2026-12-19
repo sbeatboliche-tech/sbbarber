@@ -1,33 +1,143 @@
-// Publicidad de MercadoLibre (Product Ads): métricas de campañas y anuncios, y cambios de presupuesto / ROAS.
-// Usa el mismo token de la cuenta conectada (lib/ml.js). La API de Ads pide el header api-version.
-import { mlFetch } from './ml.js';
+// Publicidad de MercadoLibre: revisión automática diaria (cron de /api/uso, 7:00 AR) y aviso push a los dueños.
+//
+// Hoy la app de ML NO tiene el permiso de Publicidad (la API de Ads responde UNAUTHORIZED), así que la revisión
+// mira lo que sí se ve: las ventas de ML de cada día (ventas_productos, canal 'ml') y el stock de las publicaciones.
+// Con el permiso activado, `estadoAds()` pasa a dar las métricas de las campañas (gasto, clics, ROAS).
+//
+// PRUEBA: el plan de Navidad 2026 que aprobó el dueño (SB Rentable a $4.000/día y ROAS 5x desde el 19/12).
+// Se compara cuántos kits por día se venden desde ese día contra los 14 días anteriores; el día `evaluar`
+// avisa si conviene seguir o volver atrás, y el día `volver` recuerda dejarla como estaba.
+import { mlFetch, listarPublicaciones } from './ml.js';
+import { barberDb } from './barberAdmin.js';
 
 const SITE = 'MLA';
-const METRICAS = 'clicks,prints,cost,cpc,acos,roas,cvr,units_quantity,direct_units_quantity,indirect_units_quantity,direct_amount,indirect_amount,total_amount,organic_units_quantity';
-
+const METRICAS = 'clicks,prints,cost,cpc,acos,roas,units_quantity,direct_amount,indirect_amount,total_amount';
+const ADVERTISER = 3322018; // el de la cuenta (sale en la URL del panel de Publicidad)
 const v = (n) => ({ headers: { 'api-version': String(n) } });
 
-export async function anunciante() {
-    const r = await mlFetch('/advertising/advertisers?product_id=PADS', v(1));
-    const a = (r.advertisers || [])[0];
-    if (!a) throw new Error('La cuenta de ML no tiene anunciante de Product Ads');
-    return a;
+export const PRUEBA = {
+    campania: 'SB Rentable - Kits y AS',
+    desde: '2026-12-19',
+    evaluar: '2026-12-22',
+    volver: '2026-12-25',
+    antes: 'presupuesto $2.500/día y ROAS objetivo 8x',
+    kit: /kit\s*x3\s*after/i,          // título de la publicación que se publicita (Kit X3 aftershave)
+    kitItems: ['MLA2083780309', 'MLA4245689716', 'MLA2391028335'],
+    stockMinimo: 8
+};
+
+const DIA = 864e5;
+const fechaAR = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+const masDias = (f, n) => fechaAR(new Date(Date.parse(f + 'T15:00:00Z') + n * DIA));
+const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DIA);
+const pesos = (n) => '$' + Math.round(n).toLocaleString('es-AR');
+
+// ¿Responde la API de Ads con este token? Si sí, métricas de las campañas de los últimos `dias` días.
+export async function estadoAds(dias = 7) {
+    const hasta = fechaAR();
+    const desde = masDias(hasta, -dias);
+    try {
+        const r = await mlFetch(`/advertising/${SITE}/advertisers/${ADVERTISER}/product_ads/campaigns/search?limit=50&date_from=${desde}&date_to=${hasta}&metrics=${METRICAS}`, v(2));
+        return { autorizado: true, campanias: (r.results || []).map(c => ({ id: c.id, nombre: c.name, estado: c.status, presupuesto: c.budget, roasObjetivo: c.roas_target, metricas: c.metrics })) };
+    } catch (e) {
+        return { autorizado: false, error: /UNAUTHORIZED/i.test(e.message) ? 'La app de ML no tiene el permiso de Publicidad' : String(e.message).slice(0, 200) };
+    }
 }
 
-// Prueba de qué endpoints responde la API con este token (para armar el revisor automático).
-export async function probarAds() {
-    const out = {};
-    const intento = async (k, fn) => { try { out[k] = await fn(); } catch (e) { out[k] = { error: String(e.message).slice(0, 300) }; } };
-    let adv;
-    await intento('anunciante', async () => (adv = await anunciante()));
-    const id = adv?.advertiser_id || 3322018; // el de la cuenta (URL del panel de Publicidad) si el listado no responde
-    const hoy = new Date().toISOString().slice(0, 10);
-    const desde = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-    if (id) {
-        await intento('campanias_v2_site', () => mlFetch(`/advertising/${SITE}/advertisers/${id}/product_ads/campaigns/search?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
-        await intento('campanias_v2', () => mlFetch(`/advertising/advertisers/${id}/product_ads/campaigns?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}&metrics_summary=true`, v(2)));
-        await intento('campania_detalle', () => mlFetch(`/advertising/${SITE}/product_ads/campaigns/8199449?date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
-        await intento('anuncios_v2_site', () => mlFetch(`/advertising/${SITE}/advertisers/${id}/product_ads/ads/search?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
+// Ventas de ML por día desde `desde` (inclusive): órdenes totales y órdenes del kit publicitado.
+async function ventasPorDia(desde) {
+    const snap = await barberDb().collection('ventas_productos').where('fecha', '>=', desde).get();
+    const ordenes = new Map();   // orden → { fecha, kit }
+    snap.forEach(d => {
+        const x = d.data();
+        if (x.canal !== 'ml' || !x.mlOrderId) return;
+        const o = ordenes.get(x.mlOrderId) || { fecha: x.fecha, kit: false };
+        if (PRUEBA.kit.test(x.mlTitulo || '')) o.kit = true;
+        ordenes.set(x.mlOrderId, o);
+    });
+    const dias = {};
+    for (const o of ordenes.values()) {
+        const d = dias[o.fecha] || (dias[o.fecha] = { ordenes: 0, kits: 0 });
+        d.ordenes++;
+        if (o.kit) d.kits++;
     }
-    return out;
+    return dias;
+}
+
+function promedio(dias, desde, hasta) {          // [desde, hasta) por día
+    const n = Math.max(1, diasEntre(desde, hasta));
+    let ordenes = 0, kits = 0;
+    for (const [f, d] of Object.entries(dias)) if (f >= desde && f < hasta) { ordenes += d.ordenes; kits += d.kits; }
+    return { dias: n, ordenes, kits, kitsDia: kits / n, ordenesDia: ordenes / n };
+}
+
+// Arma la revisión de hoy (no manda nada). `hoy` = fecha AR (YYYY-MM-DD).
+export async function revisionPublicidad(hoy = fechaAR()) {
+    const ayer = masDias(hoy, -1);
+    const baseDesde = masDias(PRUEBA.desde, -14);
+    const dias = await ventasPorDia(baseDesde);
+    const antes = promedio(dias, baseDesde, PRUEBA.desde);
+    const durante = hoy > PRUEBA.desde ? promedio(dias, PRUEBA.desde, hoy) : null;   // días completos de la prueba
+    const deAyer = dias[ayer] || { ordenes: 0, kits: 0 };
+
+    let stockKit = null;
+    try {
+        const pubs = await listarPublicaciones();
+        const kits = pubs.filter(p => PRUEBA.kitItems.includes(p.itemId) && p.status === 'active');
+        if (kits.length) stockKit = Math.max(...kits.map(p => Number(p.stock) || 0));   // comparten el stock del local
+    } catch (e) { console.warn('revisión publicidad: stock', e.message); }
+
+    const ads = await estadoAds(7);
+    const avisos = [];
+    const enPrueba = hoy > PRUEBA.desde && hoy <= PRUEBA.volver;
+
+    if (enPrueba && durante) {
+        const subio = antes.kitsDia > 0 ? durante.kitsDia / antes.kitsDia : (durante.kitsDia > 0 ? 9 : 1);
+        avisos.push({
+            tipo: 'diario',
+            titulo: `📣 Publicidad kits: ayer ${deAyer.kits} kit${deAyer.kits === 1 ? '' : 's'}`,
+            cuerpo: `Desde la suba: ${durante.kitsDia.toFixed(1)} kits/día (antes ${antes.kitsDia.toFixed(1)}). Ventas ML ayer: ${deAyer.ordenes}.` +
+                (stockKit != null ? ` Stock kit: ${stockKit}.` : '')
+        });
+        if (hoy === PRUEBA.evaluar) {
+            const funciona = subio >= 1.2;
+            avisos.push({
+                tipo: 'evaluar',
+                titulo: funciona ? '✅ La publicidad de los kits está funcionando' : '⚠️ La publicidad de los kits no mejoró',
+                cuerpo: funciona
+                    ? `${durante.kitsDia.toFixed(1)} kits/día contra ${antes.kitsDia.toFixed(1)} antes (+${Math.round((subio - 1) * 100)}%). Dejala así hasta el 24/12.`
+                    : `${durante.kitsDia.toFixed(1)} kits/día contra ${antes.kitsDia.toFixed(1)} antes. Conviene volver "${PRUEBA.campania}" a ${PRUEBA.antes}.`
+            });
+        }
+    }
+    if (hoy === PRUEBA.volver) {
+        avisos.push({ tipo: 'volver', titulo: '🎄 Terminó la prueba de Navidad', cuerpo: `Volvé "${PRUEBA.campania}" a ${PRUEBA.antes} en Publicidad de ML.` });
+    }
+    if (stockKit != null && stockKit <= PRUEBA.stockMinimo && hoy <= PRUEBA.volver) {
+        avisos.push({ tipo: 'stock', titulo: `📦 Quedan ${stockKit} Kit X3 aftershave`, cuerpo: 'Con la publicidad subida se pueden terminar. Reponé aftershave o bajá la campaña.' });
+    }
+    // Lunes: resumen de la semana (lunes a domingo) contra la anterior.
+    const lunes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short' }).format(new Date(Date.parse(hoy + 'T15:00:00Z'))) === 'Mon';
+    if (lunes && !enPrueba) {
+        const sem = promedio(dias, masDias(hoy, -7), hoy);
+        const ant = promedio(dias, masDias(hoy, -14), masDias(hoy, -7));
+        avisos.push({ tipo: 'semanal', titulo: `📊 ML la semana pasada: ${sem.ordenes} ventas`, cuerpo: `La anterior: ${ant.ordenes}. Kits X3: ${sem.kits} (antes ${ant.kits}).` + (stockKit != null ? ` Stock kit: ${stockKit}.` : '') });
+    }
+    if (ads.autorizado) {
+        const c = ads.campanias.find(x => x.nombre === PRUEBA.campania);
+        if (c?.metricas) avisos.forEach(a => { if (a.tipo === 'diario' || a.tipo === 'semanal') a.cuerpo += ` Publicidad 7 días: ${pesos(c.metricas.cost || 0)}, ROAS ${Number(c.metricas.roas || 0).toFixed(1)}x.`; });
+    }
+    return { hoy, antes, durante, ayer: deAyer, stockKit, ads, avisos };
+}
+
+// Cron: manda los avisos de hoy una sola vez (ml_config/publicidad/avisos/{fecha}-{tipo}).
+export async function revisarPublicidad(enviarPush) {
+    const r = await revisionPublicidad();
+    const db = barberDb();
+    for (const a of r.avisos) {
+        try { await db.doc(`ml_config/publicidad/avisos/${r.hoy}-${a.tipo}`).create({ ...a, creadoEn: new Date() }); }
+        catch { continue; }   // ya se mandó hoy
+        await enviarPush({ admins: true }, { titulo: a.titulo, cuerpo: a.cuerpo, datos: { tipo: 'ml-ads' } }).catch(e => console.error('push publicidad:', e));
+    }
+    return r;
 }

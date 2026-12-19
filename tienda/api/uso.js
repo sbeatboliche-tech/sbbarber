@@ -15,6 +15,7 @@ import { altaUsuario, bajaUsuario, crearBarberia, eliminarMiCuenta } from '../li
 import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas } from '../lib/suscripciones.js';
 import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
+import { revisarPublicidad } from '../lib/mlAds.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -86,6 +87,11 @@ async function cronSuscripciones(req, res) {
             const a = await auditarVentasML({ dias: 3, reparar: true });
             console.log('cron ML auditar:', a.pagadas, 'pagadas,', a.faltan.length, 'sin registrar,', a.faltan.filter(f => f.reparada).length, 'reparadas');
         } catch (e) { console.error('cron ML auditar:', e); }
+        // Publicidad de ML: ventas del kit publicitado, stock y recordatorios del plan (lib/mlAds.js); avisa por push.
+        try {
+            const p = await revisarPublicidad(enviarPush);
+            console.log('cron publicidad:', p.avisos.map(a => a.tipo).join(',') || 'sin avisos', '| ads API:', p.ads.autorizado ? 'ok' : p.ads.error);
+        } catch (e) { console.error('cron publicidad:', e); }
         // Del 2 al 7 de cada mes: cierre (análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
         // si el mes quedó incompleto, lo reintenta al día siguiente). Ver lib/convenio.js.
         const diaAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit' }).format(new Date()));
