@@ -20,12 +20,13 @@ export async function probarAds() {
     const intento = async (k, fn) => { try { out[k] = await fn(); } catch (e) { out[k] = { error: String(e.message).slice(0, 300) }; } };
     let adv;
     await intento('anunciante', async () => (adv = await anunciante()));
-    const id = adv?.advertiser_id;
+    const id = adv?.advertiser_id || 3322018; // el de la cuenta (URL del panel de Publicidad) si el listado no responde
     const hoy = new Date().toISOString().slice(0, 10);
     const desde = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
     if (id) {
         await intento('campanias_v2_site', () => mlFetch(`/advertising/${SITE}/advertisers/${id}/product_ads/campaigns/search?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
         await intento('campanias_v2', () => mlFetch(`/advertising/advertisers/${id}/product_ads/campaigns?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}&metrics_summary=true`, v(2)));
+        await intento('campania_detalle', () => mlFetch(`/advertising/${SITE}/product_ads/campaigns/8199449?date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
         await intento('anuncios_v2_site', () => mlFetch(`/advertising/${SITE}/advertisers/${id}/product_ads/ads/search?limit=10&date_from=${desde}&date_to=${hoy}&metrics=${METRICAS}`, v(2)));
     }
     return out;
