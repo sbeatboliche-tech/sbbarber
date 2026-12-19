@@ -91,11 +91,11 @@ export async function getAccessToken() {
     }
 }
 
-export async function mlFetch(path, { method = 'GET', body } = {}) {
+export async function mlFetch(path, { method = 'GET', body, headers = {} } = {}) {
     const { token } = await getAccessToken();
     const r = await fetch(`${ML_API}${path}`, {
         method,
-        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
         body: body ? JSON.stringify(body) : undefined
     });
     const j = await r.json().catch(() => ({}));

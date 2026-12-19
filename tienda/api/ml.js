@@ -24,6 +24,7 @@ import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/con
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
+import { probarAds } from '../lib/mlAds.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -238,6 +239,10 @@ export default async function handler(req, res) {
                     })));
                 }
                 return res.json({ resultados });
+            }
+            case 'ads': {
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json(await probarAds());
             }
             default:
                 return res.status(400).json({ error: 'Acción desconocida' });
