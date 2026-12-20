@@ -128,3 +128,32 @@ export async function facturarVentaML(order, { forzar = false } = {}) {
         return { error: e.message };
     }
 }
+
+// Sube a ML los PDF de facturas ya emitidas que no se pudieron adjuntar a su venta (NO emite facturas nuevas).
+// Lo usan /api/ml?action=subir-facturas (dueños) y el cron diario de /api/uso, de a `max` por vez (cada PDF tarda).
+export async function subirFacturasPendientes(max = 10) {
+    const db = barberDb();
+    const pend = (await db.collection(FACTURAS).where('estado', '==', 'emitida').get()).docs
+        .filter(d => !d.data().mlSubida?.ok && !d.data().homologacion && d.data().packId);
+    const resultados = [];
+    for (const d of pend.slice(0, max)) {
+        const fa = d.data();
+        try {
+            const nombre = `Factura-C-${String(fa.ptoVta).padStart(5, '0')}-${String(fa.nro).padStart(8, '0')}.pdf`;
+            await subirDocumentoFiscal(fa.packId, await facturaPdf(fa), nombre);
+            await d.ref.set({ mlSubida: { ok: true, en: new Date() } }, { merge: true });
+            resultados.push({ id: d.id, ok: true });
+        } catch (e) {
+            // La venta ya tiene un PDF en ML (subido a mano o en un intento anterior): queda como subida.
+            if (/already exists for the pack/i.test(e.message)) {
+                await d.ref.set({ mlSubida: { ok: true, yaEstaba: true, en: new Date() } }, { merge: true });
+                resultados.push({ id: d.id, ok: true, yaEstaba: true });
+                continue;
+            }
+            await d.ref.set({ mlSubida: { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
+            resultados.push({ id: d.id, ok: false, error: String(e.message).slice(0, 200) });
+            if (/UNAUTHORIZED|forbidden|403|RESOURCE_EXHAUSTED/i.test(e.message)) break;   // sin permiso o sin cuota fallan todas
+        }
+    }
+    return { pendientes: pend.length - resultados.filter(r => r.ok).length, resultados };
+}

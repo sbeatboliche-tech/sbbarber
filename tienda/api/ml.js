@@ -15,17 +15,18 @@
 //   POST /api/ml?action=costo {productoId, costo} → (solo dueños) costo de compra del producto (null lo borra)
 //   POST /api/ml?action=neto {ordenes: []} → (solo dueños) calcula ya lo que dejó cada venta (la pide Ventas del día)
 //   GET  /api/ml?action=ads[&hoy=YYYY-MM-DD] → (solo dueños) revisión de la publicidad (lib/mlAds.js), sin mandar avisos
+//   POST /api/ml?action=ads-campania {id, budget?, roas_target?, status?} → (solo dueños) cambia una campaña de publicidad
 //        del Convenio Multilateral (lib/convenio.js) + los meses ya analizados
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
-import { facturaPdf, facturarVentaML } from '../lib/facturaPdf.js';
+import { facturaPdf, facturarVentaML, subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
-import { revisionPublicidad } from '../lib/mlAds.js';
+import { revisionPublicidad, actualizarCampania } from '../lib/mlAds.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -191,34 +192,10 @@ export default async function handler(req, res) {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await auditarVentasML({ dias: req.query.dias, reparar: req.method === 'POST' && !!req.query.reparar }));
             case 'subir-facturas': {
-                // (solo dueños) Sube a ML las facturas ya emitidas que no se pudieron adjuntar a la venta (hasta 15 por llamada;
-                // la app de ML necesita el permiso de Facturación). Devuelve cuántas quedan.
+                // (solo dueños) Sube a ML los PDF de facturas ya emitidas que faltan adjuntar (de a 10). Devuelve cuántas quedan.
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
-                const db = barberDb();
-                const pend = (await db.collection(FACTURAS).where('estado', '==', 'emitida').get()).docs
-                    .filter(d => !d.data().mlSubida?.ok && !d.data().homologacion && d.data().packId);
-                const resultados = [];
-                for (const d of pend.slice(0, 15)) {
-                    const fa = d.data();
-                    try {
-                        const nombre = `Factura-C-${String(fa.ptoVta).padStart(5, '0')}-${String(fa.nro).padStart(8, '0')}.pdf`;
-                        await subirDocumentoFiscal(fa.packId, await facturaPdf(fa), nombre);
-                        await d.ref.set({ mlSubida: { ok: true, en: new Date() } }, { merge: true });
-                        resultados.push({ id: d.id, ok: true });
-                    } catch (e) {
-                        // La venta ya tiene un PDF en ML (subido a mano o en un intento anterior): queda como subida.
-                        if (/already exists for the pack/i.test(e.message)) {
-                            await d.ref.set({ mlSubida: { ok: true, yaEstaba: true, en: new Date() } }, { merge: true });
-                            resultados.push({ id: d.id, ok: true, yaEstaba: true });
-                            continue;
-                        }
-                        await d.ref.set({ mlSubida: { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
-                        resultados.push({ id: d.id, ok: false, error: String(e.message).slice(0, 200) });
-                        if (/UNAUTHORIZED|forbidden|403/i.test(e.message)) break;   // sin permiso fallan todas: no insistir
-                    }
-                }
-                return res.json({ pendientes: pend.length - resultados.filter(r => r.ok).length, resultados });
+                return res.json(await subirFacturasPendientes(10));
             }
             case 'reprocesar': {
                 // (solo dueños) Vuelve a pasar ventas por el mismo proceso del webhook (registra la venta, descuenta stock,
@@ -246,6 +223,13 @@ export default async function handler(req, res) {
                     })));
                 }
                 return res.json({ resultados });
+            }
+            case 'ads-campania': {
+                // (solo dueños) POST {id, budget?, roas_target?, status?} → cambia la campaña de publicidad en ML
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const { id, ...cambios } = req.body || {};
+                return res.json(await actualizarCampania(id, cambios));
             }
             case 'ads': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });

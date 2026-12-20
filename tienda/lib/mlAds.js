@@ -17,6 +17,8 @@ const v = (n) => ({ headers: { 'api-version': String(n) } });
 
 export const PRUEBA = {
     campania: 'SB Rentable - Kits y AS',
+    campaniaId: 8199449,
+    volverA: { budget: 2500, roas_target: 8 },   // lo que se aplica solo si no mejora (día evaluar) y el día volver
     desde: '2026-12-20',          // primer día completo (el cambio se hizo la noche del 19)
     evaluar: '2026-12-23',
     volver: '2026-12-25',
@@ -42,6 +44,16 @@ export async function estadoAds(dias = 7) {
     } catch (e) {
         return { autorizado: false, error: /UNAUTHORIZED/i.test(e.message) ? 'La app de ML no tiene el permiso de Publicidad' : String(e.message).slice(0, 200) };
     }
+}
+
+// Cambia presupuesto / ROAS objetivo / estado de una campaña (necesita el permiso de Publicidad en lectura y escritura).
+export async function actualizarCampania(id, cambios) {
+    const body = {};
+    if (cambios.budget != null) body.budget = Number(cambios.budget);
+    if (cambios.roas_target != null) body.roas_target = Number(cambios.roas_target);
+    if (cambios.status) body.status = String(cambios.status);
+    if (!Object.keys(body).length) throw new Error('Nada para cambiar');
+    return mlFetch(`/advertising/${SITE}/product_ads/campaigns/${Number(id)}`, { method: 'PUT', body, ...v(2) });
 }
 
 // Ventas de ML por día desde `desde` (inclusive): órdenes totales y órdenes del kit publicitado.
@@ -106,12 +118,13 @@ export async function revisionPublicidad(hoy = fechaAR()) {
                 titulo: funciona ? '✅ La publicidad de los kits está funcionando' : '⚠️ La publicidad de los kits no mejoró',
                 cuerpo: funciona
                     ? `${durante.kitsDia.toFixed(1)} kits/día contra ${antes.kitsDia.toFixed(1)} antes (+${Math.round((subio - 1) * 100)}%). Dejala así hasta el 24/12.`
-                    : `${durante.kitsDia.toFixed(1)} kits/día contra ${antes.kitsDia.toFixed(1)} antes. Conviene volver "${PRUEBA.campania}" a ${PRUEBA.antes}.`
+                    : `${durante.kitsDia.toFixed(1)} kits/día contra ${antes.kitsDia.toFixed(1)} antes.`,
+                ...(funciona ? {} : { aplicar: PRUEBA.volverA })
             });
         }
     }
     if (hoy === PRUEBA.volver) {
-        avisos.push({ tipo: 'volver', titulo: '🎄 Terminó la prueba de Navidad', cuerpo: `Volvé "${PRUEBA.campania}" a ${PRUEBA.antes} en Publicidad de ML.` });
+        avisos.push({ tipo: 'volver', titulo: '🎄 Terminó la prueba de Navidad', cuerpo: '', aplicar: PRUEBA.volverA });
     }
     if (stockKit != null && stockKit <= PRUEBA.stockMinimo && hoy <= PRUEBA.volver) {
         avisos.push({ tipo: 'stock', titulo: `📦 Quedan ${stockKit} Kit X3 aftershave`, cuerpo: 'Con la publicidad subida se pueden terminar. Reponé aftershave o bajá la campaña.' });
@@ -137,6 +150,18 @@ export async function revisarPublicidad(enviarPush) {
     for (const a of r.avisos) {
         try { await db.doc(`ml_config/publicidad/avisos/${r.hoy}-${a.tipo}`).create({ ...a, creadoEn: new Date() }); }
         catch { continue; }   // ya se mandó hoy
+        // Cambios del plan aprobado por el dueño (volver la campaña a como estaba): se aplican solos si hay permiso.
+        if (a.aplicar) {
+            try {
+                if (!r.ads.autorizado) throw new Error(r.ads.error);
+                await actualizarCampania(PRUEBA.campaniaId, a.aplicar);
+                a.cuerpo = `${a.cuerpo} Ya volví "${PRUEBA.campania}" a ${PRUEBA.antes}.`.trim();
+            } catch (e) {
+                console.error('publicidad aplicar:', e);
+                a.cuerpo = `${a.cuerpo} No la pude cambiar sola: volvé "${PRUEBA.campania}" a ${PRUEBA.antes} en Publicidad de ML.`.trim();
+            }
+            await db.doc(`ml_config/publicidad/avisos/${r.hoy}-${a.tipo}`).set({ cuerpo: a.cuerpo }, { merge: true }).catch(() => {});
+        }
         await enviarPush({ admins: true }, { titulo: a.titulo, cuerpo: a.cuerpo, datos: { tipo: 'ml-ads' } }).catch(e => console.error('push publicidad:', e));
     }
     return r;

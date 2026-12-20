@@ -16,6 +16,7 @@ import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas 
 import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarPublicidad } from '../lib/mlAds.js';
+import { subirFacturasPendientes } from '../lib/facturaPdf.js';
 
 export const config = { maxDuration: 300 }; // lo necesita la copia de seguridad
 
@@ -87,6 +88,11 @@ async function cronSuscripciones(req, res) {
             const a = await auditarVentasML({ dias: 3, reparar: true });
             console.log('cron ML auditar:', a.pagadas, 'pagadas,', a.faltan.length, 'sin registrar,', a.faltan.filter(f => f.reparada).length, 'reparadas');
         } catch (e) { console.error('cron ML auditar:', e); }
+        // Facturas ya emitidas que faltan adjuntar a su venta en ML (de a 30 por día: esta función tiene 300 s; no emite nada nuevo).
+        try {
+            const f = await subirFacturasPendientes(30);
+            console.log('cron facturas ML:', f.resultados.filter(x => x.ok).length, 'subidas,', f.pendientes, 'pendientes');
+        } catch (e) { console.error('cron facturas ML:', e); }
         // Publicidad de ML: ventas del kit publicitado, stock y recordatorios del plan (lib/mlAds.js); avisa por push.
         try {
             const p = await revisarPublicidad(enviarPush);
