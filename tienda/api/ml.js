@@ -207,6 +207,12 @@ export default async function handler(req, res) {
                         await d.ref.set({ mlSubida: { ok: true, en: new Date() } }, { merge: true });
                         resultados.push({ id: d.id, ok: true });
                     } catch (e) {
+                        // La venta ya tiene un PDF en ML (subido a mano o en un intento anterior): queda como subida.
+                        if (/already exists for the pack/i.test(e.message)) {
+                            await d.ref.set({ mlSubida: { ok: true, yaEstaba: true, en: new Date() } }, { merge: true });
+                            resultados.push({ id: d.id, ok: true, yaEstaba: true });
+                            continue;
+                        }
                         await d.ref.set({ mlSubida: { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
                         resultados.push({ id: d.id, ok: false, error: String(e.message).slice(0, 200) });
                         if (/UNAUTHORIZED|forbidden|403/i.test(e.message)) break;   // sin permiso fallan todas: no insistir
