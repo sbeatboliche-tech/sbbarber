@@ -136,10 +136,11 @@ export async function netoDeOrden(order) {
     }
     // Recién pagada, MP a veces todavía no le descontó al pago la comisión de ML (pasó el 16/12/2026 con la orden
     // 2000020253055422: "te quedó" el 97% y la ganancia salió el doble). Si el pago no trae ningún cargo de comisión
-    // pero la orden sí tiene costo por venta (sale_fee, por unidad), se resta ese, para no contar la comisión como ganancia.
+    // pero la orden sí tiene costo por venta (sale_fee), no se estima (pedido del dueño, 21/12/2026): queda sin neto y la
+    // app muestra "calculando" y lo vuelve a pedir hasta que ML informe lo que cobró.
     if (!cargos.comision) {
         const comisionOrden = (order.order_items || []).reduce((t, oi) => t + (Number(oi.sale_fee) || 0) * (Number(oi.quantity) || 0), 0);
-        if (comisionOrden > 0) { cargos.comision += comisionOrden; neto -= comisionOrden; }
+        if (comisionOrden > 0) throw new Error('ML todavía no informó cuánto cobró por esta venta');
     }
     const envio = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
     const tipoEnvio = envio ? (envio.logistic_type || envio.logistic?.type || null) : null;

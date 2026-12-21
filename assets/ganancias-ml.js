@@ -516,7 +516,7 @@ document.addEventListener('click', e => {
     window.__cargarCostoML(id, b.dataset.nombre || '');
 }, true);
 
-// Venta de ML que todavía no tiene lo que cobra ML (mlNeto) o lo calculó otra versión: se muestra "esperando ganancia"
+// Venta de ML que todavía no tiene lo que cobra ML (mlNeto) o lo calculó otra versión: se muestra "calculando"
 export function esperandoGanancia(v) {
     return v?.canal === 'ml' && (v.filasKit || [v]).some(f => f.mlNeto == null || f.mlCalc !== CALCULO);
 }
@@ -528,7 +528,7 @@ export function notaVentasDia(ventas, gan) {
     const esperando = ventas.filter(esperandoGanancia).length;
     const sinCosto = ventas.filter((v, i) => gan[i] == null && !esperandoGanancia(v) && !v.esRegalo && v.tipo !== 'bebida').length;
     const partes = [`${n} venta${n === 1 ? '' : 's'}${ml ? ` (${ml} de ML)` : ''}`];
-    if (esperando) partes.push(`${esperando} esperando ganancia de ML`);
+    if (esperando) partes.push(`${esperando} calculando ganancia de ML`);
     if (sinCosto) partes.push(`${sinCosto} sin costo cargado`);
     return partes.join(' · ') + (esperando || sinCosto ? ' — todavía no suma' + (esperando + sinCosto === 1 ? '' : 'n') : '');
 }
@@ -539,13 +539,13 @@ export function gananciaML(v, { costoDe } = {}) {
     const abrir = `onclick="event.stopPropagation(); window.abrirGananciasML && window.abrirGananciasML()"`;
     if (esperandoGanancia(v)) {
         // ML a veces tarda en informar lo que cobra (detalle del cobro): la venta se muestra igual, con lo cobrado,
-        // y "esperando ganancia" hasta que llega. Se vuelve a pedir cada 5 min (kit o carrito: todas sus órdenes).
+        // y "calculando" hasta que llega. Se vuelve a pedir cada 5 min (kit o carrito: todas sus órdenes).
         const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
         new Set((v.filasKit || [v]).filter(f => f.mlNeto == null || f.mlCalc !== CALCULO).map(f => f.mlOrderId)).forEach(o => o && pedirNeto(o));
         const titulo = 'ML todavía no informó cuánto cobra por esta venta' + (motivo ? ` (${motivo})` : '') + '. La ganancia aparece sola cuando llega.';
         return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(titulo)}">
             <span class="block text-sm font-bold text-gray-300 tabular-nums">${Number(v.total) > 0 ? plata(v.total) : ''}</span>
-            <span class="block text-[9px] font-bold text-amber-300/90 whitespace-nowrap"><i class="fas fa-hourglass-half text-[8px]"></i> esperando ganancia</span></button>`;
+            <span class="block text-[9px] font-bold text-amber-300/90 whitespace-nowrap"><i class="fas fa-circle-notch fa-spin text-[8px]"></i> calculando</span></button>`;
     }
     const g = gananciaValor(v, { costoDe });
     if (g == null) {

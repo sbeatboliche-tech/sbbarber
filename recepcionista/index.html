@@ -1085,6 +1085,15 @@
                         <span class="text-xs text-gray-500">Total del día</span>
                         <span id="julia-dia-total" class="text-lg font-extrabold text-pink-400 tabular-nums">0</span>
                     </div>
+                    <!-- Envíos con número (para el detalle que se le manda a Julia; un número no se puede cargar dos veces) -->
+                    <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-4 mb-2">Envíos del día <span class="normal-case tracking-normal">(número de la etiqueta, suma 1 en su zona)</span></div>
+                    <div id="julia-envios-lista" class="space-y-1.5"></div>
+                    <div class="grid grid-cols-[1fr_1fr_auto_auto] gap-2 mt-2">
+                        <input id="julia-env-num" type="text" inputmode="numeric" placeholder="N° de envío" class="min-w-0 bg-black/30 border border-gray-700 rounded-lg px-2.5 py-2 text-xs text-white focus:border-pink-400 outline-none">
+                        <input id="julia-env-lugar" type="text" placeholder="Localidad" class="min-w-0 bg-black/30 border border-gray-700 rounded-lg px-2.5 py-2 text-xs text-white focus:border-pink-400 outline-none">
+                        <select id="julia-env-zona" class="bg-black/30 border border-gray-700 rounded-lg px-2 py-2 text-xs text-white focus:border-pink-400 outline-none"></select>
+                        <button type="button" onclick="window.juliaAgregarEnvio()" class="w-9 rounded-lg bg-pink-500 text-white hover:bg-pink-400 transition active:scale-95"><i class="fas fa-plus text-xs"></i></button>
+                    </div>
                     <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
                     <button onclick="window.cobrarJulia()" id="btn-cobrar-julia" class="w-full mt-2 bg-transparent border border-pink-400/50 hover:bg-pink-500/10 text-pink-300 font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"><i class="fas fa-hand-holding-usd"></i> <span id="julia-cobrar-label">Cobrar</span></button>
                     <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-5 mb-2">Por semana (lunes a domingo)</div>
@@ -6845,13 +6854,16 @@ window.editarFlexDia = (fecha) => {
 // Cobro: cada día guarda en cobradoZonas los paquetes que ya se le cobraron (por zona). Lo pendiente es zonas − cobradoZonas,
 // así si se agregan paquetes a un día ya cobrado solo se cobra la diferencia. Precio = lo que cobra la logística en esa zona.
 const PATH_JULIA = 'flex_julia';
-let juliaDias = [], juliaCarga = {}, juliaEditado = false;
+let juliaDias = [], juliaCarga = {}, juliaEnvios = {}, juliaEditado = false;
 function normJuliaDia(x) {
     const d = normFlexDia(x);
     if (!d) return null;
     const cobradoZonas = {};
     Object.entries(x.cobradoZonas && typeof x.cobradoZonas === 'object' ? x.cobradoZonas : {}).forEach(([k, v]) => { const n = flexCant(v); if (n) cobradoZonas[String(k)] = n; });
-    return { ...d, cobradoZonas, cobradoEn: x.cobradoEn?.toDate ? x.cobradoEn.toDate() : null };
+    // envios = { numeroDeEnvio: { zona, ciudad, cobrado } } (opcional: los días cargados solo con cantidades no tienen)
+    const envios = {};
+    Object.entries(d.envios).forEach(([id, e]) => { envios[id] = { zona: e.zona, ciudad: e.ciudad, cobrado: !!x.envios?.[id]?.cobrado }; });
+    return { ...d, envios, cobradoZonas, cobradoEn: x.cobradoEn?.toDate ? x.cobradoEn.toDate() : null };
 }
 const juliaPrecio = z => flexZonas.find(x => x.nombre === z)?.precio || 0;
 // Paquetes sin cobrar de un día, por zona
@@ -6893,31 +6905,168 @@ window.cobrarJulia = () => {
         ${filas}
         ${sinPrecio ? '<p style="color:#f87171;font-size:11px;margin:8px 0 0">Hay zonas sin precio: cargalo en "Zonas y precios".</p>' : ''}
         ${p.dias.length ? `<p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaPendDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>` : ''}
-        <div style="display:flex;gap:10px;margin-top:20px">
-            <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Cerrar</button>
-            ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Ya me pagó</button>` : ''}
+        ${p.paquetes ? `<button data-a="imagen" style="width:100%;margin-top:20px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Cerrar hasta hoy · descargar detalle</button>` : ''}
+        <div style="display:flex;gap:10px;margin-top:10px">
+            <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Volver</button>
+            ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Pagado</button>` : ''}
         </div></div>`;
     const cerrar = () => ov.remove();
     ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
     ov.querySelector('[data-a="cerrar"]').onclick = cerrar;
+    const btnImg = ov.querySelector('[data-a="imagen"]');
+    if (btnImg) btnImg.onclick = async () => {
+        const txt = btnImg.innerHTML;
+        btnImg.disabled = true; btnImg.textContent = 'Armando la imagen…';
+        try { await juliaDescargarDetalle(p); } catch (e) { alert('No se pudo armar la imagen: ' + e.message); }
+        btnImg.disabled = false; btnImg.innerHTML = txt;
+    };
     const btnPago = ov.querySelector('[data-a="pago"]');
     if (btnPago) btnPago.onclick = async () => {
         btnPago.disabled = true; btnPago.textContent = 'Guardando…';
         try {
             // Marca como cobrado todo lo que estaba pendiente (cobradoZonas = zonas de cada día incluido)
             const batch = writeBatch(db);
-            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: { ...x.zonas }, cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null }));
+            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: { ...x.zonas }, cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null,
+                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, { zona: e.zona, ciudad: e.ciudad, cobrado: true }])) }));
             await batch.commit();
             cerrar();
-        } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Ya me pagó'; }
+        } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Pagado'; }
     };
     document.body.appendChild(ov);
 };
+// Imagen con el detalle de lo que se le cobra (para mandársela a Julia por WhatsApp): cada envío con su número, localidad,
+// zona y precio, los paquetes cargados sin número por zona, el resumen por zona y el total.
+const JULIA_COLOR_ZONA = { caba: '#2563eb', n1: '#16a34a', n2: '#d97706', n3: '#dc2626' };
+async function juliaDescargarDetalle(p) {
+    const dias = p.dias.map(x => {
+        const pend = juliaPendDia(x);
+        const envios = Object.entries(x.envios || {}).filter(([, e]) => !e.cobrado && pend[e.zona]);
+        const usados = {};
+        envios.forEach(([, e]) => { usados[e.zona] = (usados[e.zona] || 0) + 1; });
+        const sueltos = Object.entries(pend).map(([z, n]) => [z, n - (usados[z] || 0)]).filter(([, n]) => n > 0);
+        return { x, envios, sueltos };
+    });
+    const W = 1080, PAD = 60, FILA = 60;
+    const zonasRes = Object.entries(p.zonas).sort((a, b) => a[0].localeCompare(b[0], 'es', { numeric: true }));
+    const alto = 250 + dias.reduce((t, d) => t + 84 + (d.envios.length + d.sueltos.length) * FILA, 0) + 120 + zonasRes.length * FILA + 150;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = alto;
+    const g = c.getContext('2d');
+    const F = (peso, tam) => `${peso} ${tam}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    const corto = (t, max) => { t = String(t || ''); if (g.measureText(t).width <= max) return t; while (t && g.measureText(t + '…').width > max) t = t.slice(0, -1); return t + '…'; };
+    const colorZona = z => { const t = String(z || "").toLowerCase(); const m = /(\d+)\s*$/.exec(t); return JULIA_COLOR_ZONA[/caba|capital/.test(t) ? 'caba' : m ? 'n' + m[1] : ''] || '#6b7280'; };
+    const pill = (z, xDer, y) => {
+        g.font = F(700, 24); const w = g.measureText(z).width + 28;
+        g.fillStyle = colorZona(z); g.beginPath(); g.roundRect(xDer - w, y - 21, w, 38, 19); g.fill();
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(z, xDer - w / 2, y + 7); g.textAlign = 'left';
+    };
+    const linea = y => { g.strokeStyle = '#e5e7eb'; g.lineWidth = 2; g.beginPath(); g.moveTo(PAD, y); g.lineTo(W - PAD, y); g.stroke(); };
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, alto);
+    g.fillStyle = '#ec4899'; g.fillRect(0, 0, W, 12);
+    const ultimo = dias.length ? dias[dias.length - 1].x.fecha : flexHoy();
+    g.fillStyle = '#6b7280'; g.font = F(700, 24); g.fillText('SB BARBER · ENVÍOS FLEX', PAD, 76);
+    g.fillStyle = '#111827'; g.font = F(800, 54); g.fillText('Detalle de envíos', PAD, 146);
+    g.fillStyle = '#4b5563'; g.font = F(500, 30);
+    g.fillText(`Hasta el ${flexFmtFecha(ultimo)} · ${p.paquetes} envío${p.paquetes === 1 ? '' : 's'}`, PAD, 196);
+    let y = 250, n = 0;
+    const X_LUGAR = PAD + 300, X_PRECIO = W - PAD, X_ZONA = W - PAD - 170;
+    dias.forEach(d => {
+        const cant = Object.values(juliaPendDia(d.x)).reduce((a, b) => a + b, 0);
+        g.fillStyle = '#f3f4f6'; g.fillRect(PAD - 16, y, W - 2 * PAD + 32, 60);
+        g.fillStyle = '#111827'; g.font = F(800, 30);
+        const fd = flexFmtFecha(d.x.fecha); g.fillText(fd.charAt(0).toUpperCase() + fd.slice(1), PAD, y + 41);
+        g.fillStyle = '#6b7280'; g.font = F(600, 26); g.textAlign = 'right'; g.fillText(`${cant} envío${cant === 1 ? '' : 's'}`, X_PRECIO, y + 40); g.textAlign = 'left';
+        y += 84;
+        const fila = (izq, lugar, zona, precio) => {
+            const yc = y + FILA / 2 - 6;
+            g.fillStyle = '#9ca3af'; g.font = F(600, 24); g.fillText(`${++n}.`, PAD, yc + 8);
+            g.fillStyle = '#111827'; g.font = F(600, 27); g.fillText(izq, PAD + 52, yc + 9);
+            g.fillStyle = '#374151'; g.font = F(500, 27); g.fillText(corto(lugar, X_ZONA - 150 - X_LUGAR - 20), X_LUGAR, yc + 9);
+            pill(zona, X_ZONA, yc);
+            g.fillStyle = '#111827'; g.font = F(700, 28); g.textAlign = 'right'; g.fillText(precio, X_PRECIO, yc + 9); g.textAlign = 'left';
+            y += FILA; linea(y - 6);
+        };
+        d.envios.forEach(([id, e]) => fila(id, e.ciudad || '', e.zona, flexPlata(juliaPrecio(e.zona))));
+        d.sueltos.forEach(([z, k]) => { const n0 = n; fila(`${k} paquete${k === 1 ? '' : 's'}`, 'sin número cargado', z, flexPlata(k * juliaPrecio(z))); n = n0 + k; });
+    });
+    y += 40;
+    g.fillStyle = '#111827'; g.font = F(800, 32); g.fillText('Resumen', PAD, y); y += 30;
+    zonasRes.forEach(([z, k]) => {
+        const yc = y + FILA / 2 - 6;
+        pill(z, PAD + 150, yc);
+        g.fillStyle = '#374151'; g.font = F(500, 28); g.fillText(`${k} × ${flexPlata(juliaPrecio(z))}`, PAD + 175, yc + 9);
+        g.fillStyle = '#111827'; g.font = F(700, 28); g.textAlign = 'right'; g.fillText(flexPlata(k * juliaPrecio(z)), X_PRECIO, yc + 9); g.textAlign = 'left';
+        y += FILA;
+    });
+    g.fillStyle = '#fdf2f8'; g.fillRect(PAD - 16, y + 14, W - 2 * PAD + 32, 96);
+    g.fillStyle = '#111827'; g.font = F(800, 36); g.fillText(`Total · ${p.paquetes} envío${p.paquetes === 1 ? '' : 's'}`, PAD, y + 76);
+    g.fillStyle = '#db2777'; g.font = F(800, 48); g.textAlign = 'right'; g.fillText(flexPlata(p.plata), X_PRECIO, y + 80); g.textAlign = 'left';
+    const blob = await new Promise((ok, mal) => c.toBlob(b => b ? ok(b) : mal(new Error('el navegador no armó la imagen')), 'image/png'));
+    const nombre = `envios-julia-hasta-${ultimo}.png`;
+    // En el celu se abre compartir (WhatsApp directo); en la compu se descarga
+    const archivo = new File([blob], nombre, { type: 'image/png' });
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [archivo] })) {
+        try { await navigator.share({ files: [archivo], title: 'Detalle de envíos' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = nombre;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
 const juliaTotal = () => Object.values(juliaCarga).reduce((a, b) => a + (Number(b) || 0), 0);
 window.cargarJuliaDia = () => {
     const fecha = document.getElementById('julia-fecha-input').value;
-    juliaCarga = { ...(juliaDias.find(x => x.fecha === fecha)?.zonas || {}) };
+    const dia = juliaDias.find(x => x.fecha === fecha);
+    juliaCarga = { ...(dia?.zonas || {}) };
+    juliaEnvios = JSON.parse(JSON.stringify(dia?.envios || {}));
     juliaEditado = false;
+    renderJuliaCarga();
+};
+function renderJuliaEnvios() {
+    const el = document.getElementById('julia-envios-lista');
+    if (!el) return;
+    const lista = Object.entries(juliaEnvios);
+    el.innerHTML = lista.length ? lista.map(([id, e]) => `<div class="flex items-center gap-2 text-xs bg-black/20 rounded-lg px-3 py-2">
+        <span class="font-mono text-gray-400 tabular-nums">${escHtml(id)}</span>
+        <span class="flex-1 min-w-0 truncate text-white">${escHtml(e.ciudad || '')}</span>
+        <span class="font-bold text-pink-300 whitespace-nowrap">${escHtml(e.zona)}</span>
+        ${e.cobrado ? '<i class="fas fa-check text-green-400 text-[10px]" title="Ya cobrado"></i>'
+            : `<button type="button" onclick="window.juliaQuitarEnvio('${jsAttr(id)}')" class="text-gray-500 hover:text-red-400 px-1" title="Sacar este envío"><i class="fas fa-times"></i></button>`}
+    </div>`).join('') : '<p class="text-[11px] text-gray-600">Sin números cargados este día.</p>';
+    const sel = document.getElementById('julia-env-zona');
+    const nombres = flexZonas.map(z => z.nombre).filter(n => n && n !== 'Sin zona');
+    if (sel && sel.options.length !== nombres.length) {
+        const v = sel.value;
+        sel.innerHTML = nombres.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('');
+        if (nombres.includes(v)) sel.value = v;
+    }
+}
+// Agrega un envío con su número al día que se está cargando (+1 en su zona). Un número ya cargado en cualquier día no entra.
+window.juliaAgregarEnvio = () => {
+    const fecha = document.getElementById('julia-fecha-input').value;
+    const num = document.getElementById('julia-env-num').value.replace(/\D/g, '');
+    const ciudad = document.getElementById('julia-env-lugar').value.trim().slice(0, 60);
+    const zona = document.getElementById('julia-env-zona').value;
+    if (!fecha) return alert('Elegí la fecha');
+    if (num.length < 6) return alert('Poné el número de envío de la etiqueta');
+    if (!zona) return alert('Elegí la zona');
+    if (juliaEnvios[num]) return alert('Ese envío ya está en este día');
+    const otro = juliaDias.find(x => x.fecha !== fecha && x.envios?.[num]);
+    if (otro) return alert(`El envío ${num} ya está cargado el ${flexFmtFecha(otro.fecha)}: no se carga de nuevo`);
+    juliaEnvios[num] = { zona, ciudad, cobrado: false };
+    juliaCarga[zona] = (Number(juliaCarga[zona]) || 0) + 1;
+    juliaEditado = true;
+    document.getElementById('julia-env-num').value = '';
+    document.getElementById('julia-env-lugar').value = '';
+    renderJuliaCarga();
+    document.getElementById('julia-env-num').focus();
+};
+window.juliaQuitarEnvio = (id) => {
+    const e = juliaEnvios[id];
+    if (!e || e.cobrado) return;
+    delete juliaEnvios[id];
+    juliaCarga[e.zona] = Math.max(0, (Number(juliaCarga[e.zona]) || 0) - 1);
+    juliaEditado = true;
     renderJuliaCarga();
 };
 function renderJuliaCarga() {
@@ -6931,6 +7080,7 @@ function renderJuliaCarga() {
         <button type="button" onclick="window.juliaSumar('${jsAttr(n)}', 1)" class="w-9 h-9 rounded-lg bg-pink-500 text-white hover:bg-pink-400 transition active:scale-95"><i class="fas fa-plus text-xs"></i></button>
     </div>`).join('');
     document.getElementById('julia-dia-total').textContent = juliaTotal();
+    renderJuliaEnvios();
 }
 window.juliaSumar = (n, d) => { juliaEditado = true; juliaCarga[n] = Math.max(0, (Number(juliaCarga[n]) || 0) + d); renderJuliaCarga(); };
 window.juliaSetear = (n, v) => { juliaEditado = true; juliaCarga[n] = Math.max(0, parseInt(v) || 0); document.getElementById('julia-dia-total').textContent = juliaTotal(); };
@@ -6950,9 +7100,9 @@ window.guardarJuliaDia = async () => {
         if (total === 0) {
             // Sin paquetes: se deja el día en 0 (borrar del todo solo pueden los dueños)
             if (juliaDias.some(x => x.fecha === fecha) && await customConfirm(`¿Dejar en 0 los envíos de Julia del ${flexFmtFecha(fecha)}?`))
-                await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas: {}, total: 0, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+                await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas: {}, total: 0, envios: {}, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
         } else {
-            await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas, total, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
+            await setDoc(doc(db, PATH_JULIA, fecha), { fecha, zonas, total, envios: juliaEnvios, ...juliaCobroDe(fecha), userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() });
             juliaEditado = false;
             btn.innerHTML = '<i class="fas fa-check"></i> Guardado';
             await new Promise(r => setTimeout(r, 900));
