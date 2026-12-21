@@ -86,7 +86,7 @@ export function kitsVendidos(filas) {
 }
 
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
-export const CALCULO = 3;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez
+export const CALCULO = 4;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez; 4: Flex pagado por ML dentro del depósito
 
 // Neto y cargos de una orden de ML. null si algún pago no se pudo leer (se reintenta la próxima vez).
 // En Flex, si el comprador pagó el envío, esa plata viene adentro del depósito de MP: se separa (envioCobrado) para que
@@ -126,10 +126,14 @@ export async function netoDeOrden(order) {
     }
     const envio = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
     const tipoEnvio = envio ? (envio.logistic_type || envio.logistic?.type || null) : null;
-    // Flex: lo que pagó el comprador por el envío y vino en el depósito se saca del neto del producto
+    // Flex: lo que entró por el envío dentro del depósito se saca del neto del producto (después flexDe lo cuenta una
+    // sola vez, menos la logística). Puede ser lo que pagó el comprador o lo que ML paga por el Flex: en el detalle de
+    // la venta figura como "Descuentos y bonificaciones" y en el pago de MP NO viene como shipping_cost (21/12/2026,
+    // alfombra 2000016791886657: $21.700 − $5.995 + $4.990 = $20.695 depositados, y se contaban como del producto
+    // además de los $4.990 de la tarifa Flex). Por eso se toma lo depositado de más sobre el producto (extra).
     let envioCobrado = 0;
-    if (tipoEnvio === 'self_service' && mp.envioComprador > 0) {
-        envioCobrado = Math.min(mp.envioComprador, mp.extra > 0 ? mp.extra : mp.envioComprador);
+    if (tipoEnvio === 'self_service') {
+        envioCobrado = mp.extra > 0 ? mp.extra : mp.envioComprador;
         neto -= envioCobrado;
     }
     // Si el envío a nuestro cargo no vino descontado en el pago, ML lo cobra aparte (factura de ML): se resta igual.

@@ -285,7 +285,7 @@ async function enviarNetos() {
     if (netoCola.size) enviarNetos();
 }
 
-const CALCULO = 3;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+const CALCULO = 4;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
 
 // Diferencia del envío Flex (igual que flexDe del servidor): lo que entró por el envío − la logística
 function flexDe(v) {
