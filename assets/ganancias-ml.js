@@ -307,7 +307,7 @@ function envioDe(v) {
 // Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para productos sin costo cargado a mano.
 // Igual que COSTOS_REFERENCIA de tienda/lib/gananciasML.js: cambiar en los dos.
 const COSTOS_REFERENCIA = [
-    [/aftershave/i, 4500],
+    [/after\s*shave/i, 4500],
     [/alfombra/i, 9500],
     [/spray/i, 4250],
     [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
@@ -321,8 +321,19 @@ export function costoDeProductoLocal(prod, nombreBase) {
     const nombre = String(prod?.name || nombreBase || '');
     return nombre ? COSTOS_REFERENCIA.find(([re]) => re.test(nombre))?.[1] ?? null : null;
 }
+// Costo fijo de un kit por el título de la publicación (dueño, 21/12/2026): Kit x3 aftershave = $13.500 en total,
+// tengan el costo que tengan sus productos. Igual que COSTOS_KIT de tienda/lib/gananciasML.js: cambiar en los dos.
+const COSTOS_KIT = [
+    [/after\s*shave/i, 3, 13500]
+];
+function costoFijoKit(titulo) {
+    const t = String(titulo || ''), u = unidadesKit(t);
+    return COSTOS_KIT.find(([re, n]) => n === u && re.test(t))?.[2] ?? null;
+}
 const costoRecien = {};   // productoId → costo recién cargado acá (hasta que llegue por el listener de productos)
 function costoUnitDe(v, costoDe) {
+    const fijo = v.canal === 'ml' ? costoFijoKit(v.mlTitulo) : null;   // enlazada: fila en unidades; sin enlazar: en kits
+    if (fijo != null) return v.productoId ? fijo / unidadesKit(v.mlTitulo) : fijo;
     if (v.costoUnit != null) return Number(v.costoUnit);
     const c = v.productoId ? (costoRecien[v.productoId] ?? costoDe?.(v.productoId)) : null;
     if (c != null && c !== '' && !isNaN(Number(c))) return Number(c);

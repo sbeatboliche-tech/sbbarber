@@ -35,11 +35,28 @@ const columna = c => {
 // Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para los productos sin costo cargado a mano
 // (productos_barber.costo manda). Repetido en assets/ganancias-ml.js: cambiar en los dos.
 export const COSTOS_REFERENCIA = [
-    [/aftershave/i, 4500],
+    [/after\s*shave/i, 4500],
     [/alfombra/i, 9500],
     [/spray/i, 4250],
     [/^(?!.*papel).*\bcapas?\b/i, 11900]   // capas de corte (no el "Papel cuello 5 capas")
 ];
+// Costo fijo de un kit por el título de la publicación (dueño, 21/12/2026): el Kit x3 aftershave cuesta $13.500 en
+// total, tengan el costo que tengan sus productos o lo que guardó la venta (costoUnit). [título, unidades, costo del kit]
+// Repetido en assets/ganancias-ml.js: cambiar en los dos.
+export const COSTOS_KIT = [
+    [/after\s*shave/i, 3, 13500]
+];
+export function costoFijoKit(titulo) {
+    const t = String(titulo || ''), u = unidadesKit(t);
+    return COSTOS_KIT.find(([re, n]) => n === u && re.test(t))?.[2] ?? null;
+}
+// Costo por unidad de una fila de venta: kit con costo fijo (enlazada: la fila va en unidades de producto, así que el
+// kit se reparte entre sus unidades; sin enlazar: la fila va en kits) → si no, el que guardó la venta → el actual.
+export function costoUnitVenta(v, costoActual) {
+    const fijo = costoFijoKit(v.mlTitulo);
+    if (fijo != null) return v.productoId ? fijo / unidadesKit(v.mlTitulo) : fijo;
+    return v.costoUnit != null ? Number(v.costoUnit) : costoActual;
+}
 const numero = c => c === null || c === undefined || c === '' || isNaN(Number(c)) ? null : Number(c);
 // Sin producto del local (publicación sin enlazar) el costo de referencia sale del título de la publicación: si es un
 // kit ("Kit x3 Aftershave") cuesta las unidades del kit, no un aftershave suelto.
@@ -296,7 +313,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
             unidades: 0, facturado: 0, neto: 0, costo: 0, ganancia: 0, ventas: 0, sinNeto: 0, sinCosto: 0
         };
         const cant = Number(v.cantidad) || 0, facturado = Number(v.total) || 0;
-        const cu = v.costoUnit != null ? Number(v.costoUnit) : g.costoActual;
+        const cu = costoUnitVenta(v, g.costoActual);
         if (v.mlFlex) {
             const fx = flexDe(v);
             totales.flex.envios++;
@@ -326,7 +343,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         if (v.mlFlex) o.flex = flexDe(v) || { zona: v.mlFlex.zona, diferencia: null };
         if (envioDe(v)) o.despacho = envioDe(v);
         const cant = Number(v.cantidad) || 0;
-        const cu = v.costoUnit != null ? Number(v.costoUnit) : costoActual(v.productoId, v.mlTitulo || v.producto);
+        const cu = costoUnitVenta(v, costoActual(v.productoId, v.mlTitulo || v.producto));
         (o.lineas[lineaDeFila(v.id) || v.id] ||= []).push(v);
         o.facturado += Number(v.total) || 0;
         if (v.mlNeto != null) {
