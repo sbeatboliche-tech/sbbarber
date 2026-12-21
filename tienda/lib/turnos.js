@@ -22,6 +22,13 @@ const LARGO_EXTRA = 15;
 const SERVICIOS = ['Corte', 'Corte y Barba', 'Barba'];
 const DIAS_ABIERTO = [2, 3, 4, 5, 6];       // martes a sábado
 const APERTURA = 11 * 60, CIERRE = 19 * 60 + 30;
+// Días con otro horario (fecha AR → [apertura, cierre] en minutos). Las pausas y los días de cada barbero siguen igual.
+const HORARIOS_ESPECIALES = {
+    '2026-12-22': [9 * 60, 20 * 60],   // semana de Navidad: 09:00 a 20:00
+    '2026-12-23': [9 * 60, 20 * 60],
+    '2026-12-24': [9 * 60, 20 * 60],
+};
+const horarioDe = fecha => HORARIOS_ESPECIALES[fecha] || [APERTURA, CIERRE];
 // Pausas fijas de todos los barberos, sin turnos online (16:00 a 16:30: para acomodarse si vienen atrasados).
 // Cuentan como un turno ocupado: no se ofrece nada que las pise y se ofrece justo cuando terminan.
 const PAUSAS = [[16 * 60, 16 * 60 + 30]];
@@ -76,12 +83,13 @@ function horasLibres(fecha, barbero, duracion, ocupTurnos) {
     const candidatos = new Set();
     // La grilla arranca a la apertura y vuelve a arrancar al terminar cada pausa (16:30, 17:15, ...);
     // antes de la pausa se ofrece también el turno que termina justo cuando empieza (ej. 15:15 → 16:00).
-    const tramos = [[APERTURA, PAUSAS[0]?.[0] ?? CIERRE], ...PAUSAS.map(([, fin], k) => [fin, PAUSAS[k + 1]?.[0] ?? CIERRE])];
+    const [apertura, cierre] = horarioDe(fecha);
+    const tramos = [[apertura, PAUSAS[0]?.[0] ?? cierre], ...PAUSAS.map(([, fin], k) => [fin, PAUSAS[k + 1]?.[0] ?? cierre])];
     for (const [ini, fin] of tramos) {
         for (let m = ini; m + duracion <= fin; m += paso) candidatos.add(m);
         if (fin - duracion >= ini) candidatos.add(fin - duracion);
     }
-    ocup.forEach(([, fin]) => { if (fin >= APERTURA && fin + duracion <= CIERRE) candidatos.add(fin); });
+    ocup.forEach(([, fin]) => { if (fin >= apertura && fin + duracion <= cierre) candidatos.add(fin); });
     return [...candidatos].sort((a, b) => a - b)
         .filter(m => m >= desde && !ocup.some(([i, f]) => m < f && m + duracion > i))
         .map(aHora);
