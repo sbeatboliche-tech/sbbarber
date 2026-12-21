@@ -5,54 +5,72 @@
 export const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 
+// Lista DEFINITIVA de la logística (la pasó el dueño el 21/12/2026): CABA = todos los barrios de Capital; el resto,
+// por partido y localidad. Lo que no está en su lista pero es del mismo partido quedó en la zona de ese partido.
+// La Matanza se parte en norte (Zona 1) y sur (Zona 2): por eso "la matanza" sola no está (decide la localidad).
 const TABLA = {
     'Zona 1': [
         // Avellaneda
-        'avellaneda', 'dock sud', 'sarandi', 'wilde', 'villa dominico', 'pineyro', 'crucecita', 'gerli',
+        'avellaneda', 'pineyro', 'pineiro', 'gerli', 'dock sud', 'sarandi', 'crucecita', 'villa dominico', 'wilde',
+        // Hurlingham (en la lista solo Villa Tesei) e Ituzaingó (entero)
+        'villa tesei', 'hurlingham', 'william morris', 'ituzaingo', 'villa udaondo',
+        // La Matanza norte
+        'ramos mejia', 'lomas del mirador', 'san justo', 'la tablada', 'villa madero', 'tapiales', 'ciudad evita', 'aldo bonzi',
         // Lanús
-        'lanus', 'remedios de escalada', 'valentin alsina', 'monte chingolo',
+        'lanus', 'valentin alsina', 'monte chingolo', 'remedios de escalada',
         // Lomas de Zamora
-        'lomas de zamora', 'banfield', 'temperley', 'turdera', 'llavallol', 'villa fiorito', 'fiorito', 'ingeniero budge', 'villa centenario', 'villa albertina',
-        // Quilmes
-        'quilmes', 'bernal', 'don bosco', 'ezpeleta', 'san francisco solano', 'villa la florida',
-        // La Matanza (norte)
-        'san justo', 'ramos mejia', 'lomas del mirador', 'tapiales', 'la tablada', 'villa madero', 'aldo bonzi', 'villa luzuriaga', 'isidro casanova', 'villa celina', 'la matanza',
-        // Morón, Hurlingham, Ituzaingó
-        'moron', 'castelar', 'haedo', 'el palomar', 'villa sarmiento', 'hurlingham', 'william morris', 'villa tesei', 'ituzaingo', 'villa udaondo',
-        // Tres de Febrero
-        'tres de febrero', 'caseros', 'ciudadela', 'santos lugares', 'saenz pena', 'villa bosch', 'martin coronado', 'ciudad jardin lomas del palomar', 'ciudad jardin', 'pablo podesta', 'loma hermosa', 'villa raffo', 'jose ingenieros', 'churruca', 'once de septiembre', '11 de septiembre', 'remedios de escalada de san martin',
+        'lomas de zamora', 'budge', 'ingeniero budge', 'banfield', 'turdera', 'temperley', 'llavallol', 'villa fiorito', 'fiorito', 'villa centenario', 'villa albertina',
+        // Morón
+        'moron', 'villa sarmiento', 'haedo', 'castelar',
+        // San Fernando
+        'san fernando', 'victoria',
+        // San Isidro
+        'san isidro', 'villa adelina', 'boulogne', 'boulogne sur mer', 'martinez', 'acassuso', 'beccar',
         // San Martín
-        'general san martin', 'san martin', 'villa ballester', 'san andres', 'villa lynch', 'billinghurst', 'villa maipu', 'jose leon suarez', 'chilavert', 'villa libertad', 'villa martelli',
-        // Vicente López, San Isidro
-        'vicente lopez', 'olivos', 'florida', 'florida oeste', 'munro', 'carapachay', 'la lucila', 'villa adelina',
-        'san isidro', 'martinez', 'acassuso', 'beccar', 'boulogne', 'boulogne sur mer'
+        'general san martin', 'san martin', 'billinghurst', 'loma hermosa', 'villa ballester', 'jose leon suarez', 'villa lynch', 'san andres', 'villa maipu', 'chilavert', 'villa libertad',
+        // Tres de Febrero
+        'tres de febrero', 'churruca', 'saenz pena', 'villa raffo', 'santos lugares', 'caseros', 'martin coronado', 'ciudad jardin', 'ciudad jardin lomas del palomar',
+        'palomar', 'el palomar', 'pablo podesta', 'el libertador', 'ciudadela', 'jose ingenieros', 'villa bosch', 'once de septiembre', '11 de septiembre', 'remedios de escalada de san martin',
+        // Vicente López
+        'vicente lopez', 'florida', 'villa martelli', 'florida oeste', 'carapachay', 'la lucila', 'olivos', 'munro'
     ],
     'Zona 2': [
-        // La Matanza (sur)
-        'gregorio de laferrere', 'laferrere', 'gonzalez catan', 'rafael castillo', 'ciudad evita', 'virrey del pino', '20 de junio', 'veinte de junio',
-        // Berazategui, Florencio Varela
-        'berazategui', 'hudson', 'ranelagh', 'sourigues', 'platanos', 'guillermo hudson', 'villa espana', 'gutierrez',
-        'florencio varela', 'bosques', 'zeballos', 'ingeniero allan', 'villa vatteone',
-        // Almirante Brown, Esteban Echeverría, Ezeiza
-        'almirante brown', 'adrogue', 'burzaco', 'claypole', 'jose marmol', 'longchamps', 'rafael calzada', 'san jose', 'glew', 'ministro rivadavia', 'don orione', 'malvinas argentinas almirante brown',
-        'esteban echeverria', 'monte grande', 'luis guillon', 'el jaguel', '9 de abril', 'canning',
-        'ezeiza', 'tristan suarez', 'carlos spegazzini', 'la union',
-        // Merlo, Moreno
-        'merlo', 'san antonio de padua', 'padua', 'libertad', 'pontevedra', 'mariano acosta', 'parque san martin',
-        'moreno', 'paso del rey', 'la reja', 'francisco alvarez', 'cuartel v', 'trujui',
-        // José C. Paz, San Miguel, Malvinas Argentinas
-        'jose c paz', 'san miguel', 'bella vista', 'muniz', 'santa maria',
-        'malvinas argentinas', 'los polvorines', 'grand bourg', 'tortuguitas', 'pablo nogues', 'ingeniero pablo nogues', 'villa de mayo', 'tierras altas', 'ing adolfo sourdeaux', 'adolfo sourdeaux',
-        // San Fernando, Tigre
-        'san fernando', 'victoria', 'virreyes',
-        'tigre', 'don torcuato', 'general pacheco', 'el talar', 'benavidez', 'rincon de milberg', 'troncos del talar', 'dique lujan', 'nordelta', 'ricardo rojas', 'los troncos del talar'
+        // Almirante Brown
+        'almirante brown', 'san jose', 'jose marmol', 'adrogue', 'rafael calzada', 'ministro rivadavia', 'claypole', 'don orione', 'malvinas argentinas almirante brown',
+        'burzaco', 'longchamps', 'glew',
+        // Berazategui
+        'berazategui', 'sourigues', 'pereyra', 'villa espana', 'platanos', 'hudson', 'guillermo hudson', 'ranelagh', 'juan maria gutierrez', 'gutierrez',
+        // Esteban Echeverría
+        'esteban echeverria', 'nueve de abril', '9 de abril', 'canning', 'el jaguel', 'luis guillon', 'monte grande', 'montegrande',
+        // Ezeiza
+        'ezeiza', 'la union', 'tristan suarez', 'carlos spegazzini',
+        // Florencio Varela
+        'florencio varela', 'villa vatteone', 'gobernador costa', 'zeballos', 'santa rosa', 'bosques', 'ingeniero allan',
+        // José C. Paz
+        'jose c paz',
+        // La Matanza sur
+        'rafael castillo', 'isidro casanova', 'villa celina', 'gregorio de laferrere', 'laferrere', 'villa luzuriaga', 'gonzalez catan', 'mercado central', 'la salada',
+        'virrey del pino', '20 de junio', 'veinte de junio',
+        // Malvinas Argentinas
+        'malvinas argentinas', 'ingeniero adolfo sourdeaux', 'adolfo sourdeaux', 'ing adolfo sourdeaux', 'ingeniero pablo nogues', 'pablo nogues', 'villa de mayo',
+        'area de promocion el triangulo', 'el triangulo', 'grand bourg', 'tortuguitas', 'los polvorines', 'tierras altas',
+        // Merlo
+        'merlo', 'libertad', 'san antonio de padua', 'padua', 'parque san martin', 'mariano acosta', 'pontevedra',
+        // Moreno
+        'moreno', 'trujui', 'la reja', 'paso del rey', 'francisco alvarez', 'cuartel v',
+        // Quilmes
+        'quilmes', 'ezpeleta', 'bernal', 'san francisco solano', 'villa la florida', 'don bosco',
+        // San Miguel
+        'san miguel', 'campo de mayo', 'bella vista', 'muniz', 'santa maria',
+        // Tigre
+        'tigre', 'los troncos del talar', 'troncos del talar', 'ricardo rojas', 'don torcuato', 'general pacheco', 'el talar', 'benavidez', 'dique lujan',
+        'rincon de milberg', 'virreyes', 'nordelta'
     ],
     'Zona 3': [
-        'pilar', 'del viso', 'derqui', 'presidente derqui', 'manuel alberti', 'villa rosa', 'fatima', 'manzanares', 'la lonja', 'villa astolfi', 'pilar sur',
-        'escobar', 'belen de escobar', 'garin', 'ingeniero maschwitz', 'maschwitz', 'matheu', 'maquinista savio',
-        'la plata', 'city bell', 'gonnet', 'manuel b gonnet', 'villa elisa', 'tolosa', 'los hornos', 'berisso', 'ensenada', 'melchor romero', 'abasto',
-        'canuelas', 'marcos paz', 'general rodriguez', 'lujan', 'open door', 'san vicente', 'alejandro korn',
-        'presidente peron', 'guernica', 'exaltacion de la cruz', 'capilla del senor', 'campana', 'zarate', 'brandsen', 'coronel brandsen'
+        'escobar', 'belen de escobar', 'del viso', 'pilar', 'pilar sur', 'garin', 'general rodriguez', 'marcos paz', 'la plata', 'city bell', 'gonnet', 'manuel b gonnet',
+        'villa elisa', 'tolosa', 'los hornos', 'melchor romero', 'abasto', 'lujan', 'open door', 'zarate', 'campana', 'canuelas', 'san vicente', 'alejandro korn',
+        'berisso', 'derqui', 'presidente derqui', 'ensenada', 'guernica', 'presidente peron', 'ingeniero maschwitz', 'maschwitz', 'villa rosa',
+        'manuel alberti', 'fatima', 'manzanares', 'la lonja', 'villa astolfi', 'matheu', 'maquinista savio', 'exaltacion de la cruz', 'capilla del senor', 'brandsen', 'coronel brandsen'
     ]
 };
 const INDICE = new Map();
