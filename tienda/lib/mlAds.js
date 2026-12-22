@@ -7,6 +7,10 @@
 // PRUEBA: el plan de Navidad 2026 que aprobó el dueño (SB Rentable a $4.000/día desde la noche del 19/12). Con ROAS 5x
 // el presupuesto se iba entero a la madrugada (~$310 por clic, sin anuncios de día): el 20/12 se volvió el ROAS a 8x
 // dejando los $4.000, y la prueba cuenta desde el 21/12.
+// 22/12: se cortó antes (aprobado por el dueño). Con $4.000 las ventas totales de ML no subieron (≈10/día), los kits
+// bajaron de ~3,4 a 1 por día, todas las ventas atribuidas eran indirectas y el presupuesto se agotaba a las 9:27.
+// Se volvió a mano a $2.500 / 8x desde el panel: la API de Ads responde "User does not have permission to write"
+// (la app tiene Publicidad solo en lectura), así que `aplicar` no anda hasta darle escritura.
 // Se compara cuántos kits por día se venden desde ese día contra los 14 días anteriores; el día `evaluar`
 // avisa si conviene seguir o volver atrás, y el día `volver` recuerda dejarla como estaba.
 import { mlFetch, listarPublicaciones } from './ml.js';
@@ -22,8 +26,8 @@ export const PRUEBA = {
     campaniaId: 8199449,
     volverA: { budget: 2500, roas_target: 8 },   // lo que se aplica solo si no mejora (día evaluar) y el día volver
     desde: '2026-12-21',          // primer día completo con $4.000 y ROAS 8x (el 19 y 20 con ROAS 5x no cuentan)
-    evaluar: '2026-12-24',        // 3 días completos (21, 22 y 23)
-    volver: '2026-12-25',
+    evaluar: '2026-12-22',        // era el 24/12; la prueba se cortó el 22/12 (ver arriba): ya no manda avisos de la prueba
+    volver: '2026-12-22',
     antes: 'presupuesto $2.500/día y ROAS objetivo 8x',
     kit: /kit\s*x3\s*after/i,          // título de la publicación que se publicita (Kit X3 aftershave)
     kitItems: ['MLA2083780309', 'MLA4245689716', 'MLA2391028335'],
