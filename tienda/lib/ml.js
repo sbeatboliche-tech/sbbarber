@@ -339,7 +339,8 @@ export async function sincronizarStock(ids = null) {
 // ML avisa (topic "items", api/ml-webhook.js) cada vez que cambia una publicación, sea por una venta, por un
 // cambio a mano del dueño o por nuestro propio PUT. Para saber cuánto cambió "a mano" se guarda por publicación
 // (y variante) el último stock y las unidades vendidas que vimos: una venta baja el stock y sube las vendidas en
-// lo mismo (delta 0: esa la descuenta el aviso de la orden), un cambio a mano mueve solo el stock.
+// lo mismo (delta 0: esa la descuenta el aviso de la orden), un cambio a mano mueve solo el stock y deja el local
+// igual al stock de ML (no le suma la diferencia: ver abajo).
 // Guardado en ml_config/... (las reglas lo dejan solo al servidor).
 const VISTO = 'ml_config/stockML/publicaciones';
 const refVisto = (itemId, varId) => barberDb().doc(`${VISTO}/${itemId}_${varId || '0'}`);
@@ -410,13 +411,20 @@ export async function stockCambiadoEnML(itemId) {
             // Primera vez que se ve (o sin vendidas anotadas): queda de referencia, no se toca nada
             if (!b.exists || typeof b.data().sold !== 'number' || typeof b.data().available !== 'number') return 0;
             const d = (f.available - b.data().available) + (f.sold - b.data().sold);
-            if (d && pref && ps?.exists) {
-                tx.update(pref, {
-                    stock: Math.max(0, (Number(ps.data().stock) || 0) + d),
-                    mlCambioManual: { itemId, variationId: f.varId, delta: d, stockML: f.available, en: new Date() }
-                });
-            }
-            return d;
+            if (!d || !pref || !ps?.exists) return 0;
+            // Cambio a mano: el local queda IGUAL a lo que dice ML (no se suma la diferencia). Varias publicaciones del
+            // mismo producto comparten stock en ML (ML copia el cambio a todas y manda un aviso por cada una): sumando,
+            // un mismo cambio se contaba una vez por publicación y nuestro propio PUT volvía como "cambio a mano" en las
+            // otras, así que el stock crecía solo (22/12/2026: el desinfectante pasó de 48 a 960). Igualando, los avisos
+            // repetidos no cambian nada y no se vuelve a sincronizar.
+            const actual = Math.max(0, Math.floor(Number(ps.data().stock) || 0));
+            const nuevo = Math.max(0, f.available);
+            if (nuevo === actual) return 0;
+            tx.update(pref, {
+                stock: nuevo,
+                mlCambioManual: { itemId, variationId: f.varId, delta: nuevo - actual, stockML: f.available, en: new Date() }
+            });
+            return nuevo - actual;
         });
         if (delta && unico) cambios.push({ id: unico.id, delta });
     }
