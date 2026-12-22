@@ -81,8 +81,10 @@ export async function procesarOrden(orderId, userId) {
 
     // Productos de cada línea: todos los que tengan un enlace a esa publicación (y variante, si el enlace la fija).
     // Normalmente es uno; un kit armado (ej. Kit x3 = 1 celeste + 1 verde + 1 violeta) descuenta de varios.
-    // Son pocos productos (~20): se leen todos.
-    const prods = (await db.collection(PRODUCTOS).get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
+    // Se leen todos (~55), pero solo la primera vez que entra la venta: ML manda varios avisos por orden (pago, envío...).
+    const marcaRef = db.doc(`ml_ordenes/${orderId}`);
+    const yaEntro = !!(await marcaRef.get()).data()?.estado;
+    const prods = !pagada || yaEntro ? [] : (await db.collection(PRODUCTOS).get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
     const componentesDe = l => prods.flatMap(p => {
         const e = enlacesDe(p).find(e => e.itemId === l.itemId && (!e.variationId || e.variationId === l.variationId));
         return e ? [{ prod: p, unidades: e.unidades }] : [];
@@ -90,7 +92,6 @@ export async function procesarOrden(orderId, userId) {
 
     const fechaAR = new Date(order.date_closed || order.date_created || Date.now())
         .toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
-    const marcaRef = db.doc(`ml_ordenes/${orderId}`);
 
     let ventaNueva = false;
     let tocados = [];

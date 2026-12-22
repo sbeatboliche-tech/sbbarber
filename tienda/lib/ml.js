@@ -375,10 +375,28 @@ export async function stockCambiadoEnML(itemId) {
     if (!ITEM_ID_RE.test(String(itemId))) return [];
     const it = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations`);
     const db = barberDb();
-    const prods = (await db.collection(PRODUCTOS).get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
+    // Los productos se leen solo si el stock cambió a mano. ML avisa por cualquier cambio de la publicación, no solo del stock:
+    // el 22/12/2026 llegaron ~800 avisos en el día (casi todos a las 7), cada uno leía los 54 productos y se fue la cuota del día entera.
+    let prods = null;
+    const cargarProds = async () => prods ||= (await db.collection(PRODUCTOS).get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(p => !p.oculto);
     const cambios = [];
     for (const f of filasDeItem(it)) {
         if (f.available == null || f.sold == null) continue;
+        const visto = (await refVisto(itemId, f.varId).get()).data();
+        if (visto && visto.available === f.available && visto.sold === f.sold) continue;   // nada nuevo
+        if (!visto || typeof visto.sold !== 'number' || typeof visto.available !== 'number' ||
+            (f.available - visto.available) + (f.sold - visto.sold) === 0) {
+            // Primera vez, o una venta (la descuenta el aviso de la orden): se anota sin mirar productos. Si justo otro
+            // aviso lo cambió en el medio, sigue por el camino completo.
+            const anotado = await db.runTransaction(async tx => {
+                const b = (await tx.get(refVisto(itemId, f.varId))).data();
+                if (b?.available !== visto?.available || b?.sold !== visto?.sold) return false;
+                tx.set(refVisto(itemId, f.varId), { available: f.available, sold: f.sold, en: new Date() });
+                return true;
+            });
+            if (anotado) continue;
+        }
+        await cargarProds();
         const enl = prods.flatMap(p => enlacesDe(p)
             .filter(e => e.itemId === itemId && (f.varId ? e.variationId === f.varId : !e.variationId))
             .map(e => ({ p, e })));
