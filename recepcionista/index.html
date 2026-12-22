@@ -6933,7 +6933,10 @@ window.cobrarJulia = () => {
         ${filas}
         ${sinPrecio ? '<p style="color:#f87171;font-size:11px;margin:8px 0 0">Hay zonas sin precio: cargalo en "Zonas y precios".</p>' : ''}
         ${p.dias.length ? `<p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaPendDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>` : ''}
-        ${p.paquetes ? `<button data-a="imagen" style="width:100%;margin-top:20px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Descargar la foto del detalle de nuevo</button>` : ''}
+        ${p.paquetes ? `<p style="color:#737373;font-size:11px;margin:16px 0 6px">Mensaje para Julia <span data-a="copiado" style="color:#4ade80"></span></p>
+        <div style="white-space:pre-wrap;font-size:12px;line-height:1.5;color:#e5e5e5;background:#1f1f1f;border:1px solid #2a2a2a;border-radius:10px;padding:10px 12px">${escHtml(juliaMensaje(p))}</div>
+        <button data-a="copiar" style="width:100%;margin-top:8px;padding:12px;border-radius:12px;background:transparent;color:#d4d4d4;font-weight:700;font-size:13px;border:1px solid #404040"><i class="fas fa-copy" style="margin-right:6px"></i>Copiar mensaje</button>
+        <button data-a="imagen" style="width:100%;margin-top:10px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Descargar la foto del detalle de nuevo</button>` : ''}
         <div style="display:flex;gap:10px;margin-top:10px">
             <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Volver</button>
             ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Pagado</button>` : ''}
@@ -6949,6 +6952,13 @@ window.cobrarJulia = () => {
         btnImg.disabled = false; btnImg.innerHTML = txt;
     };
     if (btnImg) btnImg.onclick = bajarFoto;
+    const copiarMensaje = async () => {
+        const ok = await navigator.clipboard?.writeText(juliaMensaje(p)).then(() => true, () => false);
+        const el = ov.querySelector('[data-a="copiado"]');
+        if (el) el.textContent = ok ? '· copiado, pegalo en WhatsApp' : '';
+    };
+    const btnCopiar = ov.querySelector('[data-a="copiar"]');
+    if (btnCopiar) btnCopiar.onclick = copiarMensaje;
     const btnPago = ov.querySelector('[data-a="pago"]');
     if (btnPago) btnPago.onclick = async () => {
         btnPago.disabled = true; btnPago.textContent = 'Guardando…';
@@ -6964,8 +6974,16 @@ window.cobrarJulia = () => {
     document.body.appendChild(ov);
     // Al tocar Cobrar la foto con el detalle (cada paquete con su zona, cuántos por zona y el total) sale sola:
     // en la compu se descarga y en el celu abre compartir. No marca nada como cobrado (eso es "Pagado").
-    if (btnImg) bajarFoto();
+    // El mensaje queda copiado para pegarlo en WhatsApp (en el celu también va junto con la foto al compartir).
+    if (btnImg) { copiarMensaje(); bajarFoto(); }
 };
+// Texto para mandarle a Julia con la foto (el que pidió el dueño): "te mando el detalle de envíos Flex del X al Y".
+function juliaMensaje(p) {
+    const dm = f => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
+    const fechas = p.dias.map(x => x.fecha);
+    const periodo = !fechas.length ? '' : fechas.length === 1 ? ` del ${dm(fechas[0])}` : ` del ${dm(fechas[0])} al ${dm(fechas[fechas.length - 1])}`;
+    return `Hola Julia, te mando el detalle de envíos Flex${periodo}`;
+}
 // Imagen con el detalle de lo que se le cobra (para mandársela a Julia por WhatsApp): cada envío con su número, localidad,
 // zona y precio, los paquetes cargados sin número por zona, el resumen por zona y el total.
 const JULIA_COLOR_ZONA = { caba: '#2563eb', n1: '#16a34a', n2: '#d97706', n3: '#dc2626' };
@@ -7038,7 +7056,7 @@ async function juliaDescargarDetalle(p) {
     // En el celu se abre compartir (WhatsApp directo); en la compu se descarga
     const archivo = new File([blob], nombre, { type: 'image/png' });
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [archivo] })) {
-        try { await navigator.share({ files: [archivo], title: 'Detalle de envíos' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+        try { await navigator.share({ files: [archivo], title: 'Detalle de envíos', text: juliaMensaje(p) }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = nombre;
