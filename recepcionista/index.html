@@ -6317,11 +6317,11 @@ function renderUso() {
     </div>`;
 }
 window.cambiarLimiteUso = async () => {
-    const v = prompt('Límite de gasto por día, en dólares:', String(usoDatos?.limiteUsd ?? 0.5).replace('.', ','));
+    const v = await customPromptNumero('Límite de gasto por día (en dólares)', usoDatos?.limiteUsd ?? 0.5, { decimales: true });
     if (v == null) return;
     try {
         const token = await auth.currentUser.getIdToken();
-        const r = await fetch(`${USO_API_URL}?action=limite`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ usd: Number(v.trim().replace(',', '.')) }) });
+        const r = await fetch(`${USO_API_URL}?action=limite`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ usd: v }) });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
         _usoAvisado = 0;
@@ -7738,7 +7738,8 @@ function customConfirm(message, confirmLabel = 'Eliminar') {
 }
 
 // Pide un número con el mismo estilo que customConfirm. Devuelve null si se cancela.
-function customPromptNumero(titulo, valor = 0) {
+// decimales: acepta centavos (ej. un límite en dólares).
+function customPromptNumero(titulo, valor = 0, { decimales = false } = {}) {
     return new Promise(resolve => {
         const ov = document.createElement('div');
         ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.6);display:flex;align-items:flex-end;justify-content:center;padding-bottom:env(safe-area-inset-bottom,16px)';
@@ -7746,7 +7747,7 @@ function customPromptNumero(titulo, valor = 0) {
             <p style="color:#fafafa;font-size:15px;font-weight:600;margin:0 0 14px;text-align:center">${titulo}</p>
             <div style="display:flex;align-items:center;gap:8px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:0 14px;margin-bottom:16px">
                 <span style="color:#737373;font-weight:700">$</span>
-                <input id="_cp_val" type="number" inputmode="numeric" min="0" step="1" value="${Number(valor) || ''}" placeholder="0" style="flex:1;min-width:0;background:transparent;border:none;outline:none;color:#fff;font-size:18px;font-weight:700;padding:14px 0">
+                <input id="_cp_val" type="number" inputmode="${decimales ? 'decimal' : 'numeric'}" min="0" step="${decimales ? '0.01' : '1'}" value="${Number(valor) || ''}" placeholder="0" style="flex:1;min-width:0;background:transparent;border:none;outline:none;color:#fff;font-size:18px;font-weight:700;padding:14px 0">
             </div>
             <div style="display:flex;gap:10px">
                 <button type="button" id="_cp_cancel" style="flex:1;padding:14px;border-radius:12px;background:rgba(255,255,255,0.07);color:#a3a3a3;font-weight:700;font-size:14px;border:1px solid rgba(255,255,255,0.1);cursor:pointer">Cancelar</button>
@@ -7756,7 +7757,7 @@ function customPromptNumero(titulo, valor = 0) {
         const input = ov.querySelector('#_cp_val');
         setTimeout(() => { input.focus(); input.select(); }, 50);
         const done = r => { document.body.removeChild(ov); resolve(r); };
-        ov.querySelector('form').onsubmit = e => { e.preventDefault(); done(Math.max(0, Math.round(Number(input.value) || 0))); };
+        ov.querySelector('form').onsubmit = e => { e.preventDefault(); const n = Math.max(0, Number(input.value) || 0); done(decimales ? Math.round(n * 100) / 100 : Math.round(n)); };
         ov.querySelector('#_cp_cancel').onclick = () => done(null);
         ov.onclick = e => { if (e.target === ov) done(null); };
     });
