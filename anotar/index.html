@@ -1438,7 +1438,9 @@ initRetirosSocios({
     contenedor: document.getElementById('retiros-view').parentElement,
     abrirRetiros: window.openRetirosView, fondo: '#0a0a0a'
 });
-window.pedirClaveRetiros = pedirClaveRetiros;
+// En anotar Retiros abre directo (pedido del dueño, 22/12/2026): la contraseña queda solo en recepcionista.
+// Socios sigue pidiendo la suya (botón adentro de Retiros, solo dueños).
+window.pedirClaveRetiros = () => window.openRetirosView();
 window.pedirClaveSocios = pedirClaveSocios;
 
 // Barbero: solo filtro por `barbero` (sin orderBy). where + orderBy en otro campo pide un índice compuesto
@@ -1595,17 +1597,32 @@ function renderHistoryBarber(barberName) {
     if(!combined.length){ list.innerHTML='<p class="text-xs text-gray-600 text-center py-3">Nada todavía</p>'; return; }
     list.innerHTML=combined.map(item=>{
         const ec=item.estado==='confirmado'?'text-emerald-400':item.estado==='rechazado'?'text-red-400':'text-yellow-400';
-        const ei=item.estado==='confirmado'?'✓':item.estado==='rechazado'?'✗':'⏳';
+        const estado=item.estado==='confirmado'?'✓ confirmado':item.estado==='rechazado'?'✗ rechazado':'⏳ esperando a recepción';
         const u=TIPO_UI[item.tipo];
-        const metodoIco=item.tipo==='retiro'?(item.metodoPago==='transferencia'?' 📲':' 💵'):'';
-        const lbl=`${tipoChip(item.tipo)}<span class="font-semibold text-gray-300">${item.tipo==='retiro'?metodoIco:(item.descripcion?item.descripcion:'')}</span>`;
-        const f=item.creadoEn?item.creadoEn.toDate().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}):'';
+        const metodo=item.metodoPago==='transferencia'?'📲 por transferencia':item.metodoPago==='efectivo'||item.tipo==='retiro'?'💵 en efectivo':'';
+        // Retiro: el motivo o la nota de recepción (ej. "Bebida: Coca"); propina: de quién fue, clara
+        const titulo=item.tipo==='retiro'
+            ? (item.descripcion ? escFijo(item.descripcion) : 'Retiro de caja')
+            : escFijo(propinaTexto(item));
+        const extra=item.tipo==='propina'?'es tuya, se suma a lo que cobrás':'se descuenta de lo que cobrás';
+        const f=item.creadoEn?item.creadoEn.toDate().toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'}):'';
         const delBtn=item.tipo==='retiro' ? '' : `<button class="btn-delete-action text-gray-600 hover:text-red-400 transition" data-path="${PATH_PROPINAS}/${item.id}" title="Eliminar"><i class="fas fa-trash-alt text-[10px]"></i></button>`;
         return `<div class="flex items-center justify-between gap-3 bg-black/30 p-3 rounded-xl border border-white/5 border-l-4 ${u.barra}">
-            <div class="min-w-0 flex-1"><div class="text-xs flex items-center flex-wrap gap-1.5 break-words">${lbl}</div><div class="text-[10px] text-gray-500 mt-1">${f}</div></div>
-            <div class="flex items-center gap-2 shrink-0"><span class="${ec} text-sm font-bold">${ei}</span><span class="text-sm font-extrabold ${u.monto}">${u.signo}$${item.monto.toLocaleString('es-AR')}</span>${delBtn}</div>
+            <div class="min-w-0 flex-1">
+                <div class="text-xs flex items-center flex-wrap gap-1.5 break-words">${tipoChip(item.tipo)}<span class="font-bold text-gray-100">${titulo}</span></div>
+                <div class="text-[10px] text-gray-500 mt-1">${[f, metodo, extra].filter(Boolean).join(' · ')}</div>
+                <div class="text-[10px] font-semibold mt-0.5 ${ec}">${estado}</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0"><span class="text-base font-extrabold ${u.monto}">${u.signo}$${item.monto.toLocaleString('es-AR')}</span>${delBtn}</div>
         </div>`;
     }).join('');
+}
+// "Propina corte — Juan" / "Propina de Juan" / "Propina de cliente" → "Propina de Juan" / "Propina de un cliente"
+function propinaTexto(p) {
+    const d=String(p.descripcion||'').trim();
+    if(d && !/^propina/i.test(d)) return `Propina · ${d}`;
+    const cliente=d.replace(/^propina\s*(de\s+cliente\b|corte|de\b)?\s*[—–-]?\s*/i,'').trim();
+    return cliente?`Propina de ${cliente}`:'Propina de un cliente';
 }
 
 function renderHistoryAdmin() {
