@@ -6933,7 +6933,7 @@ window.cobrarJulia = () => {
         ${filas}
         ${sinPrecio ? '<p style="color:#f87171;font-size:11px;margin:8px 0 0">Hay zonas sin precio: cargalo en "Zonas y precios".</p>' : ''}
         ${p.dias.length ? `<p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaPendDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>` : ''}
-        ${p.paquetes ? `<button data-a="imagen" style="width:100%;margin-top:20px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Cerrar hasta hoy · descargar detalle</button>` : ''}
+        ${p.paquetes ? `<button data-a="imagen" style="width:100%;margin-top:20px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Descargar la foto del detalle de nuevo</button>` : ''}
         <div style="display:flex;gap:10px;margin-top:10px">
             <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Volver</button>
             ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Pagado</button>` : ''}
@@ -6942,12 +6942,13 @@ window.cobrarJulia = () => {
     ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
     ov.querySelector('[data-a="cerrar"]').onclick = cerrar;
     const btnImg = ov.querySelector('[data-a="imagen"]');
-    if (btnImg) btnImg.onclick = async () => {
+    const bajarFoto = async () => {
         const txt = btnImg.innerHTML;
-        btnImg.disabled = true; btnImg.textContent = 'Armando la imagen…';
+        btnImg.disabled = true; btnImg.textContent = 'Armando la foto…';
         try { await juliaDescargarDetalle(p); } catch (e) { alert('No se pudo armar la imagen: ' + e.message); }
         btnImg.disabled = false; btnImg.innerHTML = txt;
     };
+    if (btnImg) btnImg.onclick = bajarFoto;
     const btnPago = ov.querySelector('[data-a="pago"]');
     if (btnPago) btnPago.onclick = async () => {
         btnPago.disabled = true; btnPago.textContent = 'Guardando…';
@@ -6961,6 +6962,9 @@ window.cobrarJulia = () => {
         } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Pagado'; }
     };
     document.body.appendChild(ov);
+    // Al tocar Cobrar la foto con el detalle (cada paquete con su zona, cuántos por zona y el total) sale sola:
+    // en la compu se descarga y en el celu abre compartir. No marca nada como cobrado (eso es "Pagado").
+    if (btnImg) bajarFoto();
 };
 // Imagen con el detalle de lo que se le cobra (para mandársela a Julia por WhatsApp): cada envío con su número, localidad,
 // zona y precio, los paquetes cargados sin número por zona, el resumen por zona y el total.
