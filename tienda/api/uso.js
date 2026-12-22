@@ -85,7 +85,7 @@ async function cronSuscripciones(req, res) {
         console.log('cron suscripciones:', JSON.stringify(r));   // el detalle queda en los logs de Vercel, no en la respuesta
         // Ventas de ML de los últimos 3 días que no entraron (aviso de ML perdido): se registran igual aunque nadie abra la app
         try {
-            const a = await auditarVentasML({ dias: 3, reparar: true });
+            const a = await auditarVentasML({ dias: 3, reparar: true, tiempoMax: 120000 });
             console.log('cron ML auditar:', a.pagadas, 'pagadas,', a.faltan.length, 'sin registrar,', a.faltan.filter(f => f.reparada).length, 'reparadas');
         } catch (e) { console.error('cron ML auditar:', e); }
         // Facturas ya emitidas que faltan adjuntar a su venta en ML (de a 30 por día: esta función tiene 300 s; no emite nada nuevo).

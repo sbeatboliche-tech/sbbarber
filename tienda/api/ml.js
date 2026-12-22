@@ -190,7 +190,7 @@ export default async function handler(req, res) {
                 // (solo dueños) Ventas pagadas de ML de los últimos días que no quedaron en ventas_productos (lib/mlAuditoria.js).
                 // POST con reparar=1: las procesa. Lo pide recepcionista/anotar al abrir (assets/ganancias-ml.js).
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
-                return res.json(await auditarVentasML({ dias: req.query.dias, reparar: req.method === 'POST' && !!req.query.reparar }));
+                return res.json(await auditarVentasML({ dias: req.query.dias, reparar: req.method === 'POST' && !!req.query.reparar, cadaMin: req.method === 'POST' ? 10 : 0 }));
             case 'subir-facturas': {
                 // (solo dueños) Sube a ML los PDF de facturas ya emitidas que faltan adjuntar (de a 10). Devuelve cuántas quedan.
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });

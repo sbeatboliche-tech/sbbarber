@@ -33,6 +33,7 @@ import { mlFetch, getCuenta, PRODUCTOS, enlacesDe, sincronizarStock, stockCambia
 import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
+import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { guardarNetoOrden, costoDeProducto } from '../lib/gananciasML.js';
 
 const PATH_VENTAS = 'ventas_productos';
@@ -42,7 +43,11 @@ export default async function handler(req, res) {
     const orderId = topic === 'orders_v2' && /^\/orders\/(\d+)$/.exec(resource || '')?.[1];
     const envioId = topic === 'shipments' && /^\/shipments\/(\d+)$/.exec(resource || '')?.[1];
     const itemId = topic === 'items' && /^\/items\/(ML[A-Z]{1,2}\d+)$/.exec(resource || '')?.[1];
-    if (orderId) waitUntil(procesarOrden(orderId, user_id).catch(e => console.error('ML webhook:', orderId, e)));
+    if (orderId) waitUntil(procesarOrden(orderId, user_id)
+        .catch(e => console.error('ML webhook:', orderId, e))
+        // Ya se respondió 200, así que ML no reintenta una venta que falló: se buscan las que hayan quedado sin registrar
+        .then(() => auditarVentasML({ dias: 3, reparar: true, cadaMin: 15 }))
+        .catch(e => console.error('ML webhook auditar:', e.message)));
     if (envioId) waitUntil(procesarEnvio(envioId, user_id).catch(e => console.error('ML webhook envío:', envioId, e)));
     if (itemId) waitUntil(procesarItem(itemId, user_id).catch(e => console.error('ML webhook publicación:', itemId, e)));
     res.status(200).end();

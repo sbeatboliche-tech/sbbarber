@@ -72,9 +72,26 @@ export function abrirGananciasML() {
 function cerrar() { const m = $('gml-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
 
 // Si el aviso de ML de una venta se perdió (o se cortó), la venta no entra a ventas_productos ni descuenta stock.
-// Al abrir la app (cada 20 min como mucho) el servidor busca las ventas pagadas de los últimos 3 días sin registrar y
+// Con la app abierta (cada 20 min; si falló, cada 5) el servidor busca las ventas pagadas de los últimos 3 días sin registrar y
 // las pasa por el mismo proceso del webhook (/api/ml?action=auditar&reparar=1; idempotente). El listener trae las filas.
+// Si no se puede revisar, o quedan ventas sin registrar, se avisa en pantalla: antes fallaba en silencio (22/12/2026).
+let revisionTimer = null;
+function avisoVentasML(texto) {
+    let a = $('gml-aviso');
+    if (!texto) { a?.remove(); return; }
+    if (!a) {
+        a = document.createElement('div');
+        a.id = 'gml-aviso';
+        a.setAttribute('role', 'alert');
+        a.className = 'fixed left-3 right-3 bottom-3 md:left-auto md:max-w-sm z-[90] bg-red-950 border border-red-500/60 text-red-100 text-xs font-semibold rounded-2xl px-4 py-3 shadow-2xl flex gap-3 items-start';
+        a.innerHTML = '<i class="fas fa-triangle-exclamation text-red-400 mt-0.5"></i><span class="flex-1"></span><button type="button" aria-label="Cerrar aviso" class="text-red-300 px-1"><i class="fas fa-times"></i></button>';
+        a.querySelector('button').onclick = () => a.remove();
+        document.body.appendChild(a);
+    }
+    a.querySelector('span').textContent = texto;
+}
 async function revisarVentasPerdidas() {
+    if (!revisionTimer) revisionTimer = setInterval(revisarVentasPerdidas, 5 * 60 * 1000);
     try {
         const ultima = Number(localStorage.getItem('sb_ml_auditar') || 0);
         if (Date.now() - ultima < 20 * 60 * 1000) return;
@@ -84,7 +101,15 @@ async function revisarVentasPerdidas() {
         const r = await pedir('action=auditar&reparar=1&dias=3', {});
         const n = (r.faltan || []).filter(f => f.reparada).length;
         if (n) console.log('Ventas de ML recuperadas:', n);
-    } catch (e) { console.warn('Revisar ventas ML:', e.message); }
+        avisoVentasML(r.pendientes ? `Hay ${r.pendientes} venta${r.pendientes > 1 ? 's' : ''} de MercadoLibre sin registrar. Se reintenta solo en unos minutos.` : '');
+        if (r.pendientes) localStorage.setItem('sb_ml_auditar', String(Date.now() - 15 * 60 * 1000));
+    } catch (e) {
+        console.warn('Revisar ventas ML:', e.message);
+        localStorage.setItem('sb_ml_auditar', String(Date.now() - 15 * 60 * 1000));   // reintenta en 5 min, no en 20
+        avisoVentasML(/RESOURCE_EXHAUSTED|quota/i.test(e.message)
+            ? 'Firebase llegó al límite de lecturas de hoy: las ventas de MercadoLibre pueden no estar contándose. El límite se reinicia a la madrugada y las que falten se cargan solas.'
+            : 'No se pudo revisar si faltan ventas de MercadoLibre. Se reintenta en 5 minutos.');
+    }
 }
 
 async function pedir(qs, body) {

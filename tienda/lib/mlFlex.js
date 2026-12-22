@@ -63,10 +63,13 @@ export async function revisarFlex(dias = 10, { historial = false } = {}) {
     const db = barberDb();
     const revRef = db.doc(historial ? 'ml_config/flex_revision_hist' : 'ml_config/flex_revision');
     const espera = historial ? 2 * 60 * 1000 : 3 * 60 * 1000;
+    let anotados = [];   // envíos que ya se vieron anotados: no se releen en cada revisión (cuota de Firestore)
     const libre = await db.runTransaction(async tx => {
-        const ultima = (await tx.get(revRef)).data()?.en?.toMillis?.() || 0;
+        const rev = (await tx.get(revRef)).data();
+        anotados = rev?.anotados || [];
+        const ultima = rev?.en?.toMillis?.() || 0;
         if (Date.now() - ultima < espera) return false;
-        tx.set(revRef, { en: FieldValue.serverTimestamp() });
+        tx.set(revRef, { en: FieldValue.serverTimestamp() }, { merge: true });
         return true;
     });
     if (!libre) return { nuevos: 0, revisados: 0, reciente: true };
@@ -83,8 +86,12 @@ export async function revisarFlex(dias = 10, { historial = false } = {}) {
 
     // Los ya anotados se descartan con una sola lectura agrupada
     const ids = [...envios];
-    const marcas = await db.getAll(...ids.map(id => db.doc(`ml_flex/${id}`)));
-    const pendientes = ids.filter((id, i) => !marcas[i].exists);
+    const vistos = new Set(anotados);
+    const aLeer = ids.filter(id => !vistos.has(id));
+    const marcas = aLeer.length ? await db.getAll(...aLeer.map(id => db.doc(`ml_flex/${id}`))) : [];
+    const pendientes = aLeer.filter((id, i) => !marcas[i].exists);
+    const faltaba = new Set(pendientes);
+    await revRef.set({ anotados: ids.filter(id => !faltaba.has(id)) }, { merge: true });
 
     let nuevos = 0;
     for (let i = 0; i < pendientes.length; i += 5) {
