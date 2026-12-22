@@ -28,7 +28,7 @@ Dependencias de las funciones serverless: `tienda/package.json` (`nodemailer`, `
 
 `firestore.rules` (raíz, desplegado con `firebase.json`) define el acceso: la tienda tiene lectura pública y escritura solo logueado; `tienda_pedidos` permite que el comprador cree/actualice su pedido pero **no** cambie `aprobado`/`enviado`/`retirado`; el resto exige auth y el borrado se reserva a admins (emails fijos o sesión anónima de recepcionista). Al agregar una colección nueva revisar qué regla la cubre.
 
-**Cuota de Firestore (50.000 lecturas/día por proyecto, plan Spark)**: no se puede pasar a Blaze (Google no le acepta las tarjetas al dueño, 22/12/2026), así que hay que entrar en la cuota. En recepcionista y anotar las listas largas (ventas, gastos, conteos, despachos) van con `escucharConHistorial` (`assets/uso-lecturas.js`): 9 días en vivo y lo anterior de la copia del dispositivo, traído del servidor una vez por día. No volver a escuchar un mes entero en vivo.
+**Cuota de Firestore (50.000 lecturas/día por proyecto, plan Spark)**: mientras no se pueda activar Blaze (al 22/12/2026 Google le rechaza el pago al dueño) hay que entrar en la cuota. En recepcionista y anotar las listas largas (ventas, gastos, conteos, despachos) van con `escucharConHistorial` (`assets/uso-lecturas.js`): 9 días en vivo y lo anterior de la copia del dispositivo, traído del servidor una vez por día. No volver a escuchar un mes entero en vivo.
 
 ## Arquitectura de la tienda (requiere leer varios archivos)
 
