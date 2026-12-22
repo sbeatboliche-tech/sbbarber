@@ -11,7 +11,7 @@
    Cuando un listener se reconecta cuenta la consulta entera, así que tiende a contar de más.
    ========================================================= */
 import {
-    onSnapshot as _onSnapshot, getDocs as _getDocs, getDoc as _getDoc,
+    onSnapshot as _onSnapshot, getDocs as _getDocs, getDoc as _getDoc, getDocsFromCache,
     doc, setDoc, increment, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -80,6 +80,32 @@ export function onSnapshot(ref, ...args) {
             : { ...a, next: snap => { contar(snap); return a.next(snap); } };
     }
     return _onSnapshot(ref, ...args);
+}
+
+/** Lista larga gastando pocas lecturas: `vivo` (los últimos días) se escucha en vivo como siempre; `viejo` (lo anterior)
+    sale de la copia guardada en el dispositivo y se trae del servidor una sola vez por día. Un cambio hecho desde otro
+    dispositivo en algo viejo se ve al día siguiente; los de este dispositivo, al momento.
+    cb({ docs }) con todo junto, primero lo vivo. `clave`: nombre único de la lista (incluir la barbería). */
+export function escucharConHistorial({ vivo, viejo, clave }, cb) {
+    let nuevos = null, anteriores = [];
+    const avisar = () => {
+        if (!nuevos) return;
+        const ids = new Set(nuevos.map(d => d.id));
+        cb({ docs: [...nuevos, ...anteriores.filter(d => !ids.has(d.id))] });
+    };
+    const error = e => console.error('escuchar', clave, e.message);
+    const cortarVivo = onSnapshot(vivo, s => { nuevos = s.docs; avisar(); }, error);
+    const cortarViejo = _onSnapshot(viejo, { source: 'cache' }, s => { anteriores = s.docs; avisar(); }, error);
+    (async () => {
+        const k = 'sb_hist_' + clave, hoy = new Date().toLocaleDateString('en-CA');
+        const guardado = await getDocsFromCache(viejo).catch(() => null);
+        if (guardado?.size && localStorage.getItem(k) === hoy) return;
+        const s = await getDocs(viejo);
+        if (s.metadata.fromCache) return;   // sin conexión o sin cuota: se intenta la próxima vez
+        localStorage.setItem(k, hoy);
+        anteriores = s.docs; avisar();
+    })().catch(error);
+    return () => { cortarVivo(); cortarViejo(); };
 }
 
 export async function getDocs(q) {
