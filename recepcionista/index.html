@@ -6239,12 +6239,13 @@ function renderDispositivos() {
         </div>`;
     }).join('');
 }
-// ---- USO DE FIREBASE: lecturas del día contra el cupo gratis (servidor: tienda/api/uso.js) ----
-// Es un estimado que suman las apps (assets/uso-lecturas.js). Se consulta cada 10 min con la pantalla visible.
+// ---- USO DE FIREBASE: gasto del día contra el límite de los dueños (servidor: tienda/lib/gasto.js) ----
+// Se consulta cada 10 min con la pantalla visible.
 const USO_API_URL = 'https://tienda.sbbarber.com.ar/api/uso';
 let usoDatos = null, usoError = null, _usoTimer = null, _usoAvisado = 0;
 const fmtMiles = n => Number(n || 0).toLocaleString('es-AR');
-function colorUso(frac) { return frac >= 0.85 ? '#ef4444' : frac >= 0.7 ? '#f59e0b' : '#e5e7eb'; }
+const fmtUsd = n => 'USD ' + Number(n || 0).toFixed(2).replace('.', ',');
+function colorUso(frac) { return frac >= 1 ? '#ef4444' : frac >= 0.5 ? '#f59e0b' : '#e5e7eb'; }
 
 async function cargarUso() {
     try {
@@ -6252,6 +6253,7 @@ async function cargarUso() {
         const r = await fetch(USO_API_URL, { headers: { Authorization: `Bearer ${token}` } });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+        if (j.limiteUsd == null) throw new Error('El servidor todavía se está actualizando');
         usoDatos = j; usoError = null;
     } catch (e) { usoError = e.message; console.warn('uso:', e.message); }
     pintarUso();
@@ -6268,38 +6270,39 @@ function pintarUso() {
     const txt = document.getElementById('uso-menu-txt'), barra = document.getElementById('uso-menu-barra'), punto = document.getElementById('uso-alerta-punto');
     if (!document.getElementById('uso-modal').classList.contains('hidden')) renderUso();
     if (!usoDatos) { txt.textContent = usoError ? 'sin datos' : '—'; return; }
-    const frac = usoDatos.lecturas / usoDatos.limites.lecturas;
-    txt.textContent = `${Math.round(frac * 100)}%`;
+    const frac = usoDatos.usd / usoDatos.limiteUsd;
+    txt.textContent = fmtUsd(usoDatos.usd);
     barra.style.width = `${Math.min(100, frac * 100)}%`;
     barra.style.background = colorUso(frac);
-    punto.classList.toggle('hidden', frac < 0.7);
+    punto.classList.toggle('hidden', frac < 0.5);
     punto.style.background = colorUso(frac);
     // Aviso en pantalla una vez por umbral (el aviso al celu lo manda el servidor).
-    const umbral = frac >= 0.85 ? 2 : frac >= 0.7 ? 1 : 0;
+    const umbral = frac >= 1 ? 2 : frac >= 0.5 ? 1 : 0;
     if (umbral > _usoAvisado) {
         _usoAvisado = umbral;
-        scanToast(umbral === 2 ? `Firebase cerca del límite: unas ${fmtMiles(usoDatos.lecturas)} de 50.000 lecturas` : `Firebase al 70%: unas ${fmtMiles(usoDatos.lecturas)} de 50.000 lecturas`, false);
+        scanToast(`${umbral === 2 ? 'Firebase pasó el límite de hoy' : 'Firebase va por la mitad del límite de hoy'}: ${fmtUsd(usoDatos.usd)} de ${fmtUsd(usoDatos.limiteUsd)}`, false);
     }
 }
 function renderUso() {
     const el = document.getElementById('uso-contenido');
     if (!usoDatos) { el.innerHTML = `<p class="text-xs text-gray-500 text-center py-4">${usoError ? 'No se pudo leer el uso: ' + escHtml(usoError) : 'Cargando...'}</p>`; return; }
     const d = usoDatos;
-    const fila = (titulo, n, lim) => {
-        const frac = n / lim;
-        return `<div class="bg-black/30 border border-white/10 rounded-xl px-4 py-3">
-            <div class="flex justify-between items-baseline mb-2"><span class="text-xs font-bold text-white">${titulo}</span>
-            <span class="text-xs text-gray-400 tabular-nums"><span class="text-white font-bold">${fmtMiles(n)}</span> / ${fmtMiles(lim)} · ${Math.round(frac * 100)}%</span></div>
-            <div class="h-2 bg-white/10 rounded-full overflow-hidden"><div class="h-full rounded-full" style="width:${Math.min(100, frac * 100)}%;background:${colorUso(frac)}"></div></div>
-        </div>`;
-    };
+    const frac = d.usd / d.limiteUsd;
+    const fila = (titulo, n, lim) => n == null ? '' : `<div class="flex justify-between text-[11px] py-0.5"><span class="text-gray-400">${titulo}</span>
+        <span class="text-white tabular-nums">${fmtMiles(n)} <span class="text-gray-500">/ ${fmtMiles(lim)} gratis</span></span></div>`;
     const horas = d.porHora || [];
     const max = Math.max(1, ...horas.map(p => p.n));
     const hora = iso => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
     const barras = horas.map(p => `<div class="flex-1 flex flex-col justify-end h-full" title="${hora(p.hora)}: ${fmtMiles(p.n)}">
             <div class="w-full rounded-t bg-white/50" style="height:${Math.max(2, p.n / max * 100)}%"></div></div>`).join('');
     el.innerHTML = `<div class="space-y-2.5">
-        ${fila('Lecturas (estimado)', d.lecturas, d.limites.lecturas)}
+        <div class="bg-black/30 border border-white/10 rounded-xl px-4 py-3">
+            <div class="flex justify-between items-baseline mb-2"><span class="text-xs font-bold text-white">Gasto de hoy${d.estimado ? ' (estimado)' : ''}</span>
+            <span class="text-xs text-gray-400 tabular-nums"><span class="text-white font-bold">${fmtUsd(d.usd)}</span> / ${fmtUsd(d.limiteUsd)}</span></div>
+            <div class="h-2 bg-white/10 rounded-full overflow-hidden mb-3"><div class="h-full rounded-full" style="width:${Math.min(100, frac * 100)}%;background:${colorUso(frac)}"></div></div>
+            ${fila('Lecturas', d.lecturas, d.limites.lecturas)}${fila('Escrituras', d.escrituras, d.limites.escrituras)}${fila('Borrados', d.borrados, d.limites.borrados)}
+            <button type="button" onclick="window.cambiarLimiteUso()" class="w-full mt-3 px-3 py-2 rounded-lg text-xs font-bold bg-white/10 text-white hover:bg-white/15 transition">Cambiar límite diario</button>
+        </div>
         ${horas.length ? `<div class="bg-black/30 border border-white/10 rounded-xl px-4 py-3">
             <div class="text-xs font-bold text-white mb-2">Lecturas por hora</div>
             <div class="flex items-end gap-0.5 h-20">${barras}</div>
@@ -6309,10 +6312,22 @@ function renderUso() {
             <div class="text-xs font-bold text-white mb-2">Quién lee más</div>
             ${d.dispositivos.slice(0, 8).map(x => `<div class="flex justify-between text-[11px] py-0.5"><span class="text-gray-400 truncate mr-3">${escHtml(x.quien)}</span><span class="text-white tabular-nums">${fmtMiles(x.n)}</span></div>`).join('')}
         </div>` : ''}
-        <p class="text-[11px] text-gray-500 leading-relaxed">Es un <b class="text-gray-300">estimado</b>: lo cuentan las apps (Google no da el número exacto sin plan pago). El cupo vuelve a cero a las <b class="text-gray-300">${hora(d.reinicio)}</b> y los números tienen unos minutos de atraso. Si llega al 100%, la app deja de cargar datos hasta esa hora. Al 70% y al 85% te llega un aviso al celu.</p>
+        <p class="text-[11px] text-gray-500 leading-relaxed">Al llegar a la mitad y al total del límite te llega un aviso al celu. <b class="text-gray-300">No se corta nada</b>: las ventas y los cortes se siguen anotando. Lo gratis vuelve a cero a las <b class="text-gray-300">${hora(d.reinicio)}</b>. El costo es aproximado (calculado por arriba) y no incluye almacenamiento ni transferencia.${d.estimado ? ' Ahora se muestra lo que cuentan las apps, sin lo que lee el servidor: Google no dejó leer el número exacto.' : ''}</p>
         <p class="text-[10px] text-gray-600">Actualizado ${hora(d.actualizado)}</p>
     </div>`;
 }
+window.cambiarLimiteUso = async () => {
+    const v = prompt('Límite de gasto por día, en dólares:', String(usoDatos?.limiteUsd ?? 0.5).replace('.', ','));
+    if (v == null) return;
+    try {
+        const token = await auth.currentUser.getIdToken();
+        const r = await fetch(`${USO_API_URL}?action=limite`, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ usd: Number(v.trim().replace(',', '.')) }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+        _usoAvisado = 0;
+        await cargarUso();
+    } catch (e) { alert('No se pudo cambiar: ' + e.message); }
+};
 window.openUsoPanel = () => { showModal('uso-modal'); renderUso(); cargarUso(); };
 
 window.openDispositivosPanel = () => { showModal('dispositivos-modal'); renderDispositivos(); };

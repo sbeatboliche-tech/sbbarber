@@ -28,7 +28,7 @@ Dependencias de las funciones serverless: `tienda/package.json` (`nodemailer`, `
 
 `firestore.rules` (raíz, desplegado con `firebase.json`) define el acceso: la tienda tiene lectura pública y escritura solo logueado; `tienda_pedidos` permite que el comprador cree/actualice su pedido pero **no** cambie `aprobado`/`enviado`/`retirado`; el resto exige auth y el borrado se reserva a admins (emails fijos o sesión anónima de recepcionista). Al agregar una colección nueva revisar qué regla la cubre.
 
-**Cuota de Firestore (50.000 lecturas gratis por día)**: `sb-barber-6dc16` está en Blaze desde el 22/12/2026 (pasarse ya no corta, se paga el excedente); igual hay que cuidar las lecturas. En recepcionista y anotar las listas largas (ventas, gastos, conteos, despachos) van con `escucharConHistorial` (`assets/uso-lecturas.js`): 9 días en vivo y lo anterior de la copia del dispositivo, traído del servidor una vez por día. No volver a escuchar un mes entero en vivo.
+**Cuota de Firestore (50.000 lecturas gratis por día)**: `sb-barber-6dc16` está en Blaze desde el 22/12/2026 (pasarse ya no corta, se paga el excedente); igual hay que cuidar las lecturas. En recepcionista y anotar las listas largas (ventas, gastos, conteos, despachos) van con `escucharConHistorial` (`assets/uso-lecturas.js`): 9 días en vivo y lo anterior de la copia del dispositivo, traído del servidor una vez por día. No volver a escuchar un mes entero en vivo. **Límite de gasto** (`tienda/lib/gasto.js`): el dueño quiere como máximo USD 0,50 por día; al 50% y al 100% llega un push a los dueños y el límite se cambia en ⋮ → Uso de Firebase. Avisa, no corta (cortar dejaría ventas sin anotar).
 
 ## Arquitectura de la tienda (requiere leer varios archivos)
 

@@ -34,6 +34,7 @@ import { enviarPush } from '../lib/push.js';
 import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
+import { revisarGasto } from '../lib/gasto.js';
 import { guardarNetoOrden, costoDeProducto } from '../lib/gananciasML.js';
 
 const PATH_VENTAS = 'ventas_productos';
@@ -47,6 +48,7 @@ export default async function handler(req, res) {
         .catch(e => console.error('ML webhook:', orderId, e))
         // Ya se respondió 200, así que ML no reintenta una venta que falló: se buscan las que hayan quedado sin registrar
         .then(() => auditarVentasML({ dias: 3, reparar: true, cadaMin: 15 }))
+        .then(a => a.reciente ? null : revisarGasto())   // de paso, cada 15 min como mucho: aviso si Firebase pasó el límite del día
         .catch(e => console.error('ML webhook auditar:', e.message)));
     if (envioId) waitUntil(procesarEnvio(envioId, user_id).catch(e => console.error('ML webhook envío:', envioId, e)));
     if (itemId) waitUntil(procesarItem(itemId, user_id).catch(e => console.error('ML webhook publicación:', itemId, e)));
