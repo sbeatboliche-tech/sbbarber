@@ -1094,6 +1094,8 @@
                         <select id="julia-env-zona" class="bg-black/30 border border-gray-700 rounded-lg px-2 py-2 text-xs text-white focus:border-pink-400 outline-none"></select>
                         <button type="button" onclick="window.juliaAgregarEnvio()" class="w-9 rounded-lg bg-pink-500 text-white hover:bg-pink-400 transition active:scale-95"><i class="fas fa-plus text-xs"></i></button>
                     </div>
+                    <p class="text-[11px] text-gray-500 mt-3"><i class="fas fa-qrcode text-pink-400 mr-1"></i> Con la app abierta, pasá el lector por el QR de la etiqueta: se carga solo en el día de hoy (escribís el código postal y Enter).</p>
+                    <button type="button" onclick="window.abrirCamaraScan(c => window.handleScanGlobal(c))" class="w-full mt-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 font-bold py-2.5 rounded-xl text-xs transition"><i class="fas fa-camera mr-1"></i> Escanear etiqueta con la cámara</button>
                     <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
                     <button onclick="window.cobrarJulia()" id="btn-cobrar-julia" class="w-full mt-2 bg-transparent border border-pink-400/50 hover:bg-pink-500/10 text-pink-300 font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"><i class="fas fa-hand-holding-usd"></i> <span id="julia-cobrar-label">Cobrar</span></button>
                     <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-5 mb-2">Por semana (lunes a domingo)</div>
@@ -4372,6 +4374,9 @@ document.addEventListener('keydown', e => {
 }, true);
 
 function handleScan(raw) {
+    // QR de una etiqueta Flex (envíos de Julia): se carga en su día sin tocar la venta ni el stock
+    const flex = leerEtiquetaFlex(raw);
+    if (flex) return juliaEscaneo(flex);
     const codigo = normCodigo(raw);
     if (codigo.length < 3) return;
     // Si se está cargando un código a mano, el lector lo completa.
@@ -4395,6 +4400,116 @@ function handleScan(raw) {
     }
     window.openVentaModal();
     agregarAVentaPorScan(id);
+}
+window.handleScanGlobal = handleScan;
+
+// --- Etiquetas Flex de Julia por QR (lector o cámara) ---
+// El QR de la etiqueta Flex de ML es un JSON {"id":"<n° de envío>","t":"lm","sender_id":..,"hash_code":..}: trae el número
+// pero NO la dirección, por eso se pide el código postal (los 4 números grandes de la etiqueta). La zona y la localidad
+// se aprenden por código postal de los envíos ya cargados (CABA = CP 1000-1499 sale sola); la primera vez se eligen.
+// El lector escribe como teclado y con el teclado en español las comillas y llaves salen cambiadas: se busca por texto.
+const JULIA_SENDER = '136012756';   // cuenta de ML de Julia (GEXXA), sale en sus etiquetas
+function leerEtiquetaFlex(raw) {
+    const t = String(raw || '');
+    try {
+        const j = JSON.parse(t);
+        if (j && j.id && (j.sender_id || j.hash_code)) return { id: String(j.id).replace(/\D/g, ''), sender: j.sender_id != null ? String(j.sender_id) : null };
+    } catch (_) { /* no es JSON limpio */ }
+    if (!/sender/i.test(t) || !/hash/i.test(t)) return null;
+    const id = /(?:^|[^a-z_])id[^0-9a-z]{0,6}(\d{9,13})/i.exec(t)?.[1];
+    if (!id) return null;
+    return { id, sender: /sender[^0-9]{0,8}(\d{4,13})/i.exec(t)?.[1] || null };
+}
+const juliaLugar = e => [e?.ciudad, e?.cp ? `CP ${e.cp}` : ''].filter(Boolean).join(' · ');
+let _juliaScan = null;   // el envío que se está cargando (si llega otro escaneo, se avisa)
+async function juliaEscaneo({ id, sender }) {
+    if (_juliaScan) {
+        if (_juliaScan === id) return;
+        scanBeep(false); return scanToast('Terminá el envío anterior: código postal y Enter', false);
+    }
+    _juliaScan = id;
+    let dias;
+    try {
+        const snap = await getDocs(query(collection(db, PATH_JULIA), orderBy('fecha', 'desc'), limit(90)));
+        dias = snap.docs.map(d => d.data());
+    } catch (e) { _juliaScan = null; scanBeep(false); return scanToast('No se pudieron leer los envíos de Julia: ' + e.message, false); }
+    const ya = dias.find(x => x.envios?.[id]);
+    if (ya) { _juliaScan = null; scanBeep(false); return scanToast(`El envío ${id} ya está cargado (${flexFmtFecha(ya.fecha)}): no se suma`, false); }
+    const cps = {};   // código postal → { zona, ciudad }, el más nuevo manda
+    [...dias].reverse().forEach(x => Object.values(x.envios || {}).forEach(e => { if (e?.cp && e.zona) cps[e.cp] = { zona: e.zona, ciudad: e.ciudad || '' }; }));
+    const hoy = flexHoy();
+    const cantHoy = Number(dias.find(x => x.fecha === hoy)?.total) || 0;
+    const zonasN = flexZonas.map(z => z.nombre).filter(n => n && n !== 'Sin zona');
+    const zonaCaba = zonasN.find(n => /caba|capital/i.test(n)) || 'CABA';
+    scanBeep(true);
+
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px';
+    const ajena = sender && sender !== JULIA_SENDER;
+    ov.innerHTML = `<div style="background:#141414;border:1px solid #2a2a2a;border-radius:20px;padding:22px 20px;width:100%;max-width:420px">
+        <p style="color:#f472b6;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 4px;text-align:center"><i class="fas fa-box"></i> Envío de Julia · hoy</p>
+        <p style="color:#fafafa;font-size:26px;font-weight:800;margin:0;text-align:center;font-family:ui-monospace,monospace">${escHtml(id)}</p>
+        ${ajena ? `<p style="color:#fbbf24;font-size:12px;margin:8px 0 0;text-align:center">Ojo: esta etiqueta no es de la cuenta de Julia (remitente #${escHtml(sender)}). Si es un envío tuyo de ML, se anota solo: cancelá.</p>` : ''}
+        <label style="display:block;color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin:16px 0 6px">Código postal (los 4 números grandes)</label>
+        <input data-a="cp" inputmode="numeric" maxlength="4" autocomplete="off" style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #404040;border-radius:12px;padding:12px;color:#fff;font-size:28px;font-weight:800;text-align:center;letter-spacing:.2em;outline:none">
+        <p data-a="info" style="min-height:20px;color:#d4d4d4;font-size:14px;font-weight:700;margin:10px 0 0;text-align:center"></p>
+        <div data-a="nuevo" style="display:none;margin-top:10px">
+            <input data-a="ciudad" placeholder="Localidad o barrio (se acuerda para la próxima)" autocomplete="off" style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #404040;border-radius:10px;padding:10px 12px;color:#fff;font-size:14px;outline:none">
+            <div data-a="zonas" style="display:grid;grid-template-columns:repeat(${Math.min(4, zonasN.length)},1fr);gap:6px;margin-top:8px">
+                ${zonasN.map(n => `<button type="button" data-z="${escHtml(n)}" style="padding:12px 4px;border-radius:10px;background:#262626;color:#e5e5e5;font-weight:800;font-size:13px;border:2px solid transparent">${escHtml(n)}</button>`).join('')}
+            </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:16px">
+            <button type="button" data-a="cancelar" style="flex:1;padding:13px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Cancelar</button>
+            <button type="button" data-a="ok" disabled style="flex:1.4;padding:13px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none;opacity:.4">Guardar (Enter)</button>
+        </div>
+        <p style="color:#737373;font-size:11px;margin:10px 0 0;text-align:center">Hoy van ${cantHoy} envío${cantHoy === 1 ? '' : 's'} de Julia</p>
+    </div>`;
+    document.body.appendChild(ov);
+    const $ = s => ov.querySelector(s);
+    const inCp = $('[data-a="cp"]'), inCiudad = $('[data-a="ciudad"]'), info = $('[data-a="info"]'), nuevo = $('[data-a="nuevo"]'), btnOk = $('[data-a="ok"]');
+    let zona = null, ciudadConocida = '', guardando = false;
+    const marcar = () => {
+        ov.querySelectorAll('[data-z]').forEach(b => { b.style.borderColor = b.dataset.z === zona ? '#ec4899' : 'transparent'; b.style.background = b.dataset.z === zona ? 'rgba(236,72,153,.2)' : '#262626'; });
+        btnOk.disabled = !zona; btnOk.style.opacity = zona ? '1' : '.4';
+    };
+    const cerrar = () => { ov.remove(); _juliaScan = null; };
+    const guardar = async () => {
+        const cp = inCp.value;
+        if (!zona || guardando || cp.length !== 4) return;
+        guardando = true; btnOk.textContent = 'Guardando…';
+        const ciudad = (inCiudad.value.trim() || ciudadConocida).slice(0, 60);
+        try {
+            await setDoc(doc(db, PATH_JULIA, hoy), { fecha: hoy, envios: { [id]: { zona, ciudad, cp, cobrado: false } }, zonas: { [zona]: increment(1) }, total: increment(1),
+                userEmail: currentUser?.email || null, actualizadoEn: serverTimestamp() }, { merge: true });
+            cerrar();
+            scanBeep(true);
+            scanToast(`Julia: ${zona}${ciudad ? ' · ' + ciudad : ''} · CP ${cp} (hoy ${cantHoy + 1})`);
+        } catch (e) { guardando = false; btnOk.textContent = 'Guardar (Enter)'; alert('No se pudo guardar el envío: ' + e.message); }
+    };
+    inCp.oninput = () => {
+        inCp.value = inCp.value.replace(/\D/g, '').slice(0, 4);
+        zona = null; ciudadConocida = ''; info.textContent = ''; nuevo.style.display = 'none';
+        if (inCp.value.length === 4) {
+            const cp = inCp.value, sabido = cps[cp];
+            if (sabido) {
+                zona = sabido.zona; ciudadConocida = sabido.ciudad;
+                info.innerHTML = `→ <span style="color:#f472b6">${escHtml(zona)}</span>${ciudadConocida ? ' · ' + escHtml(ciudadConocida) : ''}`;
+            } else {
+                nuevo.style.display = 'block'; inCiudad.value = '';
+                if (+cp >= 1000 && +cp <= 1499) { zona = zonaCaba; info.innerHTML = `→ <span style="color:#f472b6">${escHtml(zonaCaba)}</span> · poné el barrio (opcional) y Enter`; }
+                else info.textContent = 'Código postal nuevo: poné la localidad y elegí la zona';
+            }
+        }
+        marcar();
+    };
+    inCp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (zona && nuevo.style.display === 'none') guardar(); else if (inCp.value.length === 4) inCiudad.focus(); } };
+    inCiudad.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); guardar(); } };
+    ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { zona = b.dataset.z; marcar(); if (inCiudad.value.trim()) guardar(); else inCiudad.focus(); });
+    btnOk.onclick = guardar;
+    $('[data-a="cancelar"]').onclick = cerrar;
+    ov.addEventListener('keydown', e => { if (e.key === 'Escape') cerrar(); });
+    setTimeout(() => inCp.focus(), 50);
 }
 
 function agregarAVentaPorScan(id) {
@@ -6966,7 +7081,7 @@ window.cobrarJulia = () => {
             // Marca como cobrado todo lo que estaba pendiente (cobradoZonas = zonas de cada día incluido)
             const batch = writeBatch(db);
             p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: { ...x.zonas }, cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null,
-                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, { zona: e.zona, ciudad: e.ciudad, cobrado: true }])) }));
+                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, { ...e, cobrado: true }])) }));
             await batch.commit();
             cerrar();
         } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Pagado'; }
@@ -7036,7 +7151,7 @@ async function juliaDescargarDetalle(p) {
             g.fillStyle = '#111827'; g.font = F(700, 28); g.textAlign = 'right'; g.fillText(precio, X_PRECIO, yc + 9); g.textAlign = 'left';
             y += FILA; linea(y - 6);
         };
-        d.envios.forEach(([id, e]) => fila(id, e.ciudad || '', e.zona, flexPlata(juliaPrecio(e.zona))));
+        d.envios.forEach(([id, e]) => fila(id, juliaLugar(e), e.zona, flexPlata(juliaPrecio(e.zona))));
         d.sueltos.forEach(([z, k]) => { const n0 = n; fila(`${k} paquete${k === 1 ? '' : 's'}`, 'sin número cargado', z, flexPlata(k * juliaPrecio(z))); n = n0 + k; });
     });
     y += 40;
@@ -7078,7 +7193,7 @@ function renderJuliaEnvios() {
     const lista = Object.entries(juliaEnvios);
     el.innerHTML = lista.length ? lista.map(([id, e]) => `<div class="flex items-center gap-2 text-xs bg-black/20 rounded-lg px-3 py-2">
         <span class="font-mono text-gray-400 tabular-nums">${escHtml(id)}</span>
-        <span class="flex-1 min-w-0 truncate text-white">${escHtml(e.ciudad || '')}</span>
+        <span class="flex-1 min-w-0 truncate text-white">${escHtml(juliaLugar(e))}</span>
         <span class="font-bold text-pink-300 whitespace-nowrap">${escHtml(e.zona)}</span>
         ${e.cobrado ? '<i class="fas fa-check text-green-400 text-[10px]" title="Ya cobrado"></i>'
             : `<button type="button" onclick="window.juliaQuitarEnvio('${jsAttr(id)}')" class="text-gray-500 hover:text-red-400 px-1" title="Sacar este envío"><i class="fas fa-times"></i></button>`}
