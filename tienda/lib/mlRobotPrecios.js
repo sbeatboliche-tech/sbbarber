@@ -25,14 +25,15 @@ const hoyAR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)
 
 // Estado de un catálogo: quién gana y el competidor (otro vendedor) más barato.
 async function competencia(catalogoId, sellerId) {
+    const errores = [];
     const [prod, items] = await Promise.all([
-        mlFetch(`/products/${catalogoId}`).catch(() => null),
-        mlFetch(`/products/${catalogoId}/items?limit=50`).catch(() => null)
+        mlFetch(`/products/${catalogoId}`).catch(e => { errores.push(e.message); return null; }),
+        mlFetch(`/products/${catalogoId}/items?limit=50`).catch(e => { errores.push(e.message); return null; })
     ]);
     const otros = (items?.results || []).filter(i => String(i.seller_id) !== String(sellerId) && Number(i.price) > 0);
     const rival = otros.length ? Math.min(...otros.map(i => Number(i.price))) : null;
     const ganador = prod?.buy_box_winner || null;
-    return { ganadorItem: ganador?.item_id || null, ganadorPrecio: ganador?.price ?? null, ganadorSeller: ganador?.seller_id ?? null, rival, competidores: otros.length };
+    return { ganadorItem: ganador?.item_id || null, ganadorPrecio: ganador?.price ?? null, ganadorSeller: ganador?.seller_id ?? null, rival, competidores: otros.length, errores };
 }
 
 // Arma el plan (y lo aplica si aplicar=true). Devuelve qué hizo con cada publicación.
@@ -51,10 +52,11 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         if (it.excluir) { plan.push({ itemId: p.itemId, titulo: p.title, accion: 'excluido' }); continue; }
         let c;
         try { c = await competencia(p.catalogoId, userId); } catch (e) { plan.push({ itemId: p.itemId, titulo: p.title, accion: 'error', error: e.message }); continue; }
+        if (c.errores.length) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'sin datos', errores: c.errores }); continue; }
         const ganamos = c.ganadorItem === p.itemId || String(c.ganadorSeller) === String(userId);
         const base = it.base || p.precio;
         const max = it.max || redondear(base * MAX_DEFECTO);
-        const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, rival: c.rival, competidores: c.competidores, max, min: it.min ?? null };
+        const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, rival: c.rival, competidores: c.competidores, max, min: it.min ?? null, ...(c.errores.length ? { errores: c.errores } : {}) };
         // 1) Subimos ayer (o antes) y perdimos el primer lugar: volver al precio anterior.
         if (!ganamos && it.anterior && it.subidoEl && it.subidoEl < hoy && p.precio > it.anterior) {
             plan.push({ ...fila, accion: 'volver', nuevo: it.anterior });
