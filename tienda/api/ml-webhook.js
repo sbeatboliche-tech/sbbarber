@@ -181,7 +181,7 @@ export async function procesarOrden(orderId, userId) {
     // Neto de MercadoPago para Ganancias ML (cada notificación lo reintenta hasta que quede)
     if (pagada) {
         const m = (await marcaRef.get()).data();
-        if (m?.estado === 'descontado' && !m.neto) await guardarNetoOrden(orderId, order).catch(e => console.error('ML webhook neto:', orderId, e));
+        if (m?.estado === 'descontado' && !(m.neto?.cargos?.comision > 0)) await guardarNetoOrden(orderId, order).catch(e => console.error('ML webhook neto:', orderId, e));
     }
     await factura;
 }

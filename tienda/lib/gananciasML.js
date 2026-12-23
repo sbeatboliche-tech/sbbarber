@@ -105,6 +105,10 @@ export function kitsVendidos(filas) {
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
 export const CALCULO = 4;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez; 4: Flex pagado por ML dentro del depósito
 
+// Días en los que una venta sin comisión de ML se considera "todavía no informada" (repetido en assets/ganancias-ml.js).
+export const DIAS_COMISION = 4;
+const sinComision = v => !(Number(v.mlCargos?.comision) > 0);
+
 // Neto y cargos de una orden de ML. null si algún pago no se pudo leer (se reintenta la próxima vez).
 // En Flex, si el comprador pagó el envío, esa plata viene adentro del depósito de MP: se separa (envioCobrado) para que
 // el neto sea solo lo del producto y el envío se cuente una sola vez, en la diferencia con la logística.
@@ -138,9 +142,12 @@ export async function netoDeOrden(order) {
     // 2000020253055422: "te quedó" el 97% y la ganancia salió el doble). Si el pago no trae ningún cargo de comisión
     // pero la orden sí tiene costo por venta (sale_fee), no se estima (pedido del dueño, 21/12/2026): queda sin neto y la
     // app muestra "calculando" y lo vuelve a pedir hasta que ML informe lo que cobró.
-    if (!cargos.comision) {
+    // El 22 y 23/12/2026 pasó también con sale_fee vacío (órdenes 2000020406658334 y 2000020410361160: "te quedó" el 96%):
+    // en los primeros días una venta sin comisión siempre se toma como no informada. Después, sin sale_fee, es que no cobró.
+    if (!(cargos.comision > 0)) {
+        const reciente = Date.now() - Date.parse(order.date_closed || order.date_created) < DIAS_COMISION * 864e5;
         const comisionOrden = (order.order_items || []).reduce((t, oi) => t + (Number(oi.sale_fee) || 0) * (Number(oi.quantity) || 0), 0);
-        if (comisionOrden > 0) throw new Error('ML todavía no informó cuánto cobró por esta venta');
+        if (comisionOrden > 0 || reciente) throw new Error('ML todavía no informó cuánto cobró por esta venta');
     }
     const envio = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
     const tipoEnvio = envio ? (envio.logistic_type || envio.logistic?.type || null) : null;
@@ -263,7 +270,7 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
     let ventas = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
 
     // Completar el neto de las órdenes que no lo tienen
-    const sinNeto = [...new Set(ventas.filter(v => (v.mlNeto == null || v.mlCalc !== CALCULO) && v.mlOrderId).map(v => v.mlOrderId))];
+    const sinNeto = [...new Set(ventas.filter(v => (v.mlNeto == null || v.mlCalc !== CALCULO || sinComision(v)) && v.mlOrderId).map(v => v.mlOrderId))];
     let faltan = 0, completadas = 0;
     for (let i = 0; i < sinNeto.length; i += 4) {
         if (Date.now() - inicio > tiempoMax) { faltan = sinNeto.length - i; break; }
@@ -275,6 +282,10 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
         const again = await db.collection(VENTAS).where('fecha', '>=', desde).where('fecha', '<', hasta).get();
         ventas = again.docs.map(d => ({ id: d.id, ...d.data() })).filter(v => v.canal === 'ml' && !v.eliminado);
     }
+
+    // Neto guardado sin la comisión de ML en una venta reciente: no es lo que queda, no suma hasta que ML la informe
+    const limite = new Date(Date.now() - DIAS_COMISION * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+    ventas.forEach(v => { if (v.mlNeto != null && sinComision(v) && v.fecha >= limite) v.mlNeto = null; });
 
     // Flex de ventas viejas (despachadas antes de que se anotara en la venta): el día de despacho guarda la orden
     const sinFlex = ventas.filter(v => v.mlOrderId && v.id === `ml-${v.mlOrderId}-0` && !v.mlFlex);

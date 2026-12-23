@@ -102,7 +102,8 @@ async function revisarVentasPerdidas() {
         const n = (r.faltan || []).filter(f => f.reparada).length;
         if (n) console.log('Ventas de ML recuperadas:', n);
         avisoVentasML(r.pendientes ? `Hay ${r.pendientes} venta${r.pendientes > 1 ? 's' : ''} de MercadoLibre sin registrar. Se reintenta solo en unos minutos.` : '');
-        if (r.pendientes) localStorage.setItem('sb_ml_auditar', String(Date.now() - 15 * 60 * 1000));
+        if (!r.pendientes && r.canceladasPendientes) avisoVentasML(`Hay ${r.canceladasPendientes} venta${r.canceladasPendientes > 1 ? 's canceladas' : ' cancelada'} en MercadoLibre que acá todavía cuenta${r.canceladasPendientes > 1 ? 'n' : ''}. Se reintenta solo en unos minutos.`);
+        if (r.pendientes || r.canceladasPendientes) localStorage.setItem('sb_ml_auditar', String(Date.now() - 15 * 60 * 1000));
     } catch (e) {
         console.warn('Revisar ventas ML:', e.message);
         localStorage.setItem('sb_ml_auditar', String(Date.now() - 15 * 60 * 1000));   // reintenta en 5 min, no en 20
@@ -311,6 +312,11 @@ async function enviarNetos() {
 }
 
 const CALCULO = 4;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+// Fila de ML sin ganancia confiable: sin neto, de otra versión, o reciente sin comisión de ML (todavía no la informó).
+// DIAS_COMISION = el de tienda/lib/gananciasML.js
+const DIAS_COMISION = 4;
+const faltaNeto = f => f.mlNeto == null || f.mlCalc !== CALCULO || (!(Number(f.mlCargos?.comision) > 0)
+    && f.fecha >= new Date(Date.now() - DIAS_COMISION * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }));
 
 // Diferencia del envío Flex (igual que flexDe del servidor): lo que entró por el envío − la logística
 function flexDe(v) {
@@ -459,7 +465,7 @@ export function gananciaValor(v, { costoDe } = {}) {
         const gs = v.filasKit.map(f => gananciaValor(f, { costoDe }));
         return gs.some(g => g == null) ? null : gs.reduce((t, g) => t + g, 0);
     }
-    if (v.canal !== 'ml' || v.mlNeto == null || v.mlCalc !== CALCULO) return null;
+    if (v.canal !== 'ml' || faltaNeto(v)) return null;
     const cu = costoUnitDe(v, costoDe);
     if (cu == null) return null;
     return v.mlNeto - cu * (Number(v.cantidad) || 0) + (flexDe(v)?.diferencia || 0) + (envioDe(v)?.neto || 0);
@@ -543,7 +549,7 @@ document.addEventListener('click', e => {
 
 // Venta de ML que todavía no tiene lo que cobra ML (mlNeto) o lo calculó otra versión: se muestra "calculando"
 export function esperandoGanancia(v) {
-    return v?.canal === 'ml' && (v.filasKit || [v]).some(f => f.mlNeto == null || f.mlCalc !== CALCULO);
+    return v?.canal === 'ml' && (v.filasKit || [v]).some(faltaNeto);
 }
 
 // Pie de "Ventas del día" para los dueños: cuántas ventas hay y cuáles todavía no suman a "Total ganancias".
@@ -566,7 +572,7 @@ export function gananciaML(v, { costoDe } = {}) {
         // ML a veces tarda en informar lo que cobra (detalle del cobro): la venta se muestra igual, con lo cobrado,
         // y "calculando" hasta que llega. Se vuelve a pedir cada 5 min (kit o carrito: todas sus órdenes).
         const motivo = v.mlOrderId ? netoError[v.mlOrderId] : 'Venta sin número de orden de ML';
-        new Set((v.filasKit || [v]).filter(f => f.mlNeto == null || f.mlCalc !== CALCULO).map(f => f.mlOrderId)).forEach(o => o && pedirNeto(o));
+        new Set((v.filasKit || [v]).filter(faltaNeto).map(f => f.mlOrderId)).forEach(o => o && pedirNeto(o));
         const titulo = 'ML todavía no informó cuánto cobra por esta venta' + (motivo ? ` (${motivo})` : '') + '. La ganancia aparece sola cuando llega.';
         return `<button type="button" ${abrir} class="text-right leading-tight" title="${esc(titulo)}">
             <span class="block text-sm font-bold text-gray-300 tabular-nums">${Number(v.total) > 0 ? plata(v.total) : ''}</span>
