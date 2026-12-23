@@ -236,6 +236,13 @@ export default async function handler(req, res) {
             case 'robot-precios': {
                 // (solo dueños) Robot de precios del catálogo (lib/mlRobotPrecios.js): GET = qué haría; POST aplicar=1 = lo hace ya.
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                if (req.query.diag && /^MLA\d+$/.test(req.query.diag) && /^MLA\d+$/.test(req.query.item || '')) {   // diagnóstico: lo que devuelve ML
+                    const [prod, ptw] = await Promise.all([
+                        mlFetch(`/products/${req.query.diag}`).then(p => ({ buy_box_winner: p.buy_box_winner, buy_box_winner_price_range: p.buy_box_winner_price_range })).catch(e => ({ error: e.message })),
+                        mlFetch(`/items/${req.query.item}/price_to_win?siteId=MLA&version=v2`).catch(e => ({ error: e.message }))
+                    ]);
+                    return res.json({ prod, ptw });
+                }
                 return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
             }
             case 'stock-aviso':
