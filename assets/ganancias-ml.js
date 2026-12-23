@@ -338,6 +338,7 @@ function envioDe(v) {
 // Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para productos sin costo cargado a mano.
 // Igual que COSTOS_REFERENCIA de tienda/lib/gananciasML.js: cambiar en los dos.
 const COSTOS_REFERENCIA = [
+    [/^(?=.*after\s*shave).*\blevel\b/i, 3350],   // Original Level (dueño, 23/12/2026); va antes: los Original Black salen 4.500
     [/after\s*shave/i, 4500],
     [/alfombra/i, 9500],
     [/spray/i, 4250],
@@ -355,6 +356,7 @@ export function costoDeProductoLocal(prod, nombreBase) {
 // Costo fijo de un kit por el título de la publicación (dueño, 21/12/2026): Kit x3 aftershave = $13.500 en total,
 // tengan el costo que tengan sus productos. Igual que COSTOS_KIT de tienda/lib/gananciasML.js: cambiar en los dos.
 const COSTOS_KIT = [
+    [/^(?=.*after\s*shave).*\blevel\b/i, 3, 10050],   // Level: 3 × 3.350
     [/after\s*shave/i, 3, 13500]
 ];
 function costoFijoKit(titulo) {

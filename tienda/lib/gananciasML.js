@@ -35,6 +35,7 @@ const columna = c => {
 // Costo de compra de referencia por nombre (lo que dijo el dueño, 12/2026), para los productos sin costo cargado a mano
 // (productos_barber.costo manda). Repetido en assets/ganancias-ml.js: cambiar en los dos.
 export const COSTOS_REFERENCIA = [
+    [/^(?=.*after\s*shave).*\blevel\b/i, 3350],   // Original Level (dueño, 23/12/2026); va antes: los Original Black salen 4.500
     [/after\s*shave/i, 4500],
     [/alfombra/i, 9500],
     [/spray/i, 4250],
@@ -44,6 +45,7 @@ export const COSTOS_REFERENCIA = [
 // total, tengan el costo que tengan sus productos o lo que guardó la venta (costoUnit). [título, unidades, costo del kit]
 // Repetido en assets/ganancias-ml.js: cambiar en los dos.
 export const COSTOS_KIT = [
+    [/^(?=.*after\s*shave).*\blevel\b/i, 3, 10050],   // Level: 3 × 3.350
     [/after\s*shave/i, 3, 13500]
 ];
 export function costoFijoKit(titulo) {
