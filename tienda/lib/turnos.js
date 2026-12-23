@@ -28,6 +28,8 @@ const HORARIOS_ESPECIALES = {
     '2026-12-23': [9 * 60, 20 * 60],
     '2026-12-24': [9 * 60, 20 * 60],
 };
+// Feriados sin turnos online (repetidos en turnos/index.html, que ni muestra el día)
+const DIAS_SIN_TURNOS = ['2026-12-25', '2027-01-01'];
 const horarioDe = fecha => HORARIOS_ESPECIALES[fecha] || [APERTURA, CIERRE];
 // Pausas fijas de todos los barberos, sin turnos online (16:00 a 16:30: para acomodarse si vienen atrasados).
 // Cuentan como un turno ocupado: no se ofrece nada que las pise y se ofrece justo cuando terminan.
@@ -56,7 +58,7 @@ function validarFecha(fecha, barbero) {
     const [a, m, d] = fecha.split('-').map(Number);
     const dia = new Date(Date.UTC(a, m - 1, d));
     if (dia.toISOString().slice(0, 10) !== fecha) return 'Fecha inválida'; // 2026-02-31 y similares
-    if (!DIAS_ABIERTO.includes(dia.getUTCDay())) return 'Ese día está cerrado';
+    if (DIAS_SIN_TURNOS.includes(fecha) || !DIAS_ABIERTO.includes(dia.getUTCDay())) return 'Ese día está cerrado';
     const diasBarbero = BARBEROS_ONLINE[barbero]?.dias;
     if (diasBarbero && !diasBarbero.includes(dia.getUTCDay())) return 'Ese día no toma turnos online';
     const hoy = ahoraAR().fecha;

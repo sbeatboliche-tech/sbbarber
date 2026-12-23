@@ -239,6 +239,7 @@
         ];
         let precioPeloLargo = 22000;
         const DIAS_CERRADOS = [0, 1];   // domingo y lunes
+        const FERIADOS = ['2026-12-25', '2027-01-01'];   // los mismos de tienda/lib/turnos.js
         const NOMBRES_DIA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
         const diasDe = b => b.dias || [2, 3, 4, 5, 6];
         // "Martes a sábado", "Jueves a sábado", "Viernes y sábado"
@@ -363,6 +364,7 @@
                 if (dias && !dias.includes(f.getDay())) continue;
                 const d = f.getDate(), m = f.getMonth()+1;
                 const iso = f.getFullYear()+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+                if (FERIADOS.includes(iso)) continue;
                 const btn = document.createElement('button');
                 btn.className = 'date-item flex-shrink-0 bg-[#121212] border border-zinc-800 rounded-xl py-3 px-4 flex flex-col items-center justify-center min-w-[65px] transition-all duration-150';
                 btn.dataset.date = iso;
