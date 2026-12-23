@@ -11,6 +11,8 @@
 // bajaron de ~3,4 a 1 por día, todas las ventas atribuidas eran indirectas y el presupuesto se agotaba a las 9:27.
 // Se volvió a mano a $2.500 / 8x desde el panel: la API de Ads responde "User does not have permission to write"
 // (la app tiene Publicidad solo en lectura), así que `aplicar` no anda hasta darle escritura.
+// 23/12: el dueño pidió que no haya horas sin anuncios: ROAS objetivo 12x (el real venía en 13x; con 8x los $2.500 se iban
+// entre las 0 y las 4, ~$156 por clic), kit Original Level sumado a la campaña, $6.000 solo hasta el 24/12 a las 10 y después $3.000.
 // Se compara cuántos kits por día se venden desde ese día contra los 14 días anteriores; el día `evaluar`
 // avisa si conviene seguir o volver atrás, y el día `volver` recuerda dejarla como estaba.
 import { mlFetch, listarPublicaciones } from './ml.js';
@@ -38,11 +40,11 @@ const DIA = 864e5;
 const fechaAR = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 const masDias = (f, n) => fechaAR(new Date(Date.parse(f + 'T15:00:00Z') + n * DIA));
 const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DIA);
+const esLunesAR = (f) => new Date(f + 'T15:00:00Z').getUTCDay() === 1;
 const pesos = (n) => '$' + Math.round(n).toLocaleString('es-AR');
 
 // ¿Responde la API de Ads con este token? Si sí, métricas de las campañas de los últimos `dias` días.
-export async function estadoAds(dias = 7) {
-    const hasta = fechaAR();
+export async function estadoAds(dias = 7, hasta = fechaAR()) {
     const desde = masDias(hasta, -dias);
     try {
         const r = await mlFetch(`/advertising/${SITE}/advertisers/${ADVERTISER}/product_ads/campaigns/search?limit=50&date_from=${desde}&date_to=${hasta}&metrics=${METRICAS}`, v(2));
@@ -60,6 +62,49 @@ export async function actualizarCampania(id, cambios) {
     if (cambios.status) body.status = String(cambios.status);
     if (!Object.keys(body).length) throw new Error('Nada para cambiar');
     return mlFetch(`/advertising/${SITE}/product_ads/campaigns/${Number(id)}`, { method: 'PUT', body, ...v(2) });
+}
+
+// ---- Regla semanal del presupuesto (aprobada por el dueño el 23/12/2026) ----
+// Los lunes, solo la campaña PRUEBA.campaniaId, con los 7 días anteriores completos y si hace 7 días o más que nadie la
+// toca (ni a mano): de a $500, nunca más de $4.000 ni menos de $1.500. El ROAS para no perder con los kits es ~4,5x
+// (queda ~22-24% de lo cobrado), por eso sube recién con 10x y baja con menos de 6x.
+export const REGLA = { paso: 500, tope: 4000, piso: 1500, roasSube: 10, roasBaja: 6, usoMinimo: 0.85, diasQuieta: 7 };
+
+// Decide sin tocar nada. c = campaña de estadoAds; null si no corresponde cambiar.
+export function decidirPresupuesto(c, quietaDias) {
+    if (!c || c.estado !== 'active' || quietaDias < REGLA.diasQuieta) return null;
+    const pres = Number(c.presupuesto), gasto = Number(c.metricas?.cost), roas = Number(c.metricas?.roas);
+    if (!(pres > 0) || !(gasto > 0) || !Number.isFinite(roas)) return null;
+    const uso = gasto / (pres * 7);
+    if (roas >= REGLA.roasSube && uso >= REGLA.usoMinimo && pres < REGLA.tope) return { budget: Math.min(REGLA.tope, pres + REGLA.paso), roas, gasto };
+    if (roas < REGLA.roasBaja && pres > REGLA.piso) return { budget: Math.max(REGLA.piso, pres - REGLA.paso), roas, gasto };
+    return null;
+}
+
+// Cron diario: anota desde cuándo la campaña está igual y, los lunes, aplica la regla. Devuelve el aviso para mandar (o null).
+async function reglaSemanal(hoy, esLunes) {
+    const db = barberDb();
+    const ads = await estadoAds(6, masDias(hoy, -1));   // 7 días completos, sin contar hoy
+    const c = ads.autorizado && ads.campanias.find(x => Number(x.id) === PRUEBA.campaniaId);
+    if (!c) return null;
+    const ref = db.doc('ml_config/publicidad');
+    const visto = (await ref.get()).data()?.visto;
+    const igual = visto && visto.presupuesto === c.presupuesto && visto.roasObjetivo === c.roasObjetivo && visto.estado === c.estado;
+    if (!igual) {
+        await ref.set({ visto: { presupuesto: c.presupuesto ?? null, roasObjetivo: c.roasObjetivo ?? null, estado: c.estado ?? null, desde: hoy } }, { merge: true });
+        return null;
+    }
+    const d = esLunes && decidirPresupuesto(c, diasEntre(visto.desde, hoy));
+    if (!d) return null;
+    const sube = d.budget > c.presupuesto;
+    return {
+        tipo: 'presupuesto',
+        titulo: `${sube ? '📈' : '📉'} Publicidad: ${sube ? 'subir' : 'bajar'} a ${pesos(d.budget)} por día`,
+        cuerpo: `En 7 días gastó ${pesos(d.gasto)} y vendió ${d.roas.toFixed(1)} veces eso.`,
+        aplicar: { budget: d.budget },
+        hecho: `Ya la pasé de ${pesos(c.presupuesto)} a ${pesos(d.budget)}.`,
+        aMano: `ML no me deja cambiarla: en Publicidad, "${c.nombre}", poné ${pesos(d.budget)} de presupuesto diario (hoy ${pesos(c.presupuesto)}).`
+    };
 }
 
 // Ventas de ML por día desde `desde` (inclusive): órdenes totales y órdenes del kit publicitado.
@@ -136,8 +181,7 @@ export async function revisionPublicidad(hoy = fechaAR()) {
         avisos.push({ tipo: 'stock', titulo: `📦 Quedan ${stockKit} Kit X3 aftershave`, cuerpo: 'Con la publicidad subida se pueden terminar. Reponé aftershave o bajá la campaña.' });
     }
     // Lunes: resumen de la semana (lunes a domingo) contra la anterior.
-    const lunes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Argentina/Buenos_Aires', weekday: 'short' }).format(new Date(Date.parse(hoy + 'T15:00:00Z'))) === 'Mon';
-    if (lunes && !enPrueba) {
+    if (esLunesAR(hoy) && !enPrueba) {
         const sem = promedio(dias, masDias(hoy, -7), hoy);
         const ant = promedio(dias, masDias(hoy, -14), masDias(hoy, -7));
         avisos.push({ tipo: 'semanal', titulo: `📊 ML la semana pasada: ${sem.ordenes} ventas`, cuerpo: `La anterior: ${ant.ordenes}. Kits X3: ${sem.kits} (antes ${ant.kits}).` + (stockKit != null ? ` Stock kit: ${stockKit}.` : '') });
@@ -153,6 +197,8 @@ export async function revisionPublicidad(hoy = fechaAR()) {
 export async function revisarPublicidad(enviarPush) {
     const r = await revisionPublicidad();
     const db = barberDb();
+    try { const a = await reglaSemanal(r.hoy, esLunesAR(r.hoy)); if (a) r.avisos.push(a); }
+    catch (e) { console.error('publicidad regla:', e); }
     for (const a of r.avisos) {
         try { await db.doc(`ml_config/publicidad/avisos/${r.hoy}-${a.tipo}`).create({ ...a, creadoEn: new Date() }); }
         catch { continue; }   // ya se mandó hoy
@@ -161,10 +207,10 @@ export async function revisarPublicidad(enviarPush) {
             try {
                 if (!r.ads.autorizado) throw new Error(r.ads.error);
                 await actualizarCampania(PRUEBA.campaniaId, a.aplicar);
-                a.cuerpo = `${a.cuerpo} Ya volví "${PRUEBA.campania}" a ${PRUEBA.antes}.`.trim();
+                a.cuerpo = `${a.cuerpo} ${a.hecho || `Ya volví "${PRUEBA.campania}" a ${PRUEBA.antes}.`}`.trim();
             } catch (e) {
                 console.error('publicidad aplicar:', e);
-                a.cuerpo = `${a.cuerpo} No la pude cambiar sola: volvé "${PRUEBA.campania}" a ${PRUEBA.antes} en Publicidad de ML.`.trim();
+                a.cuerpo = `${a.cuerpo} ${a.aMano || `No la pude cambiar sola: volvé "${PRUEBA.campania}" a ${PRUEBA.antes} en Publicidad de ML.`}`.trim();
             }
             await db.doc(`ml_config/publicidad/avisos/${r.hoy}-${a.tipo}`).set({ cuerpo: a.cuerpo }, { merge: true }).catch(() => {});
         }

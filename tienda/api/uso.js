@@ -12,6 +12,7 @@ import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas 
 import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarPublicidad } from '../lib/mlAds.js';
+import { revisarCorteFlex } from '../lib/mlFlexCorte.js';
 import { subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { medirGasto, avisarGasto, revisarGasto, guardarLimite } from '../lib/gasto.js';
 
@@ -83,6 +84,9 @@ async function cronSuscripciones(req, res) {
     try {
         const r = await revisarTodas();
         console.log('cron suscripciones:', JSON.stringify(r));   // el detalle queda en los logs de Vercel, no en la respuesta
+        // Cambios programados del horario de corte de Flex (lib/mlFlexCorte.js). Va primero: es corto y tiene fecha.
+        try { const f = await revisarCorteFlex(enviarPush); if (f.length) console.log('cron corte flex:', JSON.stringify(f)); }
+        catch (e) { console.error('cron corte flex:', e); }
         // Ventas de ML de los últimos 3 días que no entraron (aviso de ML perdido): se registran igual aunque nadie abra la app
         try {
             const a = await auditarVentasML({ dias: 3, reparar: true, tiempoMax: 120000 });
