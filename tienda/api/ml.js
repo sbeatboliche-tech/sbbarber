@@ -236,12 +236,20 @@ export default async function handler(req, res) {
             case 'robot-precios': {
                 // (solo dueños) Robot de precios del catálogo (lib/mlRobotPrecios.js): GET = qué haría; POST aplicar=1 = lo hace ya.
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
-                if (req.query.diag && /^MLA\d+$/.test(req.query.diag) && /^MLA\d+$/.test(req.query.item || '')) {   // diagnóstico: lo que devuelve ML
-                    const [prod, ptw] = await Promise.all([
-                        mlFetch(`/products/${req.query.diag}`).then(p => ({ buy_box_winner: p.buy_box_winner, buy_box_winner_price_range: p.buy_box_winner_price_range })).catch(e => ({ error: e.message })),
-                        mlFetch(`/items/${req.query.item}/price_to_win?siteId=MLA&version=v2`).catch(e => ({ error: e.message }))
-                    ]);
-                    return res.json({ prod, ptw });
+                if (req.method === 'POST' && req.body?.items) {
+                    // Configurar items: {items: {MLA..: {max?, min?, excluir?, base?, anterior?, puesto?, subidoEl?}}} (null borra el campo)
+                    const { FieldValue } = await import('firebase-admin/firestore');
+                    const cambios = {};
+                    for (const [id, cfg] of Object.entries(req.body.items)) {
+                        if (!/^MLA\d+$/.test(id) || !cfg || typeof cfg !== 'object') continue;
+                        for (const k of ['max', 'min', 'base', 'anterior', 'puesto']) if (k in cfg) cambios[`items.${id}.${k}`] = cfg[k] === null ? FieldValue.delete() : Math.round(Number(cfg[k])) || FieldValue.delete();
+                        if ('excluir' in cfg) cambios[`items.${id}.excluir`] = cfg.excluir ? String(cfg.excluir).slice(0, 100) : FieldValue.delete();
+                        if ('subidoEl' in cfg) cambios[`items.${id}.subidoEl`] = /^\d{4}-\d{2}-\d{2}$/.test(cfg.subidoEl || '') ? cfg.subidoEl : FieldValue.delete();
+                    }
+                    const ref = barberDb().doc('ml_config/precios');
+                    await ref.set({ configuradoEn: new Date() }, { merge: true });
+                    if (Object.keys(cambios).length) await ref.update(cambios);
+                    return res.json({ ok: true, campos: Object.keys(cambios).length, items: (await ref.get()).data()?.items || {} });
                 }
                 return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
             }
