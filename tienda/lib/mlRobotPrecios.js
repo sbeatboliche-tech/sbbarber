@@ -6,8 +6,8 @@
 // del competidor cuando ganamos nosotros. Por eso sube de a pasos y aprende el techo:
 //  - Si ganamos el primer lugar: sube un PASO (4%, mínimo $200) por día hasta `max` del item (por defecto +15% sobre el
 //    precio con el que lo conoció el robot; los que aprobó el dueño tienen su `max`).
-//  - Si al día siguiente de una suba perdimos el primer lugar: vuelve al precio anterior y ese precio anterior queda
-//    como `max` (no vuelve a probar más arriba). El ganador no se elige solo por precio: envío, Full, reputación.
+//  - Si al día siguiente de una suba perdimos el primer lugar: vuelve al precio con el que ML dice que ganamos
+//    (price_to_win, si está entre el anterior y el actual) o al anterior, y ese precio queda como `max`. El ganador no se elige solo por precio: envío, Full, reputación.
 //  - Si el primer lugar lo tiene otra publicación nuestra del mismo catálogo, no se toca.
 //  - NUNCA baja por su cuenta. Solo baja hasta price_to_win si el dueño le puso un `min` a ese item
 //    (ml_config/precios.items.{itemId}.min) y sin pasarlo. El 23/12 el dueño pidió no bajar los after shave individuales
@@ -49,7 +49,7 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         if (it.excluir) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'excluido', motivo: it.excluir }); continue; }
         const c = await competencia(p.itemId);
         if (c.errores.length || !c.status) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'sin datos', errores: c.errores }); continue; }
-        const ganamos = c.status === 'winning' || c.ganadorItem === p.itemId;
+        const ganamos = c.status === 'winning';   // 'competing' con nosotros de ganador = ML ya avisa que otro está por pasarnos
         const ganaOtraNuestra = !ganamos && nuestras.has(c.ganadorItem);
         const base = it.base || p.precio;
         const max = it.max || redondear(base * MAX_DEFECTO);
@@ -57,7 +57,9 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         // 1) Subimos ayer (o antes) y perdimos el primer lugar: volver al precio anterior (y no probar más arriba).
         // Solo si el precio sigue siendo el que puso el robot (si el dueño lo cambió a mano, manda lo de él).
         if (!ganamos && !ganaOtraNuestra && it.anterior && it.subidoEl && it.subidoEl < hoy && p.precio === it.puesto && p.precio > it.anterior) {
-            plan.push({ ...fila, accion: 'volver', nuevo: it.anterior });
+            // Si ML dice a qué precio volvemos a ganar y es más que el anterior, ese (se pierde menos margen)
+            const ptw = redondear(Number(c.precioParaGanar) || 0);
+            plan.push({ ...fila, accion: 'volver', nuevo: ptw > it.anterior && ptw < p.precio ? ptw : it.anterior });
             continue;
         }
         // 2) Ganamos: un paso más arriba, sin pasar el tope. Si subió hoy, espera a mañana para ver si sigue ganando.
