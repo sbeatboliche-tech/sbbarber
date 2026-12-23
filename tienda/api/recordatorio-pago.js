@@ -1,10 +1,18 @@
 import nodemailer from 'nodemailer';
+import { getAdminDb, usuarioTienda, DUENOS_TIENDA } from '../lib/firebaseAdmin.js';
 import { orderLabel, emailShell, itemRows, esc } from '../lib/email.js';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
-    const { items, buyer, orderId, total, shipping } = req.body;
+    // Solo dueños, y con los datos del pedido guardado: sin esto cualquiera podía mandar mails desde la casilla de la barbería
+    const user = await usuarioTienda(req);
+    if (!user || !DUENOS_TIENDA.includes(user.email)) return res.status(403).json({ error: 'Solo los dueños' });
+    const orderId = String(req.body?.orderId || '');
+    if (!/^[\w-]{1,120}$/.test(orderId)) return res.status(400).json({ error: 'Pedido inválido' });
+    const snap = await getAdminDb().doc(`tienda_pedidos/${orderId}`).get().catch(() => null);
+    if (!snap?.exists) return res.status(404).json({ error: 'No se encontró el pedido' });
+    const { items, buyer, total, shipping } = snap.data();
     if (!buyer?.email) return res.status(400).json({ error: 'El pedido no tiene email de contacto' });
     const ship = shipping || { mode: 'pickup', address: '', cost: 0 };
 

@@ -856,7 +856,8 @@ function listenVisitas() {
 }
 function listenPedidos() {
     return db.collection('tienda_pedidos').orderBy('creadoEn', 'desc').limit(300).get().then(function(snap) {
-        allPedidos = snap.docs.map(function(d) { return Object.assign({}, d.data(), { id: d.id }); });
+        // El número va adentro de los onclick y el pedido lo puede crear cualquiera: solo los que tienen formato de número de pedido
+        allPedidos = snap.docs.filter(function(d) { return /^[\w-]{1,120}$/.test(d.id); }).map(function(d) { return Object.assign({}, d.data(), { id: d.id }); });
         renderPedidoList();
     }, function(err) {
         console.error('listenPedidos error:', err);
@@ -1154,10 +1155,12 @@ function aprobarPedido(pedidoId) {
 function enviarRecordatorioPago(pedidoId) {
     var p = allPedidos.find(function(x) { return x.id === pedidoId; });
     if (!p || !p.buyer || !p.buyer.email) { showToast('Este pedido no tiene email', false, 4000); return; }
-    fetch('/api/recordatorio-pago', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: p.items, buyer: p.buyer, orderId: p.id, total: p.total, shipping: p.shipping })
+    auth.currentUser.getIdToken().then(function(t) {
+        return fetch('/api/recordatorio-pago', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + t },
+            body: JSON.stringify({ orderId: p.id })
+        });
     })
         .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
         .then(function(res) {
@@ -1184,11 +1187,11 @@ function printLabel(pedidoId) {
                 '<div class="label-store">SB BARBER<small>ENVÍO A DOMICILIO</small></div>' +
             '</div>' +
             '<div class="label-body">' +
-                '<div class="label-row"><span class="label-key">Cliente</span>' + (b.name || '-') + '</div>' +
-                '<div class="label-row"><span class="label-key">Dirección</span>' + (s.address || '-') + '</div>' +
-                '<div class="label-row"><span class="label-key">Localidad</span>' + [s.city, s.provincia].filter(Boolean).join(', ') + (s.postalCode ? ' (CP ' + s.postalCode + ')' : '') + '</div>' +
-                '<div class="label-row"><span class="label-key">Teléfono</span>' + (b.phone || '-') + '</div>' +
-                '<div class="label-row"><span class="label-key">Contenido</span><span class="label-items">' + itemsTexto + '</span></div>' +
+                '<div class="label-row"><span class="label-key">Cliente</span>' + escA(b.name || '-') + '</div>' +
+                '<div class="label-row"><span class="label-key">Dirección</span>' + escA(s.address || '-') + '</div>' +
+                '<div class="label-row"><span class="label-key">Localidad</span>' + escA([s.city, s.provincia].filter(Boolean).join(', ')) + (s.postalCode ? ' (CP ' + escA(s.postalCode) + ')' : '') + '</div>' +
+                '<div class="label-row"><span class="label-key">Teléfono</span>' + escA(b.phone || '-') + '</div>' +
+                '<div class="label-row"><span class="label-key">Contenido</span><span class="label-items">' + escA(itemsTexto) + '</span></div>' +
             '</div>' +
             '<div class="label-order">' +
                 '<span>Pedido ' + p.id + '</span>' +
