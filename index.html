@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>SB Barber — Barbería en CABA y tienda de insumos de barbería</title>
+  <title>SB Barber — Barbería en CABA y tienda online de insumos de barbería</title>
   <meta name="description" content="SB Barber (SB Studio): barbería en Dávila 951, CABA. Pedí tu turno por WhatsApp. Tienda SB Barber: insumos y productos de barbería con envío a todo el país." />
   <link rel="canonical" href="https://sbbarber.com.ar/" />
   <meta name="google-site-verification" content="gTwVET5qvbg2oDoCRkgNRy2VIsST2mPexP6cVcpy30U" />
@@ -92,6 +92,7 @@
       transition: background .25s ease, color .25s ease, border-color .25s ease;
     }
     .btn-chico:hover { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .barra-btns { display: flex; gap: 8px; }
 
     /* Progreso de lectura (blanco liso, sin colores) */
     .poste {
@@ -313,7 +314,10 @@
 
   <header class="barra" id="barra">
     <a class="marca" href="#"><img class="sello sello-chico" src="assets/logo-sb-studio.png" alt="" width="30" height="30" />SB STUDIO</a>
-    <a class="btn-chico" href="https://wa.me/5491170583352?text=Hola!%20Quiero%20pedir%20un%20turno%20%F0%9F%92%88" target="_blank" rel="noopener">Turnos</a>
+    <div class="barra-btns">
+      <a class="btn-chico" href="https://tienda.sbbarber.com.ar/" title="SB BARBER Tienda Online">Tienda</a>
+      <a class="btn-chico" href="https://wa.me/5491170583352?text=Hola!%20Quiero%20pedir%20un%20turno%20%F0%9F%92%88" target="_blank" rel="noopener">Turnos</a>
+    </div>
     <div class="poste" id="poste"></div>
   </header>
 
@@ -374,7 +378,7 @@
       <div class="filas" style="margin-top:16px">
         <a class="fila aparece" style="--d:.15s" href="https://tienda.sbbarber.com.ar" target="_blank" rel="noopener">
           <span class="fila-icono" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18M16 10a4 4 0 0 1-8 0"/></svg></span>
-          <span class="fila-txt"><span class="fila-titulo">Tienda SB Barber</span><span class="fila-sub">Insumos de barbería · envío a todo el país</span></span>
+          <span class="fila-txt"><span class="fila-titulo">SB BARBER Tienda Online</span><span class="fila-sub">Insumos de barbería · envío a todo el país</span></span>
           <svg class="fila-flecha" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </a>
       </div>

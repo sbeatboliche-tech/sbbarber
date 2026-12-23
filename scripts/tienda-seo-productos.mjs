@@ -12,8 +12,8 @@ const items = lista.slice().sort((a, b) => a.name.localeCompare(b.name, 'es'))
     .map(p => `        <li><a href="/p/${encodeURIComponent(p.id)}">${esc(p.name)}</a></li>`).join('\n');
 const bloque = `<!-- SEO-PRODUCTOS -->
     <nav class="footer-productos" aria-label="Productos de la tienda">
-        <h2>Tienda SB Barber · Insumos de barbería</h2>
-        <p>Productos profesionales de barbería con envío a todo el país y retiro gratis en Dávila 951, CABA.</p>
+        <h2>SB BARBER · Tienda online de insumos de barbería</h2>
+        <p>Tienda online oficial de SB BARBER, la barbería de Dávila 951 en Parque Chacabuco (CABA). Vendemos los mismos productos que usamos en el local: pomadas, polvo texturizador, after shave, capas, alfombras, tijeras y navajas. Envío a todo el país, retiro gratis en el local y 10% off pagando por transferencia.</p>
         <ul>
 ${items}
         </ul>
