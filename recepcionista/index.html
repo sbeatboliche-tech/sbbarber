@@ -3495,8 +3495,10 @@ window.submitVenta = async () => {
     try {
         const hoy = new Date().toLocaleDateString('en-CA');
         const grupoVenta = `${Date.now()}`;
+        // Todo junto: si se corta internet en el medio no puede quedar la venta sin el descuento de stock (ni medio carrito)
+        const batch = writeBatch(db);
         for (const it of ventaCart) {
-            await addDoc(collection(db, PATH_VENTAS), {
+            batch.set(doc(collection(db, PATH_VENTAS)), {
                 producto: it.name,
                 productoId: it.id,
                 precio: it.precio,
@@ -3512,8 +3514,9 @@ window.submitVenta = async () => {
                 grupoVenta,
                 creadoEn: serverTimestamp()
             });
-            await updateDoc(doc(db, PATH_PRODUCTOS, it.id), { stock: increment(-it.cantidad) });
+            batch.update(doc(db, PATH_PRODUCTOS, it.id), { stock: increment(-it.cantidad) });
         }
+        await batch.commit();
         // Queda en la pantalla de venta (no se cierra) para poder cargar la siguiente: se vacía el carrito
         // y el botón confirma un momento. El método de pago se mantiene.
         ventaCart = [];

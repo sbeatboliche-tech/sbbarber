@@ -3561,8 +3561,10 @@ window.submitVenta = async () => {
         const hoy = new Date().toLocaleDateString('en-CA');
         const grupoVenta = `${Date.now()}`;
         const myName = BARBER_EMAIL_MAP[currentUser.email] || currentUser.email;
+        // Todo junto: si se corta internet en el medio no puede quedar la venta sin el descuento de stock (ni medio carrito)
+        const batch = writeBatch(db);
         for (const it of ventaCart) {
-            await addDoc(collection(db, PATH_VENTAS), {
+            batch.set(doc(collection(db, PATH_VENTAS)), {
                 producto: it.name,
                 productoId: it.id,
                 precio: it.precio,
@@ -3578,8 +3580,9 @@ window.submitVenta = async () => {
                 grupoVenta,
                 creadoEn: serverTimestamp()
             });
-            await updateDoc(doc(db, PATH_PRODUCTOS, it.id), { stock: increment(-it.cantidad) });
+            batch.update(doc(db, PATH_PRODUCTOS, it.id), { stock: increment(-it.cantidad) });
         }
+        await batch.commit();
         window.closeModals();
     } catch(e) { alert('Error al guardar'); }
     btn.disabled = false; btn.innerHTML = 'Registrar venta';
