@@ -286,40 +286,65 @@ export async function sincronizarStock(ids = null) {
     for (const p of todos) {
         for (const e of enlacesDe(p)) {
             if (!enlaceValido(e)) { invalidos.add(p.id); continue; }
-            (porItem[e.itemId] ||= []).push({ p, variationId: e.variationId, qty: Math.floor(qtyDe(p) / e.unidades) });
+            (porItem[e.itemId] ||= []).push({ p, variationId: e.variationId, unidades: e.unidades });
         }
     }
 
+    // Copia el stock a una publicación. Si en ML ya está ese número no se escribe: varias publicaciones del mismo
+    // producto comparten stock y ML copia el cambio a todas, así que reescribirlas solo gasta el límite de pedidos.
+    const copiarItem = async (itemId, filas) => {
+        // Un kit armado con varios productos (ej. Kit x3 = 1 celeste + 1 verde + 1 violeta) tiene una fila
+        // por producto: en ML va lo que alcanza para armarlo, o sea el mínimo.
+        const minimo = fs => Math.min(...fs.map(f => Math.floor(qtyDe(f.p) / f.unidades)));
+        const conVariante = filas.filter(f => f.variationId);
+        const ruta = `/items/${encodeURIComponent(itemId)}`;
+        // Se lee antes de escribir para dejar anotado qué va a quedar en ML (ver stockCambiadoEnML): así el aviso
+        // de "publicación modificada" que dispara este mismo PUT no se confunde con un cambio hecho a mano en ML.
+        const item = await mlFetch(`${ruta}?attributes=id,available_quantity,sold_quantity,variations,status`);
+        // Publicación finalizada o inactiva (ML no deja tocarle el stock): no vende, se saltea sin marcar error.
+        if (['closed', 'inactive'].includes(item.status)) return;
+        let destino, body, igual; // destino: [{ varId, available }] lo que va a quedar
+        if (conVariante.length) {
+            const variations = (item.variations || []).map(v => {
+                const fs = conVariante.filter(x => x.variationId === String(v.id));
+                return { id: v.id, available_quantity: fs.length ? minimo(fs) : v.available_quantity };
+            });
+            destino = variations.map(v => ({ varId: String(v.id), available: v.available_quantity }));
+            body = { variations };
+            igual = variations.every((v, i) => v.available_quantity === item.variations[i].available_quantity);
+        } else {
+            destino = [{ varId: null, available: minimo(filas) }];
+            body = { available_quantity: minimo(filas) };
+            igual = item.available_quantity === minimo(filas);
+        }
+        const antes = await anotarVisto(itemId, item, destino);
+        if (igual) return;
+        try { await mlFetch(ruta, { method: 'PUT', body }); }
+        catch (e) { await restaurarVisto(antes); throw e; }
+    };
+
+    // ML frena los cambios seguidos sobre un mismo stock compartido (local_rate_limited, 429) o los choca entre sí
+    // (409 conflict): se espera y se reintenta. Antes de reintentar se relee el stock, por si se vendió algo mientras tanto.
+    const pasajero = e => /rate.?limit|too many requests|conflict|\b(409|429)\b/i.test(String(e.message).replace(/\/items\/\w+/g, ''));
+    const ESPERAS = [1500, 4000, 8000];
+    let reintentos = 0; // tope por corrida, para no pasarse del tiempo de la función
     const errores = {}; // productoId → mensaje
     for (const [itemId, filas] of Object.entries(porItem)) {
-        try {
-            // Un kit armado con varios productos (ej. Kit x3 = 1 celeste + 1 verde + 1 violeta) tiene una fila
-            // por producto: en ML va lo que alcanza para armarlo, o sea el mínimo.
-            const minimo = fs => Math.min(...fs.map(f => f.qty));
-            const conVariante = filas.filter(f => f.variationId);
-            // Se lee antes de escribir para dejar anotado qué va a quedar en ML (ver stockCambiadoEnML): así el aviso
-            // de "publicación modificada" que dispara este mismo PUT no se confunde con un cambio hecho a mano en ML.
-            const item = await mlFetch(`/items/${encodeURIComponent(itemId)}?attributes=id,available_quantity,sold_quantity,variations,status`);
-            // Publicación finalizada o inactiva (ML no deja tocarle el stock): no vende, se saltea sin marcar error.
-            if (['closed', 'inactive'].includes(item.status)) continue;
-            let destino; // [{ varId, available }] lo que va a quedar
-            if (conVariante.length) {
-                const variations = (item.variations || []).map(v => {
-                    const fs = conVariante.filter(x => x.variationId === String(v.id));
-                    return { id: v.id, available_quantity: fs.length ? minimo(fs) : v.available_quantity };
-                });
-                destino = variations.map(v => ({ varId: String(v.id), available: v.available_quantity }));
-                const antes = await anotarVisto(itemId, item, destino);
-                try { await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { variations } }); }
-                catch (e) { await restaurarVisto(antes); throw e; }
-            } else {
-                destino = [{ varId: null, available: minimo(filas) }];
-                const antes = await anotarVisto(itemId, item, destino);
-                try { await mlFetch(`/items/${encodeURIComponent(itemId)}`, { method: 'PUT', body: { available_quantity: minimo(filas) } }); }
-                catch (e) { await restaurarVisto(antes); throw e; }
+        for (let intento = 0; ; intento++) {
+            try { await copiarItem(itemId, filas); break; }
+            catch (e) {
+                if (pasajero(e) && intento < ESPERAS.length && reintentos < 6) {
+                    reintentos++;
+                    await new Promise(r => setTimeout(r, ESPERAS[intento]));
+                    for (const p of new Set(filas.map(f => f.p))) {
+                        const s = await db.doc(`${PRODUCTOS}/${p.id}`).get();
+                        if (s.exists) p.stock = s.data().stock;
+                    }
+                    continue;
+                }
+                filas.forEach(f => { errores[f.p.id] = `${itemId}: ${String(e.message).slice(0, 250)}`; });
+                break;
             }
-        } catch (e) {
-            filas.forEach(f => { errores[f.p.id] = `${itemId}: ${String(e.message).slice(0, 250)}`; });
         }
     }
 
