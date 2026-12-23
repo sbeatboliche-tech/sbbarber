@@ -10,23 +10,34 @@ export default async function handler(req, res) {
     const { type, data } = req.body || {};
     if (type !== 'payment' || !data?.id) return res.status(200).end();
 
+    let fallo = false, mandando = false, marca = null;
     try {
         const payRes = await fetch(`https://api.mercadopago.com/v1/payments/${data.id}`, {
             headers: { 'Authorization': `Bearer ${process.env.MP_ACCESS_TOKEN}` }
         });
+        if (payRes.status === 404) return res.status(200).end();   // aviso de prueba o de otra cuenta
+        if (!payRes.ok) throw new Error(`MercadoPago ${payRes.status}`);
         const payment = await payRes.json();
         if (payment.status !== 'approved') return res.status(200).end();
 
-        const prefRes = await fetch(`https://api.mercadopago.com/checkout/preferences/${payment.preference_id}`, {
-            headers: { 'Authorization': `Bearer ${process.env.MP_ACCESS_TOKEN}` }
-        });
-        const pref = await prefRes.json();
-        const meta = pref.metadata || {};
+        // Débito mensual de la app a otras barberías (lib/suscripciones.js): no es una venta de la tienda
+        if (payment.operation_type === 'recurring_payment') return res.status(200).end();
+
+        // Datos del pedido: los de la preferencia que armó checkout.js. MP no siempre informa preference_id en el pago, pero
+        // copia en él los mismos metadata e items.
+        let pref = {};
+        if (payment.preference_id) {
+            const prefRes = await fetch(`https://api.mercadopago.com/checkout/preferences/${payment.preference_id}`, {
+                headers: { 'Authorization': `Bearer ${process.env.MP_ACCESS_TOKEN}` }
+            });
+            if (prefRes.ok) pref = await prefRes.json();
+        }
+        const meta = { ...(payment.metadata || {}), ...(pref.metadata || {}) };
+        const itemsMP = pref.items?.length ? pref.items : (payment.additional_info?.items || []);
 
         const buyerName = meta.buyer_name || payment.payer?.first_name || 'Cliente';
         const buyerEmail = meta.buyer_email || payment.payer?.email;
-        const lineItems = (pref.items || []).map(i => ({ name: i.title, quantity: i.quantity, price: i.unit_price }));
-        const itemsSummary = meta.items_summary || lineItems.map(i => `${i.quantity}x ${i.name}`).join(', ') || '';
+        const lineItems = itemsMP.map(i => ({ name: i.title, quantity: Number(i.quantity) || 1, price: Number(i.unit_price) || 0 }));
         const total = Number(meta.total || payment.transaction_amount || 0);
         const orderId = payment.external_reference || String(data.id);
         const shipping = { mode: meta.shipping_mode || 'pickup', address: meta.shipping_address || '', cost: Number(meta.shipping_cost || 0) };
@@ -36,9 +47,18 @@ export default async function handler(req, res) {
         // listo para enviar/retirar — solo la redirección a MP no significa que se pagó.
         // Las reglas de Firestore no dejan marcar "aprobado" sin auth (a propósito, para que
         // nadie se auto-apruebe un pedido) — por eso esto usa la cuenta de servicio.
+        // MP manda varios avisos por pago: mailPago evita repetir los mails.
+        let yaAvisado = false;
         try {
-            await getAdminDb().doc(`tienda_pedidos/${orderId}`).set({ aprobado: true, status: 'pagado' }, { merge: true });
+            const db = getAdminDb(), ref = db.doc(`tienda_pedidos/${orderId}`);
+            yaAvisado = await db.runTransaction(async tx => {
+                const antes = (await tx.get(ref)).data();
+                tx.set(ref, { aprobado: true, status: 'pagado', mailPago: String(payment.id) }, { merge: true });
+                return antes?.mailPago === String(payment.id);
+            });
+            marca = ref;
         } catch (e) {
+            fallo = true;
             console.error('No se pudo marcar el pedido como pagado en Firestore:', e);
         }
 
@@ -47,12 +67,15 @@ export default async function handler(req, res) {
         try {
             let variantes = [];
             try { variantes = JSON.parse(meta.stock_items || '[]'); } catch {}
-            const items = (pref.items || []).map((it, k) => ({ id: it.id, cantidad: it.quantity, variante: variantes[k]?.id === it.id ? variantes[k].v : '' }));
+            const items = itemsMP.map((it, k) => ({ id: it.id, cantidad: Number(it.quantity) || 0, variante: variantes[k]?.id === it.id ? variantes[k].v : '' }));
             await descontarVentaTienda(`mp-${payment.id}`, orderId, items);
         } catch (e) {
+            fallo = true;
             console.error('No se pudo descontar el stock de la venta de la tienda:', orderId, e);
         }
 
+        if (yaAvisado) return res.status(fallo ? 500 : 200).end();
+        mandando = true;
         const transporter = nodemailer.createTransport({
             service: 'gmail',
             auth: { user: 'sbbaarber@gmail.com', pass: process.env.GMAIL_APP_PASSWORD }
@@ -65,7 +88,8 @@ export default async function handler(req, res) {
             html: sellerHtml(buyerName, buyerEmail, lineItems, total, orderId, shipping)
         });
 
-        if (buyerEmail) {
+        mandando = false;   // el aviso a la barbería salió: si falla el del comprador no se repite todo
+        if (buyerEmail && marca) {
             await transporter.sendMail({
                 from: '"SB Barber Tienda" <sbbaarber@gmail.com>',
                 to: buyerEmail,
@@ -75,8 +99,11 @@ export default async function handler(req, res) {
         }
     } catch (e) {
         console.error('Webhook error:', e);
+        if (mandando) { fallo = true; await marca?.update({ mailPago: null }).catch(() => {}); }
+        else if (!marca) fallo = true;
     }
-    res.status(200).end();
+    // Con 500 MercadoPago vuelve a avisar más tarde (todo lo de arriba se puede repetir sin duplicar)
+    res.status(fallo ? 500 : 200).end();
 }
 
 function sellerHtml(name, email, items, total, orderId, shipping) {

@@ -40,8 +40,8 @@ service cloud.firestore {
     match /tienda_config/{d}           { allow read: if true; allow write: if esDueno(); }
     match /menu_bebidas/{d}            { allow read: if true; allow write: if esDueno(); }
 
-    // Pedidos: el comprador (sin login) necesita poder crear/actualizar su propio pedido
-    // al pagar, pero no puede aprobarlo/marcarlo enviado o retirado — eso es solo admin
+    // Pedidos: se pueden crear sin login (respaldo del servidor si falla la cuenta de servicio),
+    // pero no aprobarlo/marcarlo enviado o retirado — eso es solo admin
     // (ni al crearlo ni después).
     match /tienda_pedidos/{d} {
       allow read: if esDueno();
@@ -50,11 +50,8 @@ service cloud.firestore {
         (!('enviado' in request.resource.data) || request.resource.data.enviado == false) &&
         (!('retirado' in request.resource.data) || request.resource.data.retirado == false)
       );
-      allow update: if esDueno() || (
-        (!('aprobado' in request.resource.data) || request.resource.data.aprobado == resource.data.aprobado) &&
-        (!('enviado' in request.resource.data) || request.resource.data.enviado == resource.data.enviado) &&
-        (!('retirado' in request.resource.data) || request.resource.data.retirado == resource.data.retirado)
-      );
+      // Los pedidos los crea y numera el servidor (tienda/lib/pedidos.js): nadie de afuera puede tocar uno que ya existe
+      allow update: if esDueno();
       allow delete: if esDueno();
     }
 

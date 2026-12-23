@@ -1990,8 +1990,6 @@ async function submitCheckout() {
     btn.disabled=true;
     btn.innerHTML='<div class="spinner"></div>';
 
-    const orderNum = typeof window.getNextOrderNumber === 'function' ? await window.getNextOrderNumber() : Date.now();
-    const orderId='SBB-'+orderNum;
     const buyer={name,email,phone};
     const postalCode = shippingMode==='delivery' ? (document.getElementById('buyer-postal').value.trim()||null) : null;
     const hop=shippingMode==='hop'?datosHop():null;
@@ -2002,28 +2000,20 @@ async function submitCheckout() {
 
     try {
         if(activeTab==='mp') {
-            const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,orderId,shipping})});
+            const res=await fetch('/api/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,shipping})});
             const data=await res.json();
             if(!res.ok||!data.init_point) throw new Error(data.error||'Error al procesar el pago');
-            // El total, el envío y los precios de cada item salen del servidor (lib/precioTienda.js), no de lo que calculó este navegador:
-            // el servidor ya guardó el pedido y este saveOrder lo pisa, así que tiene que guardar lo mismo
-            const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
-            if (data.envio != null) shipping.cost = Number(data.envio);
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items:Array.isArray(data.items)?data.items:items,total:totalReal,status:'pendiente_pago',metodoPago:'mercadopago'});
+            // El pedido (número, precios, envío y total) lo arma y lo guarda el servidor: lib/pedidos.js
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             window.location.href=data.init_point;
         } else {
-            const base=getTotal();
-            const discountAmt=montoDescuento();
-            const res=await fetch('/api/notify-transfer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,orderId,total:getFinalTotal(),discount:discountAmt,shipping})});
+            const res=await fetch('/api/notify-transfer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items,buyer,shipping})});
             const data=await res.json().catch(()=>({}));
             if(!res.ok) throw new Error(data.error||'Error al confirmar el pedido');
             const totalReal = Number(data.total) > 0 ? Number(data.total) : getFinalTotal();
-            if (data.envio != null) shipping.cost = Number(data.envio);
-            if (typeof window.saveOrder === 'function') await window.saveOrder(orderId,{buyer,shipping,items:Array.isArray(data.items)?data.items:items,total:totalReal,discount:data.descuento!=null?Number(data.descuento):discountAmt,status:'pendiente_transferencia',metodoPago:'transferencia'});
             if (typeof window._markCompletedOrder === 'function') window._markCompletedOrder();
             cart=[];saveCart();updateCartUI();
-            window.location.href=`/gracias.html?order=${orderId}&status=transfer&shipping=${shippingMode}&total=${totalReal}`;
+            window.location.href=`/gracias.html?order=${encodeURIComponent(data.orderId||'')}&status=transfer&shipping=${shippingMode}&total=${totalReal}`;
         }
     } catch(err) {
         errEl.textContent=err.message||'Hubo un error. Intentá de nuevo.';
@@ -2300,7 +2290,7 @@ function scrollTop() { window.scrollTo({ top: 0, behavior: 'smooth' }); }
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, setDoc, runTransaction, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, doc, setDoc, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyDUtDcLaDXddPWxA0OGqb1TDES-QbvTXCE",
@@ -2322,36 +2312,6 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 let adminUser = null;
 let adminTab = 'productos';
-
-// ── Numeración de pedidos secuencial (arranca en 2342) ──
-async function getNextOrderNumber() {
-    const counterRef = doc(db, 'tienda_config', 'orderCounter');
-    try {
-        return await runTransaction(db, async (tx) => {
-            const snap = await tx.get(counterRef);
-            const current = (snap.exists() && typeof snap.data().next === 'number') ? snap.data().next : 2342;
-            tx.set(counterRef, { next: current + 1 }, { merge: true });
-            return current;
-        });
-    } catch (e) {
-        console.error('[tienda] Error generando número de pedido:', e);
-        return 2342 + Math.floor(Date.now() / 1000) % 1000; // fallback improbable, evita romper el checkout
-    }
-}
-window.getNextOrderNumber = getNextOrderNumber;
-
-// ── Persistir pedido (para etiquetas de envío en el admin) ──
-async function saveOrder(orderId, data) {
-    try {
-        await setDoc(doc(db, 'tienda_pedidos', orderId), {
-            ...data,
-            creadoEn: serverTimestamp()
-        });
-    } catch (e) {
-        console.error('[tienda] Error guardando pedido:', e);
-    }
-}
-window.saveOrder = saveOrder;
 
 // ── Tracking de visitas: IP única, provincia, de dónde vino y hasta qué paso llegó ──
 // Embudo del admin (Estadísticas): vio un producto → agregó al carrito → checkout → pedido. Cada paso

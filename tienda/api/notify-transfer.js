@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { writeFirestoreDoc } from '../lib/firestore.js';
+import { crearPedido } from '../lib/pedidos.js';
 import { orderLabel, emailShell, itemRows, esc } from '../lib/email.js';
 import { getAdminDb, usuarioTienda, DUENOS_TIENDA } from '../lib/firebaseAdmin.js';
 import { descontarVentaTienda } from '../lib/stockTienda.js';
@@ -27,8 +27,8 @@ export default async function handler(req, res) {
         catch (e) { console.error('transferencia aprobada:', e); return res.status(500).json({ error: 'No se pudo descontar el stock' }); }
     }
 
-    const { items: itemsCliente, buyer, orderId, shipping } = req.body || {};
-    if (!buyer?.name || !/^[\w-]{1,80}$/.test(String(orderId || ''))) return res.status(400).json({ error: 'Faltan datos' });
+    const { items: itemsCliente, buyer, orderId: idCliente, shipping } = req.body || {};
+    if (!buyer?.name || (idCliente && !/^[\w-]{1,80}$/.test(String(idCliente)))) return res.status(400).json({ error: 'Faltan datos' });
     // Precio, descuento, envío y total los calcula el servidor (lib/precioTienda.js): el mail con "Total a recibir"
     // y el monto que se le pide al comprador no pueden salir de lo que mande el navegador.
     let pedido;
@@ -38,18 +38,15 @@ export default async function handler(req, res) {
     const total = pedido.total, discount = pedido.descuento;
     const ship = { ...(shipping || { mode: 'pickup', address: '' }), cost: pedido.envio };
 
-    // Registrar el pedido acá (servidor) además de en el navegador del comprador: si el
-    // guardado del cliente falla (red, bloqueador de contenido), el pedido igual queda
-    // registrado porque este write no depende de que el comprador siga en la página.
-    await writeFirestoreDoc(`tienda_pedidos/${orderId}`, {
+    // El pedido se registra y se numera acá, en el servidor (lib/pedidos.js)
+    const orderId = await crearPedido(idCliente ? String(idCliente) : null, {
         buyer,
         shipping: ship,
         items,
         total,
         discount: discount || 0,
         status: 'pendiente_transferencia',
-        metodoPago: 'transferencia',
-        creadoEn: new Date()
+        metodoPago: 'transferencia'
     });
 
     try {
@@ -74,7 +71,7 @@ export default async function handler(req, res) {
             });
         }
 
-        res.status(200).json({ ok: true, total, descuento: discount, envio: pedido.envio, items });
+        res.status(200).json({ ok: true, orderId, total, descuento: discount, envio: pedido.envio, items });
     } catch (e) {
         console.error(e);
         res.status(500).json({ error: 'Error al enviar notificación' });
