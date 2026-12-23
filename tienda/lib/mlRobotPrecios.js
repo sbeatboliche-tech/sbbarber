@@ -58,7 +58,8 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         const max = it.max || redondear(base * MAX_DEFECTO);
         const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, rival: c.rival, competidores: c.competidores, max, min: it.min ?? null, ...(c.errores.length ? { errores: c.errores } : {}) };
         // 1) Subimos ayer (o antes) y perdimos el primer lugar: volver al precio anterior.
-        if (!ganamos && it.anterior && it.subidoEl && it.subidoEl < hoy && p.precio > it.anterior) {
+        // Solo si el precio sigue siendo el que puso el robot (si el dueño lo cambió a mano, manda lo de él).
+        if (!ganamos && it.anterior && it.subidoEl && it.subidoEl < hoy && p.precio === it.puesto && p.precio > it.anterior) {
             plan.push({ ...fila, accion: 'volver', nuevo: it.anterior });
             continue;
         }
@@ -84,8 +85,8 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         if (['subir', 'bajar', 'volver'].includes(f.accion)) {
             try {
                 await cambiarPrecio(f.itemId, f.nuevo);
-                if (f.accion === 'volver') { delete it.anterior; delete it.subidoEl; }
-                else { it.anterior = f.precio; it.subidoEl = hoy; }
+                if (f.accion === 'volver') { delete it.anterior; delete it.subidoEl; delete it.puesto; }
+                else { it.anterior = f.precio; it.subidoEl = hoy; it.puesto = f.nuevo; }
                 cambios.push({ ...f, ok: true });
                 await db.doc(`${CONFIG}/cambios/${hoy}-${f.itemId}`).set({ ...f, fecha: hoy, creadoEn: new Date() }).catch(() => {});
             } catch (e) {
@@ -96,7 +97,10 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         }
         nuevosItems[f.itemId] = it;
     }
-    await ref.set({ items: nuevosItems, ultimaRevision: new Date(), ultimoResumen: resumen(cambios) }, { merge: true });
+    // Cada item se reemplaza entero (update por campo): con set+merge los campos borrados (anterior, subidoEl) quedaban.
+    await ref.set({ ultimaRevision: new Date(), ultimoResumen: resumen(cambios) }, { merge: true });
+    const porItem = Object.fromEntries(Object.entries(nuevosItems).map(([id, it]) => [`items.${id}`, it]));
+    if (Object.keys(porItem).length) await ref.update(porItem);
     return { aplicado: true, plan, cambios };
 }
 
