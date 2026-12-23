@@ -27,6 +27,8 @@ import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
 import { revisionPublicidad, actualizarCampania } from '../lib/mlAds.js';
+import { revisarPrecios } from '../lib/mlRobotPrecios.js';
+import { revisarStock } from '../lib/stockAviso.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -231,6 +233,15 @@ export default async function handler(req, res) {
                 const { id, ...cambios } = req.body || {};
                 return res.json(await actualizarCampania(id, cambios));
             }
+            case 'robot-precios': {
+                // (solo dueños) Robot de precios del catálogo (lib/mlRobotPrecios.js): GET = qué haría; POST aplicar=1 = lo hace ya.
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
+            }
+            case 'stock-aviso':
+                // (solo dueños) Productos que se quedan sin stock al ritmo de venta actual (lib/stockAviso.js)
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json({ alertas: await revisarStock() });
             case 'ads': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await revisionPublicidad(/^\d{4}-\d\d-\d\d$/.test(req.query.hoy || '') ? req.query.hoy : undefined));

@@ -12,6 +12,8 @@ import { consultarSuscripcion, iniciarPago, configurarSuscripcion, revisarTodas 
 import { analisisMensual, analisisSemanal } from '../lib/convenio.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarPublicidad } from '../lib/mlAds.js';
+import { cronPrecios } from '../lib/mlRobotPrecios.js';
+import { cronStock } from '../lib/stockAviso.js';
 import { revisarCorteFlex } from '../lib/mlFlexCorte.js';
 import { subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { medirGasto, avisarGasto, revisarGasto, guardarLimite } from '../lib/gasto.js';
@@ -104,6 +106,14 @@ async function cronSuscripciones(req, res) {
             const p = await revisarPublicidad(enviarPush);
             console.log('cron publicidad:', p.avisos.map(a => a.tipo).join(',') || 'sin avisos', '| ads API:', p.ads.autorizado ? 'ok' : p.ads.error);
         } catch (e) { console.error('cron publicidad:', e); }
+        // Robot de precios del catálogo de ML: sube donde ganamos con margen, vuelve atrás si perdimos (lib/mlRobotPrecios.js)
+        try {
+            const pr = await cronPrecios(enviarPush);
+            console.log('cron precios ML:', pr.yaCorrio ? 'ya corrió hoy' : (pr.cambios || []).map(c => `${c.accion} ${c.itemId} ${c.precio}->${c.nuevo}${c.ok ? '' : ' ERROR ' + c.error}`).join(' | ') || 'sin cambios');
+        } catch (e) { console.error('cron precios ML:', e); }
+        // Stock de los que más se venden: aviso antes de quedarse sin (lib/stockAviso.js)
+        try { const st = await cronStock(enviarPush); console.log('cron stock:', st.alertas.length, 'en alerta,', st.avisadas, 'avisadas'); }
+        catch (e) { console.error('cron stock:', e); }
         // Del 2 al 7 de cada mes: cierre (análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
         // si el mes quedó incompleto, lo reintenta al día siguiente). Ver lib/convenio.js.
         const diaAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit' }).format(new Date()));
