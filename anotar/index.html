@@ -2954,10 +2954,13 @@ document.getElementById('add-form').addEventListener('submit', async e=>{
         const cutData={barber,service:serviceName,price:servicePrice,clientName,clienteId,userEmail:currentUser.email,metodoPago:cutMetodoPago,createdAt:serverTimestamp()};
         if(cutMetodoPago==='mixto'){ cutData.montoEfectivo=montoEfectivo; cutData.montoTransferencia=montoTransferencia; }
         if(document.getElementById('cut-invitado').checked) cutData.afectaCaja=false;   // lo regala SB: cuenta para el barbero, no entra plata
-        await addDoc(collection(db,PATH_MAIN),cutData);
+        // Corte y propina juntos: si se corta internet en el medio no se pierde la propina
+        const batch = writeBatch(db);
+        batch.set(doc(collection(db,PATH_MAIN)),cutData);
         if(propinaMonto>0){
-            await addDoc(collection(db,PATH_PROPINAS),{barbero:barber,userEmail:currentUser.email,monto:propinaMonto,descripcion:`Propina corte${clientName?' — '+clientName:''}`,origen:'corte',metodoPago:cutMetodoPago==='transferencia'?'transferencia':'efectivo',...(propinaAfectaCaja?{}:{afectaCaja:false}),fecha:hoy,estado:'confirmado',creadoEn:serverTimestamp()});
+            batch.set(doc(collection(db,PATH_PROPINAS)),{barbero:barber,userEmail:currentUser.email,monto:propinaMonto,descripcion:`Propina corte${clientName?' — '+clientName:''}`,origen:'corte',metodoPago:cutMetodoPago==='transferencia'?'transferencia':'efectivo',...(propinaAfectaCaja?{}:{afectaCaja:false}),fecha:hoy,estado:'confirmado',creadoEn:serverTimestamp()});
         }
+        await batch.commit();
         try{ localStorage.setItem(ULTIMO_BARBERO_CORTE, barber); }catch{}
         window.closeModals();
         document.getElementById('add-form').reset();

@@ -2558,9 +2558,11 @@ document.getElementById('add-cut-form').addEventListener('submit', async e => {
         };
         if (metodoPago === 'mixto') { cutData.montoEfectivo = montoEfectivo; cutData.montoTransferencia = montoTransferencia; }
         if (!corteAfectaCaja) cutData.afectaCaja = false;   // lo regala SB: cuenta para el barbero, no entra plata
-        await addDoc(collection(db, PATH_CUTS), cutData);
+        // Corte y propina juntos: si se corta internet en el medio no se pierde la propina
+        const batch = writeBatch(db);
+        batch.set(doc(collection(db, PATH_CUTS)), cutData);
         if (propinaAmt > 0) {
-            await addDoc(collection(db, ruta('propinas')), {
+            batch.set(doc(collection(db, ruta('propinas'))), {
                 barbero: barber, monto: propinaAmt, fecha: hoy,
                 estado: 'pendiente',
                 descripcion: clientName ? `Propina de ${clientName}` : 'Propina de cliente',
@@ -2569,6 +2571,7 @@ document.getElementById('add-cut-form').addEventListener('submit', async e => {
                 userEmail: currentUser.email, creadoEn: serverTimestamp()
             });
         }
+        await batch.commit();
         try { localStorage.setItem(ULTIMO_BARBERO_CORTE, barber); } catch {}
         closeModals();
         document.getElementById('add-cut-form').reset();
@@ -4287,12 +4290,14 @@ document.getElementById('producto-movement-form').addEventListener('submit', asy
     try {
         const { productoId, productoName, tipo } = currentProductoMovement;
         const delta = tipo === 'entrada' ? qty : -qty;
-        await updateDoc(doc(db, PATH_PRODUCTOS, productoId), { stock: increment(delta) });
+        // Stock y registro juntos (si se corta internet no queda uno sin el otro)
+        const batch = writeBatch(db);
+        batch.update(doc(db, PATH_PRODUCTOS, productoId), { stock: increment(delta) });
         const hoy = new Date().toLocaleDateString('en-CA');
         if (tipo === 'salida' && salidaTipo === 'venta') {
             const prod = PRODUCTOS_BARBER.find(p => p.id === productoId);
-            await addDoc(collection(db, PATH_VENTAS), {
-                producto: productoName,
+            batch.set(doc(collection(db, PATH_VENTAS)), {
+                producto: productoName, productoId, tipo: 'producto', canal: 'local',
                 precio: prod?.precio || 0,
                 cantidad: qty,
                 total: (prod?.precio || 0) * qty,
@@ -4303,7 +4308,7 @@ document.getElementById('producto-movement-form').addEventListener('submit', asy
                 creadoEn: serverTimestamp()
             });
         } else {
-            await addDoc(collection(db, ruta('productos_movimientos')), {
+            batch.set(doc(collection(db, ruta('productos_movimientos'))), {
                 productoId, producto: productoName, tipo,
                 ...(tipo === 'salida' ? { salidaTipo } : {}),
                 cantidad: qty, motivo: motivo || null,
@@ -4312,7 +4317,7 @@ document.getElementById('producto-movement-form').addEventListener('submit', asy
             });
             if (tipo === 'salida' && salidaTipo === 'perdido') {
                 const prod = PRODUCTOS_BARBER.find(p => p.id === productoId);
-                await addDoc(collection(db, PATH_PERDIDOS), {
+                batch.set(doc(collection(db, PATH_PERDIDOS)), {
                     tipo: 'producto', itemId: productoId, producto: productoName,
                     precio: prod?.precio || 0, cantidad: qty, motivo: motivo || null,
                     userEmail: currentUser.email, fecha: hoy, creadoEn: serverTimestamp()
@@ -4320,6 +4325,7 @@ document.getElementById('producto-movement-form').addEventListener('submit', asy
                 _perdidosSemana = null; // que el cierre semanal lo vuelva a pedir
             }
         }
+        await batch.commit();
         closeModals();
     } catch { alert('Error al guardar'); }
     btn.disabled = false;
