@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>SB BARBER — Anotar</title>
     <script src="../assets/gorro-navidad.js"></script>
+    <script src="../assets/actualizar.js" defer></script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="apple-touch-icon" href="https://i.imgur.com/PzcD4W2.jpeg">
@@ -1617,6 +1618,9 @@ function renderHistoryBarber(barberName) {
         </div>`;
     }).join('');
 }
+// Texto cargado por una persona: escapado para HTML, y para ir adentro de onclick="fn('...')" (un apóstrofo rompía el botón)
+function escTxt(v) { return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
+function escJs(v) { return escTxt(String(v ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, ' ')); }
 // "Propina corte — Juan" / "Propina de Juan" / "Propina de cliente" → "Propina de Juan" / "Propina de un cliente"
 function propinaTexto(p) {
     const d=String(p.descripcion||'').trim();
@@ -1641,11 +1645,11 @@ function renderHistoryAdmin() {
         const ei=item.estado==='confirmado'?'✓':'✗';
         const u=TIPO_UI[item.tipo];
         const barberCls=bt?bt.text:'text-gray-200';
-        const desc=item.descripcion?`<span class="text-gray-500"> · ${item.descripcion}</span>`:'';
+        const desc=item.descripcion?`<span class="text-gray-500"> · ${escTxt(item.descripcion)}</span>`:'';
         const metodoIco=item.tipo==='retiro'?(item.metodoPago==='transferencia'?' 📲':' 💵'):'';
         const lbl=`${tipoChip(item.tipo)}${metodoIco}<span class="${barberCls} font-bold">${item.barbero}</span>${desc}`;
         const f=item.creadoEn?item.creadoEn.toDate().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit'}):'';
-        const notaBtn=item.tipo==='retiro'?`<button onclick="window.openRetiroNota('${item.id}','${item.descripcion||''}',${item.monto},'${item.barbero}')" class="text-gray-600 hover:text-violet-400 transition ml-1" title="Agregar nota"><i class="fas fa-pencil-alt text-[10px]"></i></button>`:'';
+        const notaBtn=item.tipo==='retiro'?`<button onclick="window.openRetiroNota('${item.id}','${escJs(item.descripcion)}',${item.monto},'${item.barbero}')" class="text-gray-600 hover:text-violet-400 transition ml-1" title="Agregar nota"><i class="fas fa-pencil-alt text-[10px]"></i></button>`:'';
         const delBtn=item.tipo==='retiro'?`<button onclick="window.deleteRetiro('${item.id}')" class="text-gray-700 hover:text-red-400 transition" title="Eliminar retiro"><i class="fas fa-trash text-[10px]"></i></button>`:`<button onclick="window.deletePropina('${item.id}')" class="text-gray-700 hover:text-red-400 transition" title="Eliminar propina"><i class="fas fa-trash text-[10px]"></i></button>`;
         return `<div class="flex items-center justify-between gap-3 bg-black/30 p-3 rounded-xl border border-white/5 border-l-4 ${u.barra}">
             <div class="min-w-0 flex-1"><div class="text-xs flex items-center flex-wrap gap-1.5">${lbl}${notaBtn}</div><div class="text-[10px] text-gray-500 mt-1">${f}</div></div>
@@ -1714,7 +1718,7 @@ function renderPendingPanel() {
             ${pending.map(item=>{
                 const path=item.tipo==='retiro'?PATH_RETIROS:PATH_PROPINAS;
                 const metodoIco=item.tipo==='retiro'?(item.metodoPago==='transferencia'?' 📲':' 💵'):'';
-                const lbl=item.tipo==='retiro'?`Retiro${metodoIco} · ${item.barbero}`:`Propina · ${item.barbero}${item.descripcion?' · '+item.descripcion:''}`;
+                const lbl=item.tipo==='retiro'?`Retiro${metodoIco} · ${item.barbero}`:`Propina · ${item.barbero}${item.descripcion?' · '+escTxt(item.descripcion):''}`;
                 const f=item.creadoEn?item.creadoEn.toDate().toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
                 const icoBg=item.tipo==='retiro'?'bg-violet-600/20 text-violet-400':'bg-yellow-600/20 text-yellow-400';
                 const ico=item.tipo==='retiro'?'fa-money-bill-wave':'fa-hand-holding-usd';
@@ -1774,10 +1778,10 @@ function renderBarberDetail(name) {
             const ec = item.estado==='confirmado' ? 'text-emerald-400' : item.estado==='rechazado' ? 'text-red-400' : 'text-yellow-400';
             const ei = item.estado==='confirmado' ? '✓' : item.estado==='rechazado' ? '✗' : '⏳';
             const bdr = item.tipo==='retiro' ? 'border-violet-500/20' : 'border-yellow-500/20';
-            const desc = item.descripcion ? ` · <span class="text-gray-500 font-normal">${item.descripcion}</span>` : '';
+            const desc = item.descripcion ? ` · <span class="text-gray-500 font-normal">${escTxt(item.descripcion)}</span>` : '';
             const metodoIco = item.tipo==='retiro' ? (item.metodoPago==='transferencia' ? ' 📲' : ' 💵') : '';
-            const lbl = item.tipo==='retiro' ? `Retiro${metodoIco}${desc}` : `Propina${item.descripcion?' · '+item.descripcion:''}`;
-            const notaBtn = item.tipo==='retiro' ? `<button onclick="window.openRetiroNota('${item.id}','${(item.descripcion||'').replace(/'/g,"\\'")}',${item.monto},'${name}')" class="ml-1 text-gray-600 hover:text-violet-400 transition" title="Agregar nota"><i class="fas fa-pencil-alt text-[10px]"></i></button>` : '';
+            const lbl = item.tipo==='retiro' ? `Retiro${metodoIco}${desc}` : `Propina${item.descripcion?' · '+escTxt(item.descripcion):''}`;
+            const notaBtn = item.tipo==='retiro' ? `<button onclick="window.openRetiroNota('${item.id}','${escJs(item.descripcion)}',${item.monto},'${name}')" class="ml-1 text-gray-600 hover:text-violet-400 transition" title="Agregar nota"><i class="fas fa-pencil-alt text-[10px]"></i></button>` : '';
             const delBtn = item.tipo==='retiro' ? `<button onclick="window.deleteRetiro('${item.id}')" class="ml-1 text-gray-700 hover:text-red-400 transition" title="Eliminar retiro"><i class="fas fa-trash text-[10px]"></i></button>` : `<button onclick="window.deletePropina('${item.id}')" class="ml-1 text-gray-700 hover:text-red-400 transition" title="Eliminar propina"><i class="fas fa-trash text-[10px]"></i></button>`;
             const f = item.creadoEn ? item.creadoEn.toDate().toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'}) : item.fecha||'';
             return `<div class="flex items-center justify-between bg-black/30 p-3 rounded-xl border ${bdr}">
@@ -1969,7 +1973,7 @@ function renderVentasHistorial() {
             const esML = v.canal === 'ml';
             const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
             const cant = v.cantidad>1 ? ` <span class="text-indigo-300 font-bold">×${v.cantidad}</span>` : '';
-            const regaloTag = v.esRegalo ? ` <span class="text-[10px] text-pink-400">🎁${v.motivo ? ' ' + v.motivo : ''}</span>` : '';
+            const regaloTag = v.esRegalo ? ` <span class="text-[10px] text-pink-400">🎁${v.motivo ? ' ' + escTxt(v.motivo) : ''}</span>` : '';
             const g = verML && !esML ? gananciaVenta(v, { costoDe }) : null;
             const mlTag = esML && verML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + etiquetaFlex(v) : '';
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
@@ -2667,7 +2671,7 @@ function render() {
     personal.forEach(c=>{
         const theme=BARBER_THEME[c.barber]||{border:'border-gray-600',bg:'bg-gray-600',initial:'?'};
         const avatar=barberProfilesData[c.barber]?`<img src="${barberProfilesData[c.barber]}" class="w-10 h-10 rounded-full object-cover ring-2 ring-white/10">`:`<div class="w-10 h-10 rounded-full ${theme.bg} flex items-center justify-center text-white font-bold ring-2 ring-white/10">${theme.initial}</div>`;
-        const clientText=c.clientName?`<span class="text-blue-300 ml-1 font-normal">(${c.clientName})</span>`:'';
+        const clientText=c.clientName?`<span class="text-blue-300 ml-1 font-normal">(${escTxt(c.clientName)})</span>`:'';
         const div=document.createElement('div');
         div.className=`glass-card p-4 rounded-xl flex justify-between items-center border-l-[3px] ${theme.border} animate-enter no-select`;
         const metodoIcon=c.metodoPago==='mixto'?'🔀':c.metodoPago==='transferencia'?'📲':'💵';
@@ -4063,7 +4067,7 @@ function renderCierreDia() {
             const pagoTag = c.metodoPago === 'mixto' ? `🔀 Ef. $${(c.montoEfectivo||0).toLocaleString('es-AR')} · Transf. $${(c.montoTransferencia||0).toLocaleString('es-AR')}`
                 : c.metodoPago === 'transferencia' ? '🏦 Transferencia' : '';
             return `<div class="flex justify-between items-center bg-black/30 p-3 rounded-xl border-l-2 ${t.border}">
-                <div><div class="text-xs font-bold text-white">${c.service}${c.clientName?` <span class="text-blue-300">(${c.clientName})</span>`:''}</div><div class="text-[10px] text-gray-500">${time}${pagoTag?' · '+pagoTag:''}</div></div>
+                <div><div class="text-xs font-bold text-white">${c.service}${c.clientName?` <span class="text-blue-300">(${escTxt(c.clientName)})</span>`:''}</div><div class="text-[10px] text-gray-500">${time}${pagoTag?' · '+pagoTag:''}</div></div>
                 <span class="text-sm font-bold text-white">$${c.price.toLocaleString('es-AR')}</span>
             </div>`;
         }).join('') || '<p class="text-xs text-gray-600 text-center py-4">Sin cortes hoy</p>';
@@ -4217,7 +4221,7 @@ function renderCierreDia() {
                 ${section('🧾', 'Gastos del día', 'text-rose-400',
                     gastosHoy.map(g => {
                         const cat = GASTOS_CATS.find(c => c.id === g.categoria) || GASTOS_CATS[4];
-                        return row(`${cat.icon} ${g.descripcion}`, `−$${(g.monto||0).toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400');
+                        return row(`${cat.icon} ${escTxt(g.descripcion)}`, `−$${(g.monto||0).toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400');
                     }).join(''),
                     totalGastos
                 )}
@@ -4376,7 +4380,7 @@ function renderCierreSemana() {
                 ${section('🧾', 'Gastos de la semana', 'text-rose-400',
                     gastosWeek.map(g => {
                         const cat = GASTOS_CATS.find(c => c.id === g.categoria) || GASTOS_CATS[4];
-                        return row(`${cat.icon} ${g.descripcion} <span class="text-gray-600 text-[10px]">${g.fecha}</span>`, `−$${(g.monto||0).toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400');
+                        return row(`${cat.icon} ${escTxt(g.descripcion)} <span class="text-gray-600 text-[10px]">${g.fecha}</span>`, `−$${(g.monto||0).toLocaleString('es-AR')}`, 'text-gray-400', 'text-rose-400');
                     }).join(''),
                     totalGastosWeek
                 )}

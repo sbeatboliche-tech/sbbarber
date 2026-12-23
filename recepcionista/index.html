@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>SB BARBER — Recepción</title>
     <script src="../assets/gorro-navidad.js"></script>
+    <script src="../assets/actualizar.js" defer></script>
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="SB Recepción">
@@ -5734,7 +5735,7 @@ function listenToRetiros() {
     onSnapshot(query(collection(db, PATH_RETIROS), where('creadoEn', '>=', haceDias(45)), orderBy('creadoEn','desc'), limit(800)), snap => {
         allRetiros = snap.docs.map(d => ({...d.data(), id: d.id}));
         updateRetirosBadge();
-        if (!document.getElementById('cierre-caja-view').classList.contains('hidden') && cierreCajaTab === 'semanal') renderCierreCajaSemanal();
+        if (!document.getElementById('cierre-caja-view').classList.contains('hidden') && cierreCajaTab !== 'mensual') (cierreCajaTab === 'semanal' ? renderCierreCajaSemanal : renderCierreCaja)();
         if (!document.getElementById('retiros-panel').classList.contains('hidden')) renderRetirosPanel();
         if (!document.getElementById('barber-detail-panel').classList.contains('hidden')) {
             renderBarberDetail(document.getElementById('barber-detail-name').textContent);
@@ -5743,7 +5744,7 @@ function listenToRetiros() {
     onSnapshot(query(collection(db, PATH_PROPINAS), where('creadoEn', '>=', haceDias(45)), orderBy('creadoEn','desc'), limit(800)), snap => {
         allPropinas = snap.docs.map(d => ({...d.data(), id: d.id}));
         updateRetirosBadge();
-        if (!document.getElementById('cierre-caja-view').classList.contains('hidden') && cierreCajaTab === 'diario') renderCierreCaja();
+        if (!document.getElementById('cierre-caja-view').classList.contains('hidden') && cierreCajaTab !== 'mensual') (cierreCajaTab === 'semanal' ? renderCierreCajaSemanal : renderCierreCaja)();
         if (!document.getElementById('retiros-panel').classList.contains('hidden')) renderRetirosPanel();
         if (!document.getElementById('barber-detail-panel').classList.contains('hidden')) {
             renderBarberDetail(document.getElementById('barber-detail-name').textContent);
