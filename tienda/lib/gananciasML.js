@@ -105,7 +105,7 @@ export function kitsVendidos(filas) {
 }
 
 // Versión del cálculo: las ventas con otra se recalculan (la app lo pide sola).
-export const CALCULO = 4;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez; 4: Flex pagado por ML dentro del depósito
+export const CALCULO = 5;   // 3: carrito (varias órdenes, un solo envío) → Flex/embalaje una sola vez; 4: Flex pagado por ML dentro del depósito; 5: Flex con envío gratis a nuestro cargo
 
 // Días en los que una venta sin comisión de ML se considera "todavía no informada" (repetido en assets/ganancias-ml.js).
 export const DIAS_COMISION = 4;
@@ -158,10 +158,23 @@ export async function netoDeOrden(order) {
     // la venta figura como "Descuentos y bonificaciones" y en el pago de MP NO viene como shipping_cost (21/12/2026,
     // alfombra 2000016791886657: $21.700 − $5.995 + $4.990 = $20.695 depositados, y se contaban como del producto
     // además de los $4.990 de la tarifa Flex). Por eso se toma lo depositado de más sobre el producto (extra).
-    let envioCobrado = 0;
+    let envioCobrado = 0, envioGratis = false;
     if (tipoEnvio === 'self_service') {
         envioCobrado = mp.extra > 0 ? mp.extra : mp.envioComprador;
         neto -= envioCobrado;
+        // Envío gratis ofrecido por nosotros (publicaciones desde el umbral de envío gratis): el comprador no paga envío
+        // y ML NO paga la tarifa Flex de la zona; solo da una bonificación chica (el descuento sobre nuestro costo de
+        // envío, "Descuentos y bonificaciones" en el detalle de la venta) y la moto la pagamos igual.
+        // 23/12/2026, Kit X3 Black 2000020418624776 (Zona 3): receiver.cost 0, senders.cost 9.441, bonificación $1.049
+        // → entra $1.049, no $10.490. La bonificación no viene en el pago de MP: no se resta del neto.
+        if (!(envioCobrado > 0)) {
+            const costos = await mlFetch(`/shipments/${order.shipping.id}/costs`).catch(() => null);
+            const nuestro = (costos?.senders || []).reduce((t, s) => t + (Number(s.cost) || 0), 0);
+            if (costos && Number(costos.receiver?.cost) === 0 && nuestro > 0) {
+                envioGratis = true;
+                envioCobrado = (costos.senders || []).reduce((t, s) => t + (s.discounts || []).reduce((u, d) => u + (Number(d.promoted_amount) || 0), 0), 0);
+            }
+        }
     }
     // Si el envío a nuestro cargo no vino descontado en el pago, ML lo cobra aparte (factura de ML): se resta igual.
     // En Flex el envío lo hace nuestra logística: eso va aparte (mlFlex), no se resta acá.
@@ -172,7 +185,7 @@ export async function netoDeOrden(order) {
     }
     return {
         neto: r2(neto), cargos: Object.fromEntries(Object.entries(cargos).map(([k, v]) => [k, r2(v)])),
-        logistica: tipoEnvio, envioCobrado: r2(envioCobrado),
+        logistica: tipoEnvio, envioCobrado: r2(envioCobrado), envioGratis,
         // Carrito: ML arma una orden por producto pero un solo envío; el envío "es" de la orden que figura en él
         envioId: order.shipping?.id ? String(order.shipping.id) : null, envioOrden: envio?.order_id ? String(envio.order_id) : null,
         mp: Object.fromEntries(Object.entries(mp).map(([k, v]) => [k, r2(v)]))
@@ -180,13 +193,14 @@ export async function netoDeOrden(order) {
 }
 
 // Diferencia del envío Flex de una fila: lo que entró por el envío (lo que pagó el comprador y vino en el depósito, o
-// si no, la tarifa de ML de la zona) − lo que cobra la logística. null si no es Flex o falta la tarifa.
+// si no, la tarifa de ML de la zona; con envío gratis a nuestro cargo, solo la bonificación) − lo que cobra la
+// logística. null si no es Flex o falta la tarifa. Repetido en assets/ganancias-ml.js.
 export function flexDe(v) {
     const f = v.mlFlex;
     if (!f || f.logistica == null || v.mlEnvioDe) return null;   // mlEnvioDe: el envío del carrito está en otra orden
-    const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
+    const paga = v.mlEnvioGratis ? (Number(v.mlEnvioCobrado) || 0) : Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
     if (paga == null) return null;
-    return { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
+    return { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica, gratis: !!v.mlEnvioGratis };
 }
 
 // Envío de la orden, una vez por venta (en la primera fila, ml-{orden}-0): embalaje (etiqueta $50 + bolsa $70) en todo
@@ -225,7 +239,7 @@ export async function guardarNetoOrden(orderId, order = null) {
             mlEnvioDe: envioDe,
             ...(envioDe ? { mlFlex: FieldValue.delete() } : {}),
             // el envío es de la orden: va solo en la primera fila (como mlFlex)
-            ...(primeraFila ? { mlEnvioCobrado: r.envioCobrado, mlPago: r.mp } : {})
+            ...(primeraFila ? { mlEnvioCobrado: r.envioCobrado, mlEnvioGratis: r.envioGratis, mlPago: r.mp } : {})
         });
     });
     // Flex: la ganancia del envío (según la zona) va desde que entra la venta, sin esperar al despacho.

@@ -207,7 +207,7 @@ function tarjetaVenta(v) {
           ${renglon('Recibiste', `${plata(v.neto)} <span class="text-gray-500 font-normal">(${pct(v.neto, v.facturado)}%)</span>`, 'text-emerald-300 font-bold text-xs')}
           ${v.flex ? (v.flex.diferencia == null
             ? `<div class="text-amber-400/80">Flex ${esc(v.flex.zona)}: sin tarifa</div>`
-            : renglon(`Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
+            : renglon(`Flex ${esc(v.flex.zona)}${v.flex.gratis ? ' (envío gratis)' : ''}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
           ${v.despacho ? renglon('Embalaje', '−' + plata(v.despacho.empaque), 'text-red-300/90') : ''}
           ${v.despacho?.punto ? renglon('Punto de despacho', '+' + plata(v.despacho.punto), 'text-emerald-300') : ''}
           ${v.costo ? renglon('Costo de los productos', '−' + plata(v.costo), 'text-amber-300') : ''}
@@ -311,7 +311,7 @@ async function enviarNetos() {
     if (netoCola.size) enviarNetos();
 }
 
-const CALCULO = 4;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+const CALCULO = 5;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
 // Fila de ML sin ganancia confiable: sin neto, de otra versión, o reciente sin comisión de ML (todavía no la informó).
 // DIAS_COMISION = el de tienda/lib/gananciasML.js
 const DIAS_COMISION = 4;
@@ -322,8 +322,9 @@ const faltaNeto = f => f.mlNeto == null || f.mlCalc !== CALCULO || (!(Number(f.m
 function flexDe(v) {
     const f = v.mlFlex;
     if (!f || f.logistica == null || v.mlEnvioDe) return null;   // mlEnvioDe: el envío del carrito está en otra orden
-    const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
-    return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
+    // envío gratis a nuestro cargo: ML no paga la tarifa Flex, solo una bonificación chica (lib/gananciasML.js)
+    const paga = v.mlEnvioGratis ? (Number(v.mlEnvioCobrado) || 0) : Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
+    return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica, gratis: !!v.mlEnvioGratis };
 }
 // Envío de la venta, una vez por orden (primera fila): embalaje (etiqueta $50 + bolsa $70) en todo lo que se despacha y
 // $180 que ML paga por paquete despachado en nuestro punto de despacho (envíos de ML, no Flex). Datos del dueño (12/2026).
@@ -499,7 +500,7 @@ export function etiquetaFlex(v) {
     if (v.canal === 'ml' && !v.mlFlex && v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')) revisarFlexPendiente();
     if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
-    const titulo = fx ? `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
+    const titulo = fx ? `Envío Flex ${fx.zona}${fx.gratis ? ' con envío gratis' : ''}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
     return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
 }
 
