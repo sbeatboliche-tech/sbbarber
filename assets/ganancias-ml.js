@@ -207,7 +207,7 @@ function tarjetaVenta(v) {
           ${renglon('Recibiste', `${plata(v.neto)} <span class="text-gray-500 font-normal">(${pct(v.neto, v.facturado)}%)</span>`, 'text-emerald-300 font-bold text-xs')}
           ${v.flex ? (v.flex.diferencia == null
             ? `<div class="text-amber-400/80">Flex ${esc(v.flex.zona)}: sin tarifa</div>`
-            : renglon(`Flex ${esc(v.flex.zona)}${v.flex.gratis ? ' (envío gratis)' : ''}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
+            : renglon(v.flex.gratis ? `Flex ${esc(v.flex.zona)} con envío gratis: bonificación ML ${plata(v.flex.pagaML)} − moto ${plata(v.flex.logistica)}` : `Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
           ${v.despacho ? renglon('Embalaje', '−' + plata(v.despacho.empaque), 'text-red-300/90') : ''}
           ${v.despacho?.punto ? renglon('Punto de despacho', '+' + plata(v.despacho.punto), 'text-emerald-300') : ''}
           ${v.costo ? renglon('Costo de los productos', '−' + plata(v.costo), 'text-amber-300') : ''}
@@ -500,8 +500,10 @@ export function etiquetaFlex(v) {
     if (v.canal === 'ml' && !v.mlFlex && v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')) revisarFlexPendiente();
     if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
-    const titulo = fx ? `Envío Flex ${fx.zona}${fx.gratis ? ' con envío gratis' : ''}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
-    return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
+    const titulo = !fx ? 'Envío Flex'
+        : fx.gratis ? `Envío Flex ${fx.zona} con envío gratis a tu cargo: bonificación de ML ${plata(fx.pagaML)} − moto ${plata(fx.logistica)} = ${plata(fx.diferencia)}`
+        : `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}`;
+    return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx?.gratis ? ' GRATIS' : ''}${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
 }
 
 // Costo de compra cargado desde la venta misma (sin ir a otra pantalla)
@@ -600,7 +602,7 @@ export function gananciaML(v, { costoDe } = {}) {
     // "producto" ya tiene restado el embalaje; el punto de despacho (envíos de ML) va aparte como el Flex
     const env = (v.filasKit || [v]).map(envioDe).find(Boolean);
     const punto = env?.punto || 0;
-    const detalle = fx ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
+    const detalle = fx ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)}${fxd.gratis ? ' gratis' : ''} ${fx >= 0 ? '+' : ''}${plata(fx)}`
         : punto ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - punto)} · punto +${plata(punto)}`
         : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">
