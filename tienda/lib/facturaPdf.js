@@ -119,7 +119,9 @@ export async function facturarVentaML(order, { forzar = false } = {}) {
                 await subirDocumentoFiscal(f.packId, await facturaPdf(f), nombre);
                 await ref.set({ mlSubida: { ok: true, en: new Date() } }, { merge: true });
             } catch (e) {
-                await ref.set({ mlSubida: { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
+                // Carrito con varias órdenes: ML acepta un solo PDF por paquete y ya lo tiene. No es un error.
+                const yaEstaba = /already exists for the pack/i.test(e.message);
+                await ref.set({ mlSubida: yaEstaba ? { ok: true, yaEstaba, en: new Date() } : { ok: false, error: String(e.message).slice(0, 300), en: new Date() } }, { merge: true });
             }
         }
         return r;

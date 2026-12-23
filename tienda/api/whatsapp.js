@@ -2,6 +2,8 @@
 // Webhook: https://tienda.sbbarber.com.ar/api/whatsapp
 // Env vars (en Vercel): WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_VERIFY_TOKEN
 
+import { waitUntil } from '@vercel/functions';
+
 const GRAPH = 'https://graph.facebook.com/v20.0';
 
 const LINKS = {
@@ -24,10 +26,14 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
 
   // Responder rápido a Meta (obligatorio) y procesar aparte
+  // (waitUntil: sin eso Vercel congela la función al responder y la contestación puede no salir)
+  waitUntil(procesar(req.body));
   res.status(200).json({ ok: true });
+}
 
+async function procesar(body) {
   try {
-    const entry = req.body?.entry?.[0];
+    const entry = body?.entry?.[0];
     const change = entry?.changes?.[0]?.value;
     const msg = change?.messages?.[0];
     if (!msg) return; // status updates (entregado/leído) u otros eventos: ignorar
