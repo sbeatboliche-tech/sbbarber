@@ -34,12 +34,15 @@ const sumarDias = (f, n) => new Date(Date.parse(f) + n * 86400e3).toISOString().
 // Unidades vendidas en ML por publicación y día (filas principales de ventas_productos, una consulta por corrida)
 async function ventasPorItem(db, desde) {
     const snap = await db.collection('ventas_productos').where('fecha', '>=', desde).get();
-    const r = {};
+    const r = Object.create(null);
     snap.forEach(d => {
         const v = d.data();
-        if (v.canal !== 'ml' || v.eliminado || !v.mlItemId || !/^ml-\d+-\d+$/.test(d.id)) return;
-        const e = r[v.mlItemId] || (r[v.mlItemId] = {});
-        e[v.fecha] = (e[v.fecha] || 0) + (Number(v.mlCantidad) || Number(v.cantidad) || 1);
+        if (v.canal !== 'ml' || v.eliminado || !/^ml-\d+-\d+$/.test(d.id)) return;
+        if (!/^MLA\d+$/.test(v.mlItemId || '') || !/^\d{4}-\d{2}-\d{2}$/.test(v.fecha || '')) return;
+        const u = Number(v.mlCantidad) || Number(v.cantidad) || 1;
+        if (!Number.isFinite(u) || u <= 0 || u > 100) return;
+        const e = r[v.mlItemId] || (r[v.mlItemId] = Object.create(null));
+        e[v.fecha] = (e[v.fecha] || 0) + u;
     });
     return r;
 }
