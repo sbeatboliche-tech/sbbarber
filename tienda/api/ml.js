@@ -267,6 +267,19 @@ export default async function handler(req, res) {
                 if (!/^\/(items|item|visits|user-products|user-product|products|highlights|trends|sites\/MLA\/search)[\/?][\w\-\/?=&,.%]*$/.test(ruta) || ruta.includes('..')) return res.status(400).json({ error: 'Ruta no permitida' });
                 return res.json(await mlFetch(ruta).catch(e => ({ error: e.message })));
             }
+            case 'item-fotos': {
+                // (solo dueños) POST {itemId, fotos: [{id} | {source}]} → reemplaza las fotos de la publicación (en ese orden).
+                // id = foto ya subida a ML (se puede reusar la de otra publicación nuestra); source solo de sbbarber.com.ar
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const { itemId, fotos } = req.body || {};
+                if (!/^MLA\d+$/.test(itemId || '') || !Array.isArray(fotos) || !fotos.length || fotos.length > 12) return res.status(400).json({ error: 'Datos inválidos' });
+                const pictures = fotos.map(f => f?.id && /^[\w-]{5,60}$/.test(f.id) ? { id: f.id }
+                    : f?.source && /^https:\/\/(sbbarber\.com\.ar|tienda\.sbbarber\.com\.ar)\/[\w\-\/.%]+\.(jpg|jpeg|png|webp)$/i.test(f.source) ? { source: f.source } : null);
+                if (pictures.some(x => !x)) return res.status(400).json({ error: 'Foto inválida' });
+                const r = await mlFetch(`/items/${itemId}`, { method: 'PUT', body: { pictures } });
+                return res.json({ ok: true, fotos: (r.pictures || []).map(x => x.id) });
+            }
             case 'vistas': {
                 // (solo dueños) Visitas de los últimos `dias` (30) y calidad de cada publicación activa, para el plan de vistas
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
