@@ -516,14 +516,15 @@ export function etiquetaFlex(v) {
 }
 
 // Costo de compra cargado desde la venta misma (sin ir a otra pantalla)
-window.__cargarCostoML = (productoId, nombre) => {
+// itemId (sin productoId): publicación de ML sin enlazar; el costo es por cada una vendida (kit entero)
+window.__cargarCostoML = (productoId, nombre, itemId) => {
     const viejo = document.getElementById('gml-costo'); if (viejo) viejo.remove();
     const f = document.createElement('div');
     f.id = 'gml-costo';
     f.className = 'fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
     f.innerHTML = `<form class="w-full sm:max-w-sm bg-zinc-950 border border-white/15 rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
         <div><h3 class="text-base font-bold text-white">¿Cuánto te cuesta?</h3>
-        <p class="text-xs text-gray-400">${esc(nombre)} — lo que pagás por cada unidad. Con esto se calcula la ganancia de cada venta.</p></div>
+        <p class="text-xs text-gray-400">${esc(nombre)} — ${productoId ? 'lo que pagás por cada unidad' : 'lo que te cuesta cada una de esta publicación (si es un kit, el kit entero). Queda guardado para las próximas ventas'}. Con esto se calcula la ganancia de cada venta.</p></div>
         <input name="costo" type="number" inputmode="decimal" min="0" step="any" required placeholder="Costo por unidad" data-scan="nativo"
           class="w-full px-3 py-3 rounded-xl bg-black/60 border border-white/20 text-white text-lg outline-none focus:border-white/50">
         <p data-err class="text-xs text-red-400 hidden"></p>
@@ -538,8 +539,9 @@ window.__cargarCostoML = (productoId, nombre) => {
         const btn = e.target.querySelector('button:not([data-cancelar])');
         btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
         try {
-            const r = await pedir('action=costo', { productoId, costo: Number(e.target.elements.costo.value) });
-            costoRecien[productoId] = r.costo;
+            const costo = Number(e.target.elements.costo.value);
+            const r = await pedir('action=costo', productoId ? { productoId, costo } : { itemId, costo });
+            if (productoId) costoRecien[productoId] = r.costo;
             f.remove();
             onNetoCambio?.();
         } catch (err) {
@@ -556,7 +558,8 @@ document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-cargar-costo]');
     if (!b) return;
     e.stopPropagation(); e.preventDefault();
-    const id = b.dataset.id || '';
+    const id = b.dataset.id || '', item = b.dataset.item || '';
+    if (item && !id) { if (/^MLA\d+$/.test(item)) window.__cargarCostoML('', b.dataset.nombre || '', item); return; }
     if (!/^[\w-]{1,150}$/.test(id)) return;
     window.__cargarCostoML(id, b.dataset.nombre || '');
 }, true);
@@ -599,6 +602,8 @@ export function gananciaML(v, { costoDe } = {}) {
         const falta = (v.filasKit || [v]).find(f => costoUnitDe(f, costoDe) == null) || v;
         return falta.productoId
             ? `<button type="button" data-cargar-costo data-id="${esc(falta.productoId)}" data-nombre="${esc(falta.producto || '')}" class="text-right leading-tight">
+                <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
+            : falta.mlItemId ? `<button type="button" data-cargar-costo data-item="${esc(falta.mlItemId)}" data-nombre="${esc(falta.mlTitulo || falta.producto || '')}" class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: el costo queda guardado para esta publicación">
                 <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
             : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;

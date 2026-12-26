@@ -400,6 +400,27 @@ export async function reporteGanancias(mes, { tiempoMax = 25000 } = {}) {
 }
 
 // Costo de compra de un producto del local (null lo borra)
+// Costo de una publicación de ML que no está enlazada a un producto del local (ej. Shampoo Kit X3 Silver):
+// queda en ml_config/costosPublicacion (lo usa el webhook en las ventas nuevas) y se anota como costoUnit en las
+// ventas sin enlazar que ya entraron de esa publicación. Costo por cada una vendida (si es un kit, el kit entero).
+export const COSTOS_PUBLICACION = 'ml_config/costosPublicacion';
+export async function guardarCostoPublicacion(itemId, costo) {
+    const id = String(itemId || '');
+    if (!/^MLA\d+$/.test(id)) throw new Error('Publicación inválida');
+    const valor = Math.round(Number(costo) * 100) / 100;
+    if (!isFinite(valor) || valor < 0) throw new Error('Costo inválido');
+    const db = barberDb();
+    await db.doc(COSTOS_PUBLICACION).set({ [id]: valor }, { merge: true });
+    const snap = await db.collection(VENTAS).where('mlItemId', '==', id).limit(300).get();
+    const sinEnlazar = snap.docs.filter(d => d.data().sinEnlazar && !d.data().productoId);
+    for (let i = 0; i < sinEnlazar.length; i += 400) {
+        const b = db.batch();
+        sinEnlazar.slice(i, i + 400).forEach(d => b.update(d.ref, { costoUnit: valor }));
+        await b.commit();
+    }
+    return { itemId: id, costo: valor, ventas: sinEnlazar.length };
+}
+
 export async function guardarCosto(productoId, costo) {
     const id = String(productoId || '');
     if (!id || id.includes('/')) throw new Error('Producto inválido');

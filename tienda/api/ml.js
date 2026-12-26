@@ -25,7 +25,7 @@ import { facturaPdf, facturarVentaML, subirFacturasPendientes } from '../lib/fac
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
-import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
+import { reporteGanancias, guardarCosto, guardarCostoPublicacion, guardarNetoOrden } from '../lib/gananciasML.js';
 import { revisionPublicidad, actualizarCampania } from '../lib/mlAds.js';
 import { revisarPrecios } from '../lib/mlRobotPrecios.js';
 import { revisarStock } from '../lib/stockAviso.js';
@@ -172,6 +172,8 @@ export default async function handler(req, res) {
             case 'costo':
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                // {productoId, costo} = producto del local; {itemId, costo} = publicación de ML sin enlazar
+                if (req.body?.itemId && !req.body?.productoId) return res.json(await guardarCostoPublicacion(req.body.itemId, req.body.costo));
                 return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
             case 'envio': {
                 // Diagnóstico (solo dueños): el envío de una orden tal como lo devuelve ML, con sus costos
