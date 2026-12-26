@@ -14,6 +14,7 @@ import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarPublicidad } from '../lib/mlAds.js';
 import { cronPrecios } from '../lib/mlRobotPrecios.js';
 import { cronStock } from '../lib/stockAviso.js';
+import { cronInforme } from '../lib/mlInforme.js';
 import { revisarCorteFlex } from '../lib/mlFlexCorte.js';
 import { subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { medirGasto, avisarGasto, revisarGasto, guardarLimite } from '../lib/gasto.js';
@@ -114,6 +115,9 @@ async function cronSuscripciones(req, res) {
         // Stock de los que más se venden: aviso antes de quedarse sin (lib/stockAviso.js)
         try { const st = await cronStock(enviarPush); console.log('cron stock:', st.alertas.length, 'en alerta,', st.avisadas, 'avisadas'); }
         catch (e) { console.error('cron stock:', e); }
+        // Lunes: informe semanal de ML (visitas, ventas, ganancia − publicidad por publicación; lib/mlInforme.js)
+        try { const inf = await cronInforme(enviarPush); console.log('cron informe ML:', inf.noEsLunes ? 'no es lunes' : inf.yaCorrio ? 'ya corrió' : JSON.stringify(inf.totales)); }
+        catch (e) { console.error('cron informe ML:', e); }
         // Del 2 al 7 de cada mes: cierre (análisis del Convenio Multilateral del mes anterior y aviso a los dueños (una vez:
         // si el mes quedó incompleto, lo reintenta al día siguiente). Ver lib/convenio.js.
         const diaAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit' }).format(new Date()));

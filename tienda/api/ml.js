@@ -29,6 +29,7 @@ import { reporteGanancias, guardarCosto, guardarCostoPublicacion, guardarNetoOrd
 import { revisionPublicidad, actualizarCampania } from '../lib/mlAds.js';
 import { revisarPrecios } from '../lib/mlRobotPrecios.js';
 import { revisarStock } from '../lib/stockAviso.js';
+import { informeML, textoInforme } from '../lib/mlInforme.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -304,6 +305,12 @@ export default async function handler(req, res) {
                     itemId: p.itemId, titulo: p.title, precio: p.precio, stock: p.stock, catalogo: !!p.catalogo, tipo: p.tipo || p.listing_type_id || null,
                     vendidas: p.vendidas ?? p.sold_quantity ?? null, visitas: visitas[p.itemId] ?? null, ...calidad[p.itemId]
                 })) });
+            }
+            case 'informe': {
+                // (solo dueños) Informe de ML por publicación: visitas, ventas, ganancia y publicidad (lib/mlInforme.js)
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const r = await informeML({ dias: req.query.dias });
+                return res.json({ ...r, texto: textoInforme(r) });
             }
             case 'stock-aviso':
                 // (solo dueños) Productos que se quedan sin stock al ritmo de venta actual (lib/stockAviso.js)
