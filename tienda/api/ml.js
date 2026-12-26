@@ -244,9 +244,9 @@ export default async function handler(req, res) {
                     const cambios = {};
                     for (const [id, cfg] of Object.entries(req.body.items)) {
                         if (!/^MLA\d+$/.test(id) || !cfg || typeof cfg !== 'object') continue;
-                        for (const k of ['max', 'min', 'base', 'anterior', 'puesto']) if (k in cfg) cambios[`items.${id}.${k}`] = cfg[k] === null ? FieldValue.delete() : Math.round(Number(cfg[k])) || FieldValue.delete();
+                        for (const k of ['max', 'min', 'base', 'anterior', 'puesto', 'pisoAuto']) if (k in cfg) cambios[`items.${id}.${k}`] = cfg[k] === null ? FieldValue.delete() : Math.round(Number(cfg[k])) || FieldValue.delete();
                         if ('excluir' in cfg) cambios[`items.${id}.excluir`] = cfg.excluir ? String(cfg.excluir).slice(0, 100) : FieldValue.delete();
-                        if ('subidoEl' in cfg) cambios[`items.${id}.subidoEl`] = /^\d{4}-\d{2}-\d{2}$/.test(cfg.subidoEl || '') ? cfg.subidoEl : FieldValue.delete();
+                        for (const k of ['subidoEl', 'desde']) if (k in cfg) cambios[`items.${id}.${k}`] = /^\d{4}-\d{2}-\d{2}$/.test(cfg[k] || '') ? cfg[k] : FieldValue.delete();
                     }
                     const ref = barberDb().doc('ml_config/precios');
                     await ref.set({ configuradoEn: new Date() }, { merge: true });

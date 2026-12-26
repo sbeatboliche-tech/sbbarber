@@ -12,7 +12,13 @@
 //  - NUNCA baja por su cuenta. Solo baja hasta price_to_win si el dueño le puso un `min` a ese item
 //    (ml_config/precios.items.{itemId}.min) y sin pasarlo. El 23/12 el dueño pidió no bajar los after shave individuales
 //    para ganarle a $9.390.
-//  - Las publicaciones con precio automático de ML (Kit X3 Black) no se tocan: ML no deja cambiarles el precio.
+//  - Si después de subir se vende mucho menos (desde la primera suba `desde`, a los DIAS_VENTAS días: menos del 40% del
+//    ritmo de los 14 días anteriores, si antes vendía ≥ 0,7 por día), vuelve al precio `base` y ese queda de tope.
+//    El primer lugar no lo es todo: el 24-26/12 los after shave sueltos a $10.290 seguían ganando y casi no vendían.
+//  - Precio automático de ML (Kit X3 Black, aerosol Everest): no se le puede cambiar el precio, pero sí el rango
+//    (/pricing-automation/items/{id}/automation). Si el item tiene `pisoAuto` y perdemos contra otro vendedor, baja el
+//    mínimo del rango hasta price_to_win sin pasar `pisoAuto` (26/12: Everest perdía con NUEVAROMA373 a $7.990 y el
+//    mínimo era $7.990; ganando vende ~5 por día y deja ~$800 cada uno). Sin `pisoAuto` no se toca.
 // Config y estado en ml_config/precios (solo servidor): { activo, items: { [itemId]: { min?, max, base, anterior?,
 // subidoEl?, puesto?, excluir? } } }. Historial en ml_config/precios/cambios/{fecha}-{itemId}. Push a los dueños.
 import { mlFetch, getAccessToken, listarPublicaciones, cambiarPrecio } from './ml.js';
@@ -21,6 +27,27 @@ import { barberDb } from './barberAdmin.js';
 const CONFIG = 'ml_config/precios';
 const PASO = (precio) => Math.max(200, Math.round(precio * 0.04));   // cuánto sube por día mientras gane
 const MAX_DEFECTO = 1.15;         // tope por defecto: +15% sobre el precio con el que lo conoció el robot
+const DIAS_VENTAS = 5;            // días después de la primera suba para mirar si cayeron las ventas
+const diasEntre = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400e3);
+const sumarDias = (f, n) => new Date(Date.parse(f) + n * 86400e3).toISOString().slice(0, 10);
+
+// Unidades vendidas en ML por publicación y día (filas principales de ventas_productos, una consulta por corrida)
+async function ventasPorItem(db, desde) {
+    const snap = await db.collection('ventas_productos').where('fecha', '>=', desde).get();
+    const r = {};
+    snap.forEach(d => {
+        const v = d.data();
+        if (v.canal !== 'ml' || v.eliminado || !v.mlItemId || !/^ml-\d+-\d+$/.test(d.id)) return;
+        const e = r[v.mlItemId] || (r[v.mlItemId] = {});
+        e[v.fecha] = (e[v.fecha] || 0) + (Number(v.mlCantidad) || Number(v.cantidad) || 1);
+    });
+    return r;
+}
+const ritmo = (dias, desde, hasta) => {   // unidades por día en [desde, hasta)
+    const n = diasEntre(desde, hasta);
+    if (n <= 0) return 0;
+    return Object.entries(dias || {}).filter(([f]) => f >= desde && f < hasta).reduce((s, [, u]) => s + u, 0) / n;
+};
 const redondear = (p) => Math.floor(p / 10) * 10;
 const hoyAR = () => new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
 
@@ -30,6 +57,24 @@ async function competencia(itemId) {
         const d = await mlFetch(`/items/${itemId}/price_to_win?siteId=MLA&version=v2`);
         return { status: d.status, ganadorItem: d.winner?.item_id || null, ganadorPrecio: d.winner?.price ?? null, precioParaGanar: d.price_to_win ?? null, errores: [] };
     } catch (e) { return { errores: [e.message] }; }
+}
+
+// Publicación con precio automático de ML: solo se baja el mínimo del rango si perdemos contra otro vendedor.
+async function planAutomatico(p, it, nuestras) {
+    const base = { itemId: p.itemId, titulo: p.title, precio: p.precio, automatico: true, pisoAuto: it.pisoAuto };
+    let auto;
+    try { auto = await mlFetch(`/pricing-automation/items/${p.itemId}/automation`); }
+    catch (e) { return { ...base, accion: 'sin datos', errores: [e.message] }; }
+    if (auto.status !== 'ACTIVE') return { ...base, accion: 'automático apagado' };
+    const c = await competencia(p.itemId);
+    if (c.errores.length || !c.status) return { ...base, accion: 'sin datos', errores: c.errores };
+    const fila = { ...base, ganamos: c.status === 'winning', estado: c.status, ganador: c.ganadorItem, ganadorPrecio: c.ganadorPrecio, precioParaGanar: c.precioParaGanar, minAuto: auto.min_price, maxAuto: auto.max_price, regla: auto.item_rule };
+    const contraOtro = c.status !== 'winning' && !(c.ganadorItem !== p.itemId && nuestras.has(c.ganadorItem));
+    if (contraOtro && c.precioParaGanar && it.minAutoEl !== hoyAR()) {
+        const nuevo = Math.max(Number(it.pisoAuto), redondear(Number(c.precioParaGanar)));
+        if (nuevo < Number(auto.min_price)) return { ...fila, accion: 'bajar mínimo', nuevo };
+    }
+    return { ...fila, accion: c.status === 'winning' ? 'ganando (automático)' : contraOtro ? 'perdiendo (en el piso)' : 'gana otra nuestra' };
 }
 
 // Arma el plan (y lo aplica si aplicar=true). Devuelve qué hizo con cada publicación.
@@ -43,10 +88,12 @@ export async function revisarPrecios({ aplicar = false } = {}) {
     const pubs = (await listarPublicaciones()).filter(p => p.status === 'active' && p.catalogo && p.catalogoId && !p.variationId);
     const nuestras = new Set(pubs.map(p => p.itemId));
     const hoy = hoyAR();
+    const ventas = Object.values(items).some(it => it.desde) ? await ventasPorItem(db, sumarDias(hoy, -40)) : {};
     const plan = [];
     for (const p of pubs) {
         const it = items[p.itemId] || {};
-        if (it.excluir) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'excluido', motivo: it.excluir }); continue; }
+        if (it.excluir && !it.pisoAuto) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'excluido', motivo: it.excluir }); continue; }
+        if (it.pisoAuto) { plan.push(await planAutomatico(p, it, nuestras)); continue; }
         const c = await competencia(p.itemId);
         if (c.errores.length || !c.status) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'sin datos', errores: c.errores }); continue; }
         const ganamos = c.status === 'winning';   // 'competing' con nosotros de ganador = ML ya avisa que otro está por pasarnos
@@ -55,6 +102,13 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         const base = it.base || p.precio;
         const max = it.max || redondear(base * MAX_DEFECTO);
         const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, estado: c.status, ganador: c.ganadorItem, ganadorPrecio: c.ganadorPrecio, precioParaGanar: c.precioParaGanar, max, min: it.min ?? null };
+        // 0) Desde que empezó a subir se vende mucho menos: volver al precio de antes de las subas.
+        if (it.desde && it.base && p.precio > it.base && diasEntre(it.desde, hoy) >= DIAS_VENTAS) {
+            const antes = ritmo(ventas[p.itemId], sumarDias(it.desde, -14), it.desde);
+            const despues = ritmo(ventas[p.itemId], it.desde, hoy);
+            fila.ventasAntes = +antes.toFixed(2); fila.ventasDespues = +despues.toFixed(2);
+            if (antes >= 0.7 && despues < antes * 0.4) { plan.push({ ...fila, accion: 'volver por ventas', nuevo: it.base }); continue; }
+        }
         // 1) Subimos ayer (o antes) y perdimos el primer lugar: volver al precio anterior (y no probar más arriba).
         // Solo si el precio sigue siendo el que puso el robot (si el dueño lo cambió a mano, manda lo de él).
         if (!ganamos && !ganaOtraNuestra && it.anterior && it.subidoEl && it.subidoEl < hoy && p.precio === it.puesto && p.precio > it.anterior) {
@@ -82,11 +136,20 @@ export async function revisarPrecios({ aplicar = false } = {}) {
     for (const f of plan) {
         const it = { base: f.precio, ...(nuevosItems[f.itemId] || {}) };
         if (!it.max && f.max) it.max = f.max;
-        if (['subir', 'bajar', 'volver'].includes(f.accion)) {
+        if (f.accion === 'bajar mínimo') {
+            try {
+                await mlFetch(`/pricing-automation/items/${f.itemId}/automation`, { method: 'PUT', body: { item_rule: f.regla, min_price: f.nuevo, max_price: f.maxAuto } });
+                it.minAutoAnterior = f.minAuto; it.minAutoEl = hoy;
+                cambios.push({ ...f, ok: true });
+                await db.doc(`${CONFIG}/cambios/${hoy}-${f.itemId}`).set({ ...f, fecha: hoy, creadoEn: new Date() }).catch(() => {});
+            } catch (e) { cambios.push({ ...f, ok: false, error: e.message.slice(0, 200) }); }
+        }
+        if (['subir', 'bajar', 'volver', 'volver por ventas'].includes(f.accion)) {
             try {
                 await cambiarPrecio(f.itemId, f.nuevo);
                 if (f.accion === 'volver') { it.max = f.nuevo; delete it.anterior; delete it.subidoEl; delete it.puesto; }
-                else { it.anterior = f.precio; it.subidoEl = hoy; it.puesto = f.nuevo; }
+                else if (f.accion === 'volver por ventas') { it.max = f.nuevo; for (const k of ['anterior', 'subidoEl', 'puesto', 'desde']) delete it[k]; }
+                else { it.anterior = f.precio; it.subidoEl = hoy; it.puesto = f.nuevo; if (f.accion === 'subir' && !it.desde) it.desde = hoy; }
                 cambios.push({ ...f, ok: true });
                 await db.doc(`${CONFIG}/cambios/${hoy}-${f.itemId}`).set({ ...f, fecha: hoy, creadoEn: new Date() }).catch(() => {});
             } catch (e) {
@@ -109,7 +172,9 @@ const corto = (t) => String(t || '').replace(/\s+/g, ' ').slice(0, 28);
 export function resumen(cambios) {
     const ok = cambios.filter(c => c.ok);
     if (!ok.length) return null;
-    const txt = ok.map(c => `${c.accion === 'volver' ? '↩' : c.accion === 'bajar' ? '↓' : '↑'} ${corto(c.titulo)} ${plata(c.precio)}→${plata(c.nuevo)}`);
+    const txt = ok.map(c => c.accion === 'bajar mínimo'
+        ? `↓ ${corto(c.titulo)} mínimo automático ${plata(c.minAuto)}→${plata(c.nuevo)}`
+        : `${c.accion.startsWith('volver') ? '↩' : c.accion === 'bajar' ? '↓' : '↑'} ${corto(c.titulo)} ${plata(c.precio)}→${plata(c.nuevo)}${c.accion === 'volver por ventas' ? ' (bajaron las ventas)' : ''}`);
     return { titulo: `Precios ML: ${ok.length} cambio${ok.length === 1 ? '' : 's'}`, cuerpo: txt.join(' · ').slice(0, 900) };
 }
 
