@@ -50,7 +50,8 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         const c = await competencia(p.itemId);
         if (c.errores.length || !c.status) { plan.push({ itemId: p.itemId, titulo: p.title, precio: p.precio, accion: 'sin datos', errores: c.errores }); continue; }
         const ganamos = c.status === 'winning';   // 'competing' con nosotros de ganador = ML ya avisa que otro está por pasarnos
-        const ganaOtraNuestra = !ganamos && nuestras.has(c.ganadorItem);
+        // Compartir el primer lugar (sharing_first_place, con nosotros de ganador) cuenta como perdido, no como "otra nuestra"
+        const ganaOtraNuestra = !ganamos && c.ganadorItem !== p.itemId && nuestras.has(c.ganadorItem);
         const base = it.base || p.precio;
         const max = it.max || redondear(base * MAX_DEFECTO);
         const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, estado: c.status, ganador: c.ganadorItem, ganadorPrecio: c.ganadorPrecio, precioParaGanar: c.precioParaGanar, max, min: it.min ?? null };
