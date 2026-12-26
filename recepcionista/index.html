@@ -1471,6 +1471,10 @@
                     <input type="checkbox" id="ret-man-afecta-caja" checked class="w-5 h-5 accent-violet-500">
                     <span class="text-sm text-gray-300 font-semibold">Que afecte al cierre de caja de hoy</span>
                 </label>
+                <label class="flex items-center gap-3 p-3 rounded-xl bg-black/30 border border-gray-700 cursor-pointer select-none">
+                    <input type="checkbox" id="ret-man-semana-prox" onchange="window.retManSemanaProx()" class="w-5 h-5 accent-violet-500">
+                    <span class="text-sm text-gray-300 font-semibold">Descontar la semana que viene <span id="ret-man-semana-prox-fecha" class="text-gray-500 font-normal"></span></span>
+                </label>
                 <button type="submit" id="btn-submit-ret-manual" class="w-full bg-gradient-to-r from-violet-600 to-purple-600 text-white p-4 rounded-xl font-bold text-lg shadow-lg uppercase tracking-widest">Confirmar</button>
             </form>
         </div>
@@ -5792,6 +5796,8 @@ function renderRetirosPanel() {
 // Un retiro anotado con fecha futura (ej. la cuota de la semana que viene) recién cuenta desde ese día:
 // los filtros de la semana van "desde el lunes", sin tope, y sin esto se descontaba también en la semana actual.
 const noFuturo = r => (r.fecha || '') <= new Date().toLocaleDateString('en-CA');
+// Lunes de la semana que viene (los retiros con fecha futura no cuentan hasta esa semana: ver noFuturo)
+const proximoLunes = () => { const d = new Date(); d.setDate(d.getDate() + (8 - (d.getDay() || 7))); return d.toLocaleDateString('en-CA'); };
 function periodStartFor(person) {
     const today = new Date();
     const wd = today.getDay() || 7;
@@ -6014,6 +6020,15 @@ window.setRetMetodo = (m) => {
     document.getElementById('ret-man-efectivo').className = m === 'efectivo' ? on : off;
     document.getElementById('ret-man-transferencia').className = m === 'transferencia' ? onT : off;
 };
+// "Descontar la semana que viene": el retiro queda con fecha del próximo lunes y no toca la caja de hoy
+window.retManSemanaProx = () => {
+    const on = document.getElementById('ret-man-semana-prox').checked;
+    const caja = document.getElementById('ret-man-afecta-caja');
+    if (on) caja.checked = false;
+    caja.disabled = on;
+    caja.closest('label').style.opacity = on ? '.4' : '';
+    document.getElementById('ret-man-semana-prox-fecha').textContent = on ? '(lunes ' + proximoLunes().split('-').reverse().slice(0, 2).join('/') + ')' : '';
+};
 window.openRetiroManualModal = () => {
     // Poblar barberos dinámicamente (incluye los agregados nuevos)
     const sel = document.getElementById('ret-man-barbero');
@@ -6022,6 +6037,8 @@ window.openRetiroManualModal = () => {
     document.getElementById('ret-man-monto').value = '';
     document.getElementById('ret-man-motivo').value = '';
     document.getElementById('ret-man-afecta-caja').checked = true;
+    document.getElementById('ret-man-semana-prox').checked = false;
+    retManSemanaProx();
     setRetMetodo('efectivo');
     showModal('retiro-manual-rec-modal');
 };
@@ -6031,7 +6048,8 @@ document.getElementById('retiro-manual-rec-form').addEventListener('submit', asy
     const barbero = document.getElementById('ret-man-barbero').value;
     const monto = parseInt(document.getElementById('ret-man-monto').value);
     const motivo = document.getElementById('ret-man-motivo').value.trim();
-    const fecha = new Date().toLocaleDateString('en-CA');   // el momento del retiro
+    const semanaProx = document.getElementById('ret-man-semana-prox').checked;
+    const fecha = semanaProx ? proximoLunes() : new Date().toLocaleDateString('en-CA');   // el momento del retiro
     if (!barbero || !monto) return;
     const btn = document.getElementById('btn-submit-ret-manual');
     btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
@@ -6039,7 +6057,7 @@ document.getElementById('retiro-manual-rec-form').addEventListener('submit', asy
         await addDoc(collection(db, PATH_RETIROS), {
             barbero, monto, fecha, estado: 'confirmado', metodoPago: retManMetodo,
             ...(motivo ? { descripcion: motivo } : {}),
-            ...(document.getElementById('ret-man-afecta-caja').checked ? {} : { afectaCaja: false }),
+            ...(document.getElementById('ret-man-afecta-caja').checked && !semanaProx ? {} : { afectaCaja: false }),
             userEmail: currentUser.email, creadoEn: serverTimestamp()
         });
         closeModals();

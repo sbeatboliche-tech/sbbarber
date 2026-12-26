@@ -1052,6 +1052,10 @@
                     <input type="checkbox" id="retiro-manual-no-caja" class="w-5 h-5 accent-violet-500">
                     <span class="text-sm text-gray-300 font-semibold">Que no cuente al cierre de caja</span>
                 </label>
+                <label class="flex items-center gap-3 p-4 rounded-xl bg-black/30 border border-gray-700 cursor-pointer no-select">
+                    <input type="checkbox" id="retiro-manual-semana-prox" class="w-5 h-5 accent-violet-500">
+                    <span class="text-sm text-gray-300 font-semibold">Descontar la semana que viene</span>
+                </label>
                 <button type="submit" id="btn-submit-retiro-manual" class="w-full bg-gradient-to-r from-violet-600 to-purple-600 text-white p-4 rounded-xl font-bold text-lg shadow-lg uppercase tracking-widest">Confirmar</button>
             </form>
         </div>
@@ -1300,6 +1304,8 @@ let allCuts=[], allExpenses=[], allStock=[], allGastos=[], allConteos=[];
 // Un retiro anotado con fecha futura (ej. la cuota de la semana que viene) recién cuenta desde ese día:
 // los filtros de la semana van "desde el lunes", sin tope, y sin esto se descontaba también en la semana actual.
 const noFuturo = r => (r.fecha || '') <= new Date().toLocaleDateString('en-CA');
+// Lunes de la semana que viene (los retiros con fecha futura no cuentan hasta esa semana: ver noFuturo)
+const proximoLunes = () => { const d = new Date(); d.setDate(d.getDate() + (8 - (d.getDay() || 7))); return d.toLocaleDateString('en-CA'); };
 let allRetiros=[], allPropinas=[], allVentas=[], allTurnos=[];
 let esDuenoML = false;   // dueños de SB: ven lo que deja cada venta de ML (assets/ganancias-ml.js)
 let anotarTurnosDay=0, anotarTurnoModalDay=0, anotarTurnoModalBarber='', anotarTurnosBarber='todos';
@@ -1837,6 +1843,7 @@ window.openRetiroManualModal = () => {
     document.getElementById('retiro-manual-monto').value = '';
     document.getElementById('retiro-manual-motivo').value = '';
     document.getElementById('retiro-manual-no-caja').checked = false;
+    document.getElementById('retiro-manual-semana-prox').checked = false;
     // Poblar barberos dinámicamente (incluye los agregados nuevos)
     document.getElementById('retiro-manual-barbero').innerHTML =
         '<option value="">Seleccioná un barbero</option>'
@@ -1850,14 +1857,15 @@ document.getElementById('retiro-manual-form').addEventListener('submit', async e
     const barbero = document.getElementById('retiro-manual-barbero').value;
     const monto = parseInt(document.getElementById('retiro-manual-monto').value);
     const motivo = document.getElementById('retiro-manual-motivo').value.trim();
-    const fecha = new Date().toLocaleDateString('en-CA');   // el momento del retiro
+    const semanaProx = document.getElementById('retiro-manual-semana-prox').checked;   // fecha del próximo lunes, fuera de la caja de hoy
+    const fecha = semanaProx ? proximoLunes() : new Date().toLocaleDateString('en-CA');   // el momento del retiro
     if (!barbero || !monto) return;
     btn.disabled = true; btn.textContent = 'Guardando...';
     try {
         await addDoc(collection(db, PATH_RETIROS), {
             barbero, monto, fecha,
             ...(motivo ? { descripcion: motivo } : {}),
-            ...(document.getElementById('retiro-manual-no-caja').checked ? { afectaCaja: false } : {}),
+            ...(document.getElementById('retiro-manual-no-caja').checked || semanaProx ? { afectaCaja: false } : {}),
             userEmail: BARBER_NAME_TO_EMAIL[barbero] || '',
             estado: 'confirmado',
             confirmadoPor: currentUser.email,
