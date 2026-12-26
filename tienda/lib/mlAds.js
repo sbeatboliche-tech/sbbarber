@@ -66,9 +66,9 @@ export async function actualizarCampania(id, cambios) {
 
 // ---- Regla semanal del presupuesto (aprobada por el dueño el 23/12/2026) ----
 // Los lunes, solo la campaña PRUEBA.campaniaId, con los 7 días anteriores completos y si hace 7 días o más que nadie la
-// toca (ni a mano): de a $500, nunca más de $4.000 ni menos de $1.500. El ROAS para no perder con los kits es ~4,5x
+// toca (ni a mano): de a $500, nunca más de $6.000 ni menos de $1.500 (tope subido el 26/12/2026: con $3.000 gastaba todo con ROAS 10-18x). El ROAS para no perder con los kits es ~4,5x
 // (queda ~22-24% de lo cobrado), por eso sube recién con 10x y baja con menos de 6x.
-export const REGLA = { paso: 500, tope: 4000, piso: 1500, roasSube: 10, roasBaja: 6, usoMinimo: 0.85, diasQuieta: 7 };
+export const REGLA = { paso: 500, tope: 6000, piso: 1500, roasSube: 10, roasBaja: 6, usoMinimo: 0.85, diasQuieta: 7 };
 
 // Decide sin tocar nada. c = campaña de estadoAds; null si no corresponde cambiar.
 export function decidirPresupuesto(c, quietaDias) {
