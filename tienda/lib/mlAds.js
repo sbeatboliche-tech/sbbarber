@@ -68,6 +68,7 @@ export async function actualizarCampania(id, cambios) {
 // Los lunes, solo la campaña PRUEBA.campaniaId, con los 7 días anteriores completos y si hace 7 días o más que nadie la
 // toca (ni a mano): de a $500, nunca más de $6.000 ni menos de $1.500 (tope subido el 26/12/2026: con $3.000 gastaba todo con ROAS 10-18x). El ROAS para no perder con los kits es ~4,5x
 // (queda ~22-24% de lo cobrado), por eso sube recién con 10x y baja con menos de 6x.
+export const SEGUIDORES = { desde: '2026-12-26', revisar: '2027-01-02', presupuesto: 7000 };
 export const REGLA = { paso: 500, tope: 6000, piso: 1500, roasSube: 10, roasBaja: 6, usoMinimo: 0.85, diasQuieta: 7 };
 
 // Decide sin tocar nada. c = campaña de estadoAds; null si no corresponde cambiar.
@@ -179,6 +180,11 @@ export async function revisionPublicidad(hoy = fechaAR()) {
     }
     if (stockKit != null && stockKit <= PRUEBA.stockMinimo && hoy <= PRUEBA.volver) {
         avisos.push({ tipo: 'stock', titulo: `📦 Quedan ${stockKit} Kit X3 aftershave`, cuerpo: 'Con la publicidad subida se pueden terminar. Reponé aftershave o bajá la campaña.' });
+    }
+    // Campaña de ML para sumar seguidores (Mi página, $7.000/día, mínimo de ML), prueba de 7 días aprobada por el dueño
+    // el 26/12/2026: el 2/1 recordar mirar seguidores nuevos y ventas a seguidores (Mi página) y pausarla si no rinde.
+    if (hoy === SEGUIDORES.revisar) {
+        avisos.push({ tipo: 'seguidores', titulo: '👥 Terminó la semana de prueba de seguidores en ML', cuerpo: 'Gastó ~$49.000. Mirá en Mi página cuántos seguidores nuevos trajo y cuántos compraron; si no rinde, pausala en Publicidad → Atraer seguidores.' });
     }
     // Lunes: resumen de la semana (lunes a domingo) contra la anterior.
     if (esLunesAR(hoy) && !enPrueba) {
