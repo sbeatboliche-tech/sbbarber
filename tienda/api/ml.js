@@ -260,6 +260,38 @@ export default async function handler(req, res) {
                 }
                 return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
             }
+            case 'vistas': {
+                // (solo dueños) Visitas de los últimos `dias` (30) y calidad de cada publicación activa, para el plan de vistas
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const dias = Math.min(90, Math.max(7, Number(req.query.dias) || 30));
+                const hasta = new Date(), desde = new Date(Date.now() - dias * 86400e3);
+                const f = d => d.toISOString().slice(0, 10);
+                const pubs = [...new Map((await listarPublicaciones()).filter(p => p.status === 'active').map(p => [p.itemId, p])).values()];
+                const visitas = {};
+                for (let i = 0; i < pubs.length; i += 50) {
+                    const ids = pubs.slice(i, i + 50).map(p => p.itemId).join(',');
+                    const r = await mlFetch(`/visits/items?ids=${ids}&date_from=${f(desde)}&date_to=${f(hasta)}`).catch(e => ({ error: e.message }));
+                    if (!r.error) Object.assign(visitas, r);
+                    else visitas.__error = r.error;
+                }
+                const calidad = {};
+                for (let i = 0; i < pubs.length; i += 6) {
+                    await Promise.all(pubs.slice(i, i + 6).map(async p => {
+                        try {
+                            const q = await mlFetch(`/item/${p.itemId}/performance`);
+                            const pendientes = [];
+                            (q.buckets || []).forEach(bk => (bk.variables || []).forEach(v => (v.rules || []).forEach(r => {
+                                if (r.status === 'PENDING') pendientes.push(r.wordings?.title || r.key);
+                            })));
+                            calidad[p.itemId] = { puntaje: q.score ?? null, nivel: q.level_wording || q.level || null, pendientes: pendientes.slice(0, 8) };
+                        } catch (e) { calidad[p.itemId] = { error: e.message.slice(0, 120) }; }
+                    }));
+                }
+                return res.json({ dias, error: visitas.__error || null, publicaciones: pubs.map(p => ({
+                    itemId: p.itemId, titulo: p.title, precio: p.precio, stock: p.stock, catalogo: !!p.catalogo, tipo: p.tipo || p.listing_type_id || null,
+                    vendidas: p.vendidas ?? p.sold_quantity ?? null, visitas: visitas[p.itemId] ?? null, ...calidad[p.itemId]
+                })) });
+            }
             case 'stock-aviso':
                 // (solo dueños) Productos que se quedan sin stock al ritmo de venta actual (lib/stockAviso.js)
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
