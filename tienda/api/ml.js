@@ -253,6 +253,11 @@ export default async function handler(req, res) {
                     if (Object.keys(cambios).length) await ref.update(cambios);
                     return res.json({ ok: true, campos: Object.keys(cambios).length, items: (await ref.get()).data()?.items || {} });
                 }
+                if (req.query.auto && /^MLA\d+$/.test(req.query.auto)) {   // diagnóstico: precio automático de ML de una publicación
+                    const id = req.query.auto, leer = u => mlFetch(u).catch(e => ({ error: e.message }));
+                    const [automation, rules] = await Promise.all([leer(`/pricing-automation/items/${id}/automation`), leer(`/pricing-automation/items/${id}/rules`)]);
+                    return res.json({ automation, rules });
+                }
                 return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
             }
             case 'stock-aviso':
