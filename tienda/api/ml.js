@@ -260,6 +260,13 @@ export default async function handler(req, res) {
                 }
                 return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
             }
+            case 'ml-get': {
+                // (solo dueños) Diagnóstico: GET de solo lectura a la API de ML, solo rutas de publicaciones/visitas/calidad
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const ruta = String(req.query.path || '');
+                if (!/^\/(items|item|visits|user-products|user-product|products|highlights|trends|sites\/MLA\/search)[\/?][\w\-\/?=&,.%]*$/.test(ruta) || ruta.includes('..')) return res.status(400).json({ error: 'Ruta no permitida' });
+                return res.json(await mlFetch(ruta).catch(e => ({ error: e.message })));
+            }
             case 'vistas': {
                 // (solo dueños) Visitas de los últimos `dias` (30) y calidad de cada publicación activa, para el plan de vistas
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
