@@ -483,6 +483,15 @@ export function gananciaVenta(v, { costoDe } = {}) {
     return cu == null ? null : (Number(v.total) || 0) - cu * (Number(v.cantidad) || 0);
 }
 
+// Venta del local (dueños): la ganancia chica al lado del precio, o "cargar costo" si el producto no tiene costo
+export function gananciaLocal(v, { costoDe } = {}) {
+    if (v.canal === 'ml' || v.esRegalo || v.tipo === 'bebida') return '';
+    const g = gananciaVenta(v, { costoDe });
+    if (g != null) return `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums" title="Ganancia (cobrado − costo)">${g >= 0 ? '+' : '−'}${plata(Math.abs(g))}</span>`;
+    return v.productoId ? `<button type="button" data-cargar-costo data-id="${esc(v.productoId)}" data-nombre="${esc(v.producto || '')}" class="leading-tight">
+        <span class="block text-[10px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-1.5 py-0.5">cargar costo</span></button>` : '';
+}
+
 // Etiqueta FLEX (solo si el envío es Flex)
 // Un envío por orden: va en la fila que tiene el Flex (o, si todavía no se anotó, en la primera de la orden)
 // Flex de ML sin anotar todavía: la diferencia del envío se anota cuando el paquete sale, y eso solo lo revisa el

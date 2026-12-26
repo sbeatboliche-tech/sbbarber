@@ -1860,7 +1860,7 @@ import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../asset
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia } from "../assets/ganancias-ml.js?v=g24"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, gananciaLocal } from "../assets/ganancias-ml.js?v=g25"; // facturado vs. lo que queda de cada venta de ML
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -3079,12 +3079,8 @@ const totalVentasDueno = ventas => esDuenoSB
     ? ventas.reduce((s, v) => s + (gananciaVentaDueno(v) || 0), 0)
     : ventas.reduce((s, v) => s + (v.total || 0), 0);
 const plataSigno = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString('es-AR');
-// Ganancia chica al lado del precio de una venta del local (dueños, si el producto tiene costo)
-const gananciaLocalTag = v => {
-    if (!esDuenoSB || v.canal === 'ml') return '';
-    const g = gananciaVentaDueno(v);
-    return g == null ? '' : `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums" title="Ganancia (cobrado − costo)">${g >= 0 ? '+' : ''}${plataSigno(g)}</span>`;
-};
+// Ganancia chica al lado del precio de una venta del local (dueños); sin costo, botón "cargar costo"
+const gananciaLocalTag = v => esDuenoSB ? gananciaLocal(v, { costoDe: costoProductoML }) : '';
 
 function renderVentas() {
     const { hoy, today, todayEnd } = getDashFecha();

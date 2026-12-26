@@ -1175,7 +1175,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia } from "../assets/ganancias-ml.js?v=g24"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia, gananciaLocal } from "../assets/ganancias-ml.js?v=g25"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1981,14 +1981,13 @@ function renderVentasHistorial() {
             const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
             const cant = v.cantidad>1 ? ` <span class="text-indigo-300 font-bold">×${v.cantidad}</span>` : '';
             const regaloTag = v.esRegalo ? ` <span class="text-[10px] text-pink-400">🎁${v.motivo ? ' ' + v.motivo : ''}</span>` : '';
-            const g = verML && !esML ? gananciaVenta(v, { costoDe }) : null;
             const mlTag = esML && verML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + etiquetaFlex(v) : '';
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
                     <span class="text-xs text-gray-200">${v.producto}${cant}${regaloTag}${mlTag}</span>
                 </div>
-                <div class="flex items-center gap-2 flex-shrink-0">${g != null ? `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}">${g >= 0 ? '+' : ''}${plataS(g)}</span>` : ''}${esML && verML ? gananciaML(v, { costoDe }) : (v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
+                <div class="flex items-center gap-2 flex-shrink-0">${verML && !esML ? gananciaLocal(v, { costoDe }) : ''}${esML && verML ? gananciaML(v, { costoDe }) : (v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
             </div>`;
         }).join('');
         return `<div class="bg-black/30 rounded-xl p-3 border border-white/5">
@@ -2716,7 +2715,7 @@ function render() {
                             <div class="text-[10px] text-gray-500">${meta}</div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">${!esML && verML && gananciaVenta(v, { costoDe }) != null ? `<span class="text-[10px] font-bold text-emerald-400 tabular-nums" title="Ganancia (cobrado − costo)">+$${Math.round(gananciaVenta(v, { costoDe })).toLocaleString('es-AR')}</span>` : ''}${esML && verML ? gananciaML(v, { costoDe }) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
+                    <div class="flex items-center gap-2 flex-shrink-0">${!esML && verML ? gananciaLocal(v, { costoDe }) : ''}${esML && verML ? gananciaML(v, { costoDe }) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
                 </div>`;
             }).join('');
             const ventasDiv = document.createElement('div');
