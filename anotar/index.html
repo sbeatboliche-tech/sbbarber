@@ -209,6 +209,12 @@
                 </div>
             </button>
 
+            <!-- Envíos de Julia (solo dueños): lista entre dos fechas, assets/envios-julia.js -->
+            <button id="julia-card" type="button" onclick="window.abrirEnviosJulia()" class="hidden w-full items-center justify-between text-left glass-card rounded-2xl p-5 border border-pink-400/20 bg-pink-400/5 no-select">
+                <span class="text-pink-300 text-xs font-bold uppercase tracking-wider flex items-center gap-2"><i class="fas fa-box"></i> Envíos de Julia</span>
+                <i class="fas fa-chevron-right text-xs text-gray-500"></i>
+            </button>
+
             <!-- Desafío semanal: 30 cortes en la semana = $25.000 extra. Se resetea solo porque
                  cuenta cortes desde el lunes de la semana en curso (misma lógica que "semana" en render()). -->
             <div id="challenge-card" class="hidden glass-card rounded-2xl p-5 border border-amber-500/20 bg-amber-500/5 no-select">
@@ -1175,6 +1181,7 @@ import { initClientes, pickerCliente, resolverCliente, limpiarCliente, normTelef
 import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../assets/escaner.js";
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
+import { abrirEnviosJulia } from "../assets/envios-julia.js?v=j1"; // envíos de Julia entre dos fechas
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia, gananciaLocal } from "../assets/ganancias-ml.js?v=g26"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
@@ -1380,6 +1387,9 @@ function init() {
                 initGananciasML({ auth });
                 alCambiarNetos(() => { render(); if (!document.getElementById('gastos-view').classList.contains('hidden')) renderVentasHistorial(); });
                 window.abrirGananciasML = abrirGananciasML;
+                window.abrirEnviosJulia = () => abrirEnviosJulia(db);
+                document.getElementById('julia-card').classList.remove('hidden');
+                document.getElementById('julia-card').classList.add('flex');
                 document.getElementById('btn-ganancias-ml').classList.remove('hidden');
                 document.getElementById('btn-ganancias-ml').classList.add('flex');
             }

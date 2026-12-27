@@ -1099,6 +1099,7 @@
                     <button type="button" onclick="window.abrirCamaraScan(c => window.handleScanGlobal(c))" class="w-full mt-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 font-bold py-2.5 rounded-xl text-xs transition"><i class="fas fa-camera mr-1"></i> Escanear etiqueta con la cámara</button>
                     <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
                     <button onclick="window.cobrarJulia()" id="btn-cobrar-julia" class="w-full mt-2 bg-transparent border border-pink-400/50 hover:bg-pink-500/10 text-pink-300 font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"><i class="fas fa-hand-holding-usd"></i> <span id="julia-cobrar-label">Cobrar</span></button>
+                    <button type="button" onclick="window.abrirEnviosJulia()" class="w-full mt-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 font-bold py-3 rounded-xl text-sm transition"><i class="fas fa-calendar-days text-pink-400 mr-1"></i> Ver envíos entre dos fechas</button>
                     <div class="text-[10px] text-gray-500 uppercase tracking-widest mt-5 mb-2">Por semana (lunes a domingo)</div>
                     <div id="julia-semanas" class="space-y-2"><p class="text-xs text-gray-600 text-center py-3">Sin envíos cargados</p></div>
                 </div>
@@ -1862,6 +1863,7 @@ import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
 import { initFacturas, abrirFacturas } from "../assets/facturas.js?v=f3"; // facturas de ARCA de las ventas de ML
 import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, gananciaLocal } from "../assets/ganancias-ml.js?v=g26"; // facturado vs. lo que queda de cada venta de ML
+import { abrirEnviosJulia } from "../assets/envios-julia.js?v=j1"; // envíos de Julia entre dos fechas
 import { revisarSuscripcion, abrirSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -7024,6 +7026,7 @@ window.editarFlexDia = (fecha) => {
 // Cobro: cada día guarda en cobradoZonas los paquetes que ya se le cobraron (por zona). Lo pendiente es zonas − cobradoZonas,
 // así si se agregan paquetes a un día ya cobrado solo se cobra la diferencia. Precio = lo que cobra la logística en esa zona.
 const PATH_JULIA = 'flex_julia';
+window.abrirEnviosJulia = () => abrirEnviosJulia(db);   // assets/envios-julia.js
 let juliaDias = [], juliaCarga = {}, juliaEnvios = {}, juliaEditado = false;
 function normJuliaDia(x) {
     const d = normFlexDia(x);
@@ -7032,7 +7035,7 @@ function normJuliaDia(x) {
     Object.entries(x.cobradoZonas && typeof x.cobradoZonas === 'object' ? x.cobradoZonas : {}).forEach(([k, v]) => { const n = flexCant(v); if (n) cobradoZonas[String(k)] = n; });
     // envios = { numeroDeEnvio: { zona, ciudad, cobrado } } (opcional: los días cargados solo con cantidades no tienen)
     const envios = {};
-    Object.entries(d.envios).forEach(([id, e]) => { envios[id] = { zona: e.zona, ciudad: e.ciudad, cobrado: !!x.envios?.[id]?.cobrado }; });
+    Object.entries(d.envios).forEach(([id, e]) => { envios[id] = { zona: e.zona, ciudad: e.ciudad, cp: e.cp, cobrado: !!x.envios?.[id]?.cobrado }; });
     return { ...d, envios, cobradoZonas, cobradoEn: x.cobradoEn?.toDate ? x.cobradoEn.toDate() : null };
 }
 const juliaPrecio = z => flexZonas.find(x => x.nombre === z)?.precio || 0;
