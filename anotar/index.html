@@ -1053,6 +1053,10 @@
                     <input type="checkbox" id="retiro-manual-no-caja" class="w-5 h-5 accent-violet-500">
                     <span class="text-sm text-gray-300 font-semibold">Que no cuente al cierre de caja</span>
                 </label>
+                <label class="flex items-center gap-3 p-4 rounded-xl bg-black/30 border border-gray-700 cursor-pointer no-select">
+                    <input type="checkbox" id="retiro-manual-semana-prox" class="w-5 h-5 accent-violet-500">
+                    <span class="text-sm text-gray-300 font-semibold">Descontar la semana que viene</span>
+                </label>
                 <button type="submit" id="btn-submit-retiro-manual" class="w-full bg-gradient-to-r from-violet-600 to-purple-600 text-white p-4 rounded-xl font-bold text-lg shadow-lg uppercase tracking-widest">Confirmar</button>
             </form>
         </div>
@@ -1172,7 +1176,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
-import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia } from "../assets/ganancias-ml.js?v=g22"; // facturado vs. lo que queda de cada venta de ML
+import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia, gananciaLocal } from "../assets/ganancias-ml.js?v=g26"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { ruta } from "../assets/rutas-barberia.js?v=e3"; // SB: rutas de siempre; otra barbería: barberias/{id}/...
 import { BARBERIA_ID, ES_SB, exigirAcceso, olvidarBarberia, configInicial, escucharConfig, barberosActivos, etiquetaBarbero, mapaEmails, temaDe, comisionesBase, comisionConReglas, servicioDisponible, moduloActivo } from "../assets/config-barberia.js?v=e3";
@@ -1298,6 +1302,11 @@ const PRODUCTOS_BARBER_BASE = !ES_SB ? [] : [
 
 let app, auth, db, currentUser;
 let allCuts=[], allExpenses=[], allStock=[], allGastos=[], allConteos=[];
+// Un retiro anotado con fecha futura (ej. la cuota de la semana que viene) recién cuenta desde ese día:
+// los filtros de la semana van "desde el lunes", sin tope, y sin esto se descontaba también en la semana actual.
+const noFuturo = r => (r.fecha || '') <= new Date().toLocaleDateString('en-CA');
+// Lunes de la semana que viene (los retiros con fecha futura no cuentan hasta esa semana: ver noFuturo)
+const proximoLunes = () => { const d = new Date(); d.setDate(d.getDate() + (8 - (d.getDay() || 7))); return d.toLocaleDateString('en-CA'); };
 let allRetiros=[], allPropinas=[], allVentas=[], allTurnos=[];
 let esDuenoML = false;   // dueños de SB: ven lo que deja cada venta de ML (assets/ganancias-ml.js)
 let anotarTurnosDay=0, anotarTurnoModalDay=0, anotarTurnoModalBarber='', anotarTurnosBarber='todos';
@@ -1535,9 +1544,9 @@ function renderBalanceCard(barberName) {
     const today=new Date(); const wd=today.getDay()||7;
     const ws=new Date(today); if(wd!==1) ws.setDate(today.getDate()-(wd-1)); ws.setHours(0,0,0,0);
     const weekStartStr=ws.toLocaleDateString('en-CA');
-    const totalRetiros=allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr&&r.estado==='confirmado').reduce((s,r)=>s+r.monto,0);
+    const totalRetiros=allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr&&noFuturo(r)&&r.estado==='confirmado').reduce((s,r)=>s+r.monto,0);
     const totalPropinas=allPropinas.filter(p=>!p.eliminado&&p.fecha>=weekStartStr&&p.estado==='confirmado').reduce((s,p)=>s+p.monto,0);
-    const pendRetiros=allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr&&r.estado==='pendiente').reduce((s,r)=>s+r.monto,0);
+    const pendRetiros=allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr&&noFuturo(r)&&r.estado==='pendiente').reduce((s,r)=>s+r.monto,0);
     const pendPropinas=allPropinas.filter(p=>!p.eliminado&&p.fecha>=weekStartStr&&p.estado==='pendiente').reduce((s,p)=>s+p.monto,0);
     // Lo que generó en cortes esta semana (su parte según la comisión), para ver las propinas al lado
     const cortesSemana=allCuts.filter(c=>!c.eliminado&&c.barber===barberName&&c.createdAt&&c.createdAt.toDate()>=ws);
@@ -1591,7 +1600,7 @@ function renderHistoryBarber(barberName) {
     const ws=new Date(today); if(wd!==1) ws.setDate(today.getDate()-(wd-1)); ws.setHours(0,0,0,0);
     const weekStartStr=ws.toLocaleDateString('en-CA');
     const combined=[
-        ...allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr).map(r=>({...r,tipo:'retiro'})),
+        ...allRetiros.filter(r=>!r.eliminado&&r.fecha>=weekStartStr&&noFuturo(r)).map(r=>({...r,tipo:'retiro'})),
         ...allPropinas.filter(p=>!p.eliminado&&p.fecha>=weekStartStr).map(p=>({...p,tipo:'propina'}))
     ].sort((a,b)=>(b.creadoEn?.seconds||0)-(a.creadoEn?.seconds||0));
     const list=document.getElementById('retiros-history');
@@ -1634,7 +1643,7 @@ function renderHistoryAdmin() {
     const ws=new Date(today); if(wd!==1) ws.setDate(today.getDate()-(wd-1)); ws.setHours(0,0,0,0);
     const weekStartStr=ws.toLocaleDateString('en-CA');
     const combined=[
-        ...allRetiros.filter(r=>!r.eliminado&&r.estado!=='pendiente'&&r.fecha>=weekStartStr).map(r=>({...r,tipo:'retiro'})),
+        ...allRetiros.filter(r=>!r.eliminado&&r.estado!=='pendiente'&&r.fecha>=weekStartStr&&noFuturo(r)).map(r=>({...r,tipo:'retiro'})),
         ...allPropinas.filter(p=>!p.eliminado&&p.estado!=='pendiente'&&p.fecha>=weekStartStr).map(p=>({...p,tipo:'propina'}))
     ].sort((a,b)=>(b.creadoEn?.seconds||0)-(a.creadoEn?.seconds||0)).slice(0,40);
     const list=document.getElementById('retiros-history');
@@ -1666,7 +1675,7 @@ function renderWeeklyTotalsAdmin() {
     weekStart.setHours(0,0,0,0);
     const weekStartStr = weekStart.toLocaleDateString('en-CA');
     const totals = {};
-    allRetiros.filter(r => !r.eliminado && r.fecha >= weekStartStr && r.estado !== 'rechazado')
+    allRetiros.filter(r => !r.eliminado && r.fecha >= weekStartStr && noFuturo(r) && r.estado !== 'rechazado')
         .forEach(r => { totals[r.barbero] = (totals[r.barbero] || 0) + r.monto; });
     const propTotals = {};
     allPropinas.filter(p => !p.eliminado && p.fecha >= weekStartStr && p.estado === 'confirmado')
@@ -1759,7 +1768,7 @@ function renderBarberDetail(name) {
     const today = new Date(); const wd = today.getDay()||7;
     const ws = new Date(today); if(wd!==1) ws.setDate(today.getDate()-(wd-1)); ws.setHours(0,0,0,0);
     const weekStartStr = ws.toLocaleDateString('en-CA');
-    const myRetiros = allRetiros.filter(r => !r.eliminado && r.barbero === name && r.fecha >= weekStartStr);
+    const myRetiros = allRetiros.filter(r => !r.eliminado && r.barbero === name && r.fecha >= weekStartStr && noFuturo(r));
     const myPropinas = allPropinas.filter(p => !p.eliminado && p.barbero === name && p.fecha >= weekStartStr);
 
     const totalRetirado = myRetiros.filter(r => !r.eliminado && r.estado === 'confirmado').reduce((s,r) => s+r.monto, 0);
@@ -1838,6 +1847,7 @@ window.openRetiroManualModal = () => {
     document.getElementById('retiro-manual-monto').value = '';
     document.getElementById('retiro-manual-motivo').value = '';
     document.getElementById('retiro-manual-no-caja').checked = false;
+    document.getElementById('retiro-manual-semana-prox').checked = false;
     // Poblar barberos dinámicamente (incluye los agregados nuevos)
     document.getElementById('retiro-manual-barbero').innerHTML =
         '<option value="">Seleccioná un barbero</option>'
@@ -1851,14 +1861,15 @@ document.getElementById('retiro-manual-form').addEventListener('submit', async e
     const barbero = document.getElementById('retiro-manual-barbero').value;
     const monto = parseInt(document.getElementById('retiro-manual-monto').value);
     const motivo = document.getElementById('retiro-manual-motivo').value.trim();
-    const fecha = new Date().toLocaleDateString('en-CA');   // el momento del retiro
+    const semanaProx = document.getElementById('retiro-manual-semana-prox').checked;   // fecha del próximo lunes, fuera de la caja de hoy
+    const fecha = semanaProx ? proximoLunes() : new Date().toLocaleDateString('en-CA');   // el momento del retiro
     if (!barbero || !monto) return;
     btn.disabled = true; btn.textContent = 'Guardando...';
     try {
         await addDoc(collection(db, PATH_RETIROS), {
             barbero, monto, fecha,
             ...(motivo ? { descripcion: motivo } : {}),
-            ...(document.getElementById('retiro-manual-no-caja').checked ? { afectaCaja: false } : {}),
+            ...(document.getElementById('retiro-manual-no-caja').checked || semanaProx ? { afectaCaja: false } : {}),
             userEmail: BARBER_NAME_TO_EMAIL[barbero] || '',
             estado: 'confirmado',
             confirmadoPor: currentUser.email,
@@ -1974,14 +1985,13 @@ function renderVentasHistorial() {
             const icon = v.tipo==='bebida' ? '🥤' : esML ? '🛒' : '💈';
             const cant = v.cantidad>1 ? ` <span class="text-indigo-300 font-bold">×${v.cantidad}</span>` : '';
             const regaloTag = v.esRegalo ? ` <span class="text-[10px] text-pink-400">🎁${v.motivo ? ' ' + escTxt(v.motivo) : ''}</span>` : '';
-            const g = verML && !esML ? gananciaVenta(v, { costoDe }) : null;
             const mlTag = esML && verML ? ' <span class="text-yellow-600 text-[10px] font-bold">ML</span>' + etiquetaFlex(v) : '';
             return `<div class="flex items-center justify-between py-1.5 border-b border-white/5 last:border-0">
                 <div class="flex items-center gap-2">
                     <span class="text-sm leading-none">${icon}</span>
                     <span class="text-xs text-gray-200">${v.producto}${cant}${regaloTag}${mlTag}</span>
                 </div>
-                <div class="flex items-center gap-2 flex-shrink-0">${g != null ? `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'}">${g >= 0 ? '+' : ''}${plataS(g)}</span>` : ''}${esML && verML ? gananciaML(v, { costoDe }) : (v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
+                <div class="flex items-center gap-2 flex-shrink-0">${verML && !esML ? gananciaLocal(v, { costoDe }) : ''}${esML && verML ? gananciaML(v, { costoDe }) : (v.total||0)>0?`<span class="text-xs font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
             </div>`;
         }).join('');
         return `<div class="bg-black/30 rounded-xl p-3 border border-white/5">
@@ -2709,7 +2719,7 @@ function render() {
                             <div class="text-[10px] text-gray-500">${meta}</div>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">${!esML && verML && gananciaVenta(v, { costoDe }) != null ? `<span class="text-[10px] font-bold text-emerald-400 tabular-nums" title="Ganancia (cobrado − costo)">+$${Math.round(gananciaVenta(v, { costoDe })).toLocaleString('es-AR')}</span>` : ''}${esML && verML ? gananciaML(v, { costoDe }) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
+                    <div class="flex items-center gap-2 flex-shrink-0">${!esML && verML ? gananciaLocal(v, { costoDe }) : ''}${esML && verML ? gananciaML(v, { costoDe }) : v.esRegalo ? `<span class="text-xs font-bold text-pink-400">Regalo</span>` : (v.total||0)>0?`<span class="text-sm font-bold text-indigo-300">$${v.total.toLocaleString('es-AR')}</span>`:''}</div>
                 </div>`;
             }).join('');
             const ventasDiv = document.createElement('div');

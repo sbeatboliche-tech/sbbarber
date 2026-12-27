@@ -207,7 +207,7 @@ function tarjetaVenta(v) {
           ${renglon('Recibiste', `${plata(v.neto)} <span class="text-gray-500 font-normal">(${pct(v.neto, v.facturado)}%)</span>`, 'text-emerald-300 font-bold text-xs')}
           ${v.flex ? (v.flex.diferencia == null
             ? `<div class="text-amber-400/80">Flex ${esc(v.flex.zona)}: sin tarifa</div>`
-            : renglon(`Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
+            : renglon(v.flex.gratis ? `Flex ${esc(v.flex.zona)} con envío gratis: bonificación ML ${plata(v.flex.pagaML)} − moto ${plata(v.flex.logistica)}` : `Flex ${esc(v.flex.zona)}: ML ${plata(v.flex.pagaML)} − logística ${plata(v.flex.logistica)}`, (v.flex.diferencia >= 0 ? '+' : '') + plata(v.flex.diferencia), v.flex.diferencia >= 0 ? 'text-emerald-300' : 'text-red-400')) : ''}
           ${v.despacho ? renglon('Embalaje', '−' + plata(v.despacho.empaque), 'text-red-300/90') : ''}
           ${v.despacho?.punto ? renglon('Punto de despacho', '+' + plata(v.despacho.punto), 'text-emerald-300') : ''}
           ${v.costo ? renglon('Costo de los productos', '−' + plata(v.costo), 'text-amber-300') : ''}
@@ -311,7 +311,7 @@ async function enviarNetos() {
     if (netoCola.size) enviarNetos();
 }
 
-const CALCULO = 4;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
+const CALCULO = 5;   // = CALCULO de tienda/lib/gananciasML.js: las ventas calculadas con otra versión se recalculan
 // Fila de ML sin ganancia confiable: sin neto, de otra versión, o reciente sin comisión de ML (todavía no la informó).
 // DIAS_COMISION = el de tienda/lib/gananciasML.js
 const DIAS_COMISION = 4;
@@ -322,8 +322,9 @@ const faltaNeto = f => f.mlNeto == null || f.mlCalc !== CALCULO || (!(Number(f.m
 function flexDe(v) {
     const f = v.mlFlex;
     if (!f || f.logistica == null || v.mlEnvioDe) return null;   // mlEnvioDe: el envío del carrito está en otra orden
-    const paga = Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
-    return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica };
+    // envío gratis a nuestro cargo: ML no paga la tarifa Flex, solo una bonificación chica (lib/gananciasML.js)
+    const paga = v.mlEnvioGratis ? (Number(v.mlEnvioCobrado) || 0) : Number(v.mlEnvioCobrado) > 0 ? Number(v.mlEnvioCobrado) : f.pagaML;
+    return paga == null ? null : { zona: f.zona, pagaML: paga, logistica: f.logistica, diferencia: paga - f.logistica, gratis: !!v.mlEnvioGratis };
 }
 // Envío de la venta, una vez por orden (primera fila): embalaje (etiqueta $50 + bolsa $70) en todo lo que se despacha y
 // $180 que ML paga por paquete despachado en nuestro punto de despacho (envíos de ML, no Flex). Datos del dueño (12/2026).
@@ -482,6 +483,15 @@ export function gananciaVenta(v, { costoDe } = {}) {
     return cu == null ? null : (Number(v.total) || 0) - cu * (Number(v.cantidad) || 0);
 }
 
+// Venta del local (dueños): la ganancia chica al lado del precio, o "cargar costo" si el producto no tiene costo
+export function gananciaLocal(v, { costoDe } = {}) {
+    if (v.canal === 'ml' || v.esRegalo || v.tipo === 'bebida') return '';
+    const g = gananciaVenta(v, { costoDe });
+    if (g != null) return `<span class="text-[10px] font-bold ${g >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums" title="Ganancia (cobrado − costo)">${g >= 0 ? '+' : '−'}${plata(Math.abs(g))}</span>`;
+    return v.productoId ? `<button type="button" data-cargar-costo data-id="${esc(v.productoId)}" data-nombre="${esc(v.producto || '')}" class="leading-tight">
+        <span class="block text-[10px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-1.5 py-0.5">cargar costo</span></button>` : '';
+}
+
 // Etiqueta FLEX (solo si el envío es Flex)
 // Un envío por orden: va en la fila que tiene el Flex (o, si todavía no se anotó, en la primera de la orden)
 // Flex de ML sin anotar todavía: la diferencia del envío se anota cuando el paquete sale, y eso solo lo revisa el
@@ -499,19 +509,22 @@ export function etiquetaFlex(v) {
     if (v.canal === 'ml' && !v.mlFlex && v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')) revisarFlexPendiente();
     if (v.canal !== 'ml' || !(v.mlFlex || (v.mlLogistica === 'self_service' && /^ml-\d+-0$/.test(v.id || '')))) return '';
     const fx = flexDe(v);
-    const titulo = fx ? `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}` : 'Envío Flex';
-    return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
+    const titulo = !fx ? 'Envío Flex'
+        : fx.gratis ? `Envío Flex ${fx.zona} con envío gratis a tu cargo: bonificación de ML ${plata(fx.pagaML)} − moto ${plata(fx.logistica)} = ${plata(fx.diferencia)}`
+        : `Envío Flex ${fx.zona}: entra ${plata(fx.pagaML)} − logística ${plata(fx.logistica)} = ${plata(fx.diferencia)}`;
+    return ` <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 align-middle" title="${esc(titulo)}">FLEX${fx?.gratis ? ' GRATIS' : ''}${fx ? ` ${fx.diferencia >= 0 ? '+' : ''}${plata(fx.diferencia)}` : ''}</span>`;
 }
 
 // Costo de compra cargado desde la venta misma (sin ir a otra pantalla)
-window.__cargarCostoML = (productoId, nombre) => {
+// itemId (sin productoId): publicación de ML sin enlazar; el costo es por cada una vendida (kit entero)
+window.__cargarCostoML = (productoId, nombre, itemId) => {
     const viejo = document.getElementById('gml-costo'); if (viejo) viejo.remove();
     const f = document.createElement('div');
     f.id = 'gml-costo';
     f.className = 'fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
     f.innerHTML = `<form class="w-full sm:max-w-sm bg-zinc-950 border border-white/15 rounded-t-2xl sm:rounded-2xl p-5 space-y-3">
         <div><h3 class="text-base font-bold text-white">¿Cuánto te cuesta?</h3>
-        <p class="text-xs text-gray-400">${esc(nombre)} — lo que pagás por cada unidad. Con esto se calcula la ganancia de cada venta.</p></div>
+        <p class="text-xs text-gray-400">${esc(nombre)} — ${productoId ? 'lo que pagás por cada unidad' : 'lo que te cuesta cada una de esta publicación (si es un kit, el kit entero). Queda guardado para las próximas ventas'}. Con esto se calcula la ganancia de cada venta.</p></div>
         <input name="costo" type="number" inputmode="decimal" min="0" step="any" required placeholder="Costo por unidad" data-scan="nativo"
           class="w-full px-3 py-3 rounded-xl bg-black/60 border border-white/20 text-white text-lg outline-none focus:border-white/50">
         <p data-err class="text-xs text-red-400 hidden"></p>
@@ -526,8 +539,9 @@ window.__cargarCostoML = (productoId, nombre) => {
         const btn = e.target.querySelector('button:not([data-cancelar])');
         btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
         try {
-            const r = await pedir('action=costo', { productoId, costo: Number(e.target.elements.costo.value) });
-            costoRecien[productoId] = r.costo;
+            const costo = Number(e.target.elements.costo.value);
+            const r = await pedir('action=costo', productoId ? { productoId, costo } : { itemId, costo });
+            if (productoId) costoRecien[productoId] = r.costo;
             f.remove();
             onNetoCambio?.();
         } catch (err) {
@@ -544,7 +558,8 @@ document.addEventListener('click', e => {
     const b = e.target.closest?.('[data-cargar-costo]');
     if (!b) return;
     e.stopPropagation(); e.preventDefault();
-    const id = b.dataset.id || '';
+    const id = b.dataset.id || '', item = b.dataset.item || '';
+    if (item && !id) { if (/^MLA\d+$/.test(item)) window.__cargarCostoML('', b.dataset.nombre || '', item); return; }
     if (!/^[\w-]{1,150}$/.test(id)) return;
     window.__cargarCostoML(id, b.dataset.nombre || '');
 }, true);
@@ -588,6 +603,8 @@ export function gananciaML(v, { costoDe } = {}) {
         return falta.productoId
             ? `<button type="button" data-cargar-costo data-id="${esc(falta.productoId)}" data-nombre="${esc(falta.producto || '')}" class="text-right leading-tight">
                 <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
+            : falta.mlItemId ? `<button type="button" data-cargar-costo data-item="${esc(falta.mlItemId)}" data-nombre="${esc(falta.mlTitulo || falta.producto || '')}" class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: el costo queda guardado para esta publicación">
+                <span class="block text-[11px] font-bold text-amber-300 border border-amber-500/40 rounded-md px-2 py-1">cargar costo</span></button>`
             : `<button type="button" ${abrir} class="text-right leading-tight" title="Esta publicación no está enlazada a un producto del local: enlazala en Stock de productos para poder cargarle el costo">
                 <span class="block text-[11px] font-bold text-gray-400">sin producto</span><span class="block text-[9px] text-gray-600">ganancia</span></button>`;
     }
@@ -599,7 +616,7 @@ export function gananciaML(v, { costoDe } = {}) {
     // "producto" ya tiene restado el embalaje; el punto de despacho (envíos de ML) va aparte como el Flex
     const env = (v.filasKit || [v]).map(envioDe).find(Boolean);
     const punto = env?.punto || 0;
-    const detalle = fx ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)} ${fx >= 0 ? '+' : ''}${plata(fx)}`
+    const detalle = fx ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - fx)} · flex ${esc(zona)}${fxd.gratis ? ' gratis' : ''} ${fx >= 0 ? '+' : ''}${plata(fx)}`
         : punto ? `${v.mlEnvioGrupo ? 'productos' : v.mlKit ? 'kit' : 'producto'} ${plata(g - punto)} · punto +${plata(punto)}`
         : flexPendiente ? '+ flex al despachar' : 'ganancia';
     return `<button type="button" ${abrir} class="text-right leading-tight" title="Ver el desglose">

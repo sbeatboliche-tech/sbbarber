@@ -25,8 +25,11 @@ import { facturaPdf, facturarVentaML, subirFacturasPendientes } from '../lib/fac
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
-import { reporteGanancias, guardarCosto, guardarNetoOrden } from '../lib/gananciasML.js';
+import { reporteGanancias, guardarCosto, guardarCostoPublicacion, guardarNetoOrden } from '../lib/gananciasML.js';
 import { revisionPublicidad, actualizarCampania } from '../lib/mlAds.js';
+import { revisarPrecios } from '../lib/mlRobotPrecios.js';
+import { revisarStock } from '../lib/stockAviso.js';
+import { informeML, textoInforme } from '../lib/mlInforme.js';
 
 export const config = { maxDuration: 60 }; // el análisis del Convenio pide datos de muchas ventas
 import { ML_AUTH_URL, CONFIG_DOC, redirectUri, exchangeCode, saveTokens, mlFetch, getCuenta, getAccessToken, listarPublicaciones, sincronizarStock, cambiarPrecio, cambiarTipo, subirDocumentoFiscal } from '../lib/ml.js';
@@ -170,6 +173,8 @@ export default async function handler(req, res) {
             case 'costo':
                 if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                // {productoId, costo} = producto del local; {itemId, costo} = publicación de ML sin enlazar
+                if (req.body?.itemId && !req.body?.productoId) return res.json(await guardarCostoPublicacion(req.body.itemId, req.body.costo));
                 return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
             case 'envio': {
                 // Diagnóstico (solo dueños): el envío de una orden tal como lo devuelve ML, con sus costos
@@ -231,6 +236,86 @@ export default async function handler(req, res) {
                 const { id, ...cambios } = req.body || {};
                 return res.json(await actualizarCampania(id, cambios));
             }
+            case 'robot-precios': {
+                // (solo dueños) Robot de precios del catálogo (lib/mlRobotPrecios.js): GET = qué haría; POST aplicar=1 = lo hace ya.
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                if (req.method === 'POST' && req.body?.items) {
+                    // Configurar items: {items: {MLA..: {max?, min?, excluir?, base?, anterior?, puesto?, subidoEl?}}} (null borra el campo)
+                    const { FieldValue } = await import('firebase-admin/firestore');
+                    const cambios = {};
+                    for (const [id, cfg] of Object.entries(req.body.items)) {
+                        if (!/^MLA\d+$/.test(id) || !cfg || typeof cfg !== 'object') continue;
+                        for (const k of ['max', 'min', 'base', 'anterior', 'puesto', 'pisoAuto']) if (k in cfg) cambios[`items.${id}.${k}`] = cfg[k] === null ? FieldValue.delete() : Math.round(Number(cfg[k])) || FieldValue.delete();
+                        if ('excluir' in cfg) cambios[`items.${id}.excluir`] = cfg.excluir ? String(cfg.excluir).slice(0, 100) : FieldValue.delete();
+                        for (const k of ['subidoEl', 'desde']) if (k in cfg) cambios[`items.${id}.${k}`] = /^\d{4}-\d{2}-\d{2}$/.test(cfg[k] || '') ? cfg[k] : FieldValue.delete();
+                    }
+                    const ref = barberDb().doc('ml_config/precios');
+                    await ref.set({ configuradoEn: new Date() }, { merge: true });
+                    if (Object.keys(cambios).length) await ref.update(cambios);
+                    return res.json({ ok: true, campos: Object.keys(cambios).length, items: (await ref.get()).data()?.items || {} });
+                }
+                if (req.query.auto && /^MLA\d+$/.test(req.query.auto)) {   // diagnóstico: precio automático de ML de una publicación
+                    const id = req.query.auto, leer = u => mlFetch(u).catch(e => ({ error: e.message }));
+                    const [automation, rules] = await Promise.all([leer(`/pricing-automation/items/${id}/automation`), leer(`/pricing-automation/items/${id}/rules`)]);
+                    return res.json({ automation, rules });
+                }
+                return res.json(await revisarPrecios({ aplicar: req.method === 'POST' && !!req.query.aplicar }));
+            }
+            case 'ml-get': {
+                // (solo dueños) Diagnóstico: GET de solo lectura a la API de ML, solo rutas de publicaciones/visitas/calidad
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const ruta = String(req.query.path || '');
+                if (!/^\/(items|item|visits|user-products|user-product|products|highlights|trends|advertising|sites\/MLA\/search)[\/?][\w\-\/?=&,.%]*$/.test(ruta) || ruta.includes('..')) return res.status(400).json({ error: 'Ruta no permitida' });
+                return res.json(await mlFetch(ruta, req.query.v ? { headers: { 'api-version': String(Number(req.query.v) || 1) } } : {}).catch(e => ({ error: e.message })));
+            }
+            case 'item-fotos': {
+                // (solo dueños) POST {itemId, fotos: [{id} | {source}]} → reemplaza las fotos de la publicación (en ese orden).
+                // id = foto ya subida a ML (se puede reusar la de otra publicación nuestra); source solo de sbbarber.com.ar
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const { itemId, fotos } = req.body || {};
+                if (!/^MLA\d+$/.test(itemId || '') || !Array.isArray(fotos) || !fotos.length || fotos.length > 12) return res.status(400).json({ error: 'Datos inválidos' });
+                const pictures = fotos.map(f => f?.id && /^[\w-]{5,60}$/.test(f.id) ? { id: f.id }
+                    : f?.source && /^https:\/\/(sbbarber\.com\.ar|tienda\.sbbarber\.com\.ar)\/[\w\-\/.%]+\.(jpg|jpeg|png|webp)$/i.test(f.source) ? { source: f.source } : null);
+                if (pictures.some(x => !x)) return res.status(400).json({ error: 'Foto inválida' });
+                const r = await mlFetch(`/items/${itemId}`, { method: 'PUT', body: { pictures } });
+                return res.json({ ok: true, fotos: (r.pictures || []).map(x => x.id) });
+            }
+            case 'vistas': {
+                // (solo dueños) Visitas de los últimos `dias` (30) y calidad de cada publicación activa, para el plan de vistas
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const dias = Math.min(90, Math.max(7, Number(req.query.dias) || 30));
+                const pubs = [...new Map((await listarPublicaciones()).filter(p => p.status === 'active').map(p => [p.itemId, p])).values()];
+                const visitas = {}, calidad = {};
+                for (let i = 0; i < pubs.length; i += 6) {
+                    await Promise.all(pubs.slice(i, i + 6).map(async p => {
+                        const v = await mlFetch(`/items/${p.itemId}/visits/time_window?last=${dias}&unit=day`).catch(() => null);
+                        if (v) visitas[p.itemId] = v.total_visits ?? null;
+                        if (p.catalogo) return;   // en catálogo la calidad es la de la ficha del producto (ML no la da por publicación)
+                        try {
+                            const q = await mlFetch(`/item/${p.itemId}/performance`);
+                            const pendientes = [];
+                            const juntar = n => { (n.variables || []).forEach(juntar); (n.rules || []).forEach(juntar); if (n.status === 'PENDING' && n.wordings?.title) pendientes.push(n.wordings.title); };
+                            (q.buckets || []).forEach(juntar);
+                            calidad[p.itemId] = { puntaje: q.score ?? null, nivel: q.level ?? null, pendientes: [...new Set(pendientes)].slice(0, 8) };
+                        } catch (e) { calidad[p.itemId] = { error: e.message.slice(0, 120) }; }
+                    }));
+                }
+                return res.json({ dias, publicaciones: pubs.map(p => ({
+                    itemId: p.itemId, titulo: p.title, precio: p.precio, stock: p.stock, catalogo: !!p.catalogo, tipo: p.tipo || p.listing_type_id || null,
+                    vendidas: p.vendidas ?? p.sold_quantity ?? null, visitas: visitas[p.itemId] ?? null, ...calidad[p.itemId]
+                })) });
+            }
+            case 'informe': {
+                // (solo dueños) Informe de ML por publicación: visitas, ventas, ganancia y publicidad (lib/mlInforme.js)
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const r = await informeML({ dias: req.query.dias });
+                return res.json({ ...r, texto: textoInforme(r) });
+            }
+            case 'stock-aviso':
+                // (solo dueños) Productos que se quedan sin stock al ritmo de venta actual (lib/stockAviso.js)
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json({ alertas: await revisarStock() });
             case 'ads': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 return res.json(await revisionPublicidad(/^\d{4}-\d\d-\d\d$/.test(req.query.hoy || '') ? req.query.hoy : undefined));

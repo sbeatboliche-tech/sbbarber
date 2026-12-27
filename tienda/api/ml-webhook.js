@@ -35,7 +35,7 @@ import { anotarFlex } from '../lib/mlFlex.js';
 import { facturarVentaML } from '../lib/facturaPdf.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarGasto } from '../lib/gasto.js';
-import { guardarNetoOrden, costoDeProducto } from '../lib/gananciasML.js';
+import { guardarNetoOrden, costoDeProducto, COSTOS_PUBLICACION } from '../lib/gananciasML.js';
 
 const PATH_VENTAS = 'ventas_productos';
 
@@ -114,6 +114,8 @@ export async function procesarOrden(orderId, userId) {
             // En una transacción todas las lecturas van antes que las escrituras.
             const ids = [...new Set(enlazadas.map(f => f.comp.prod.id))];
             const snaps = await Promise.all(ids.map(id => tx.get(db.doc(`${PRODUCTOS}/${id}`))));
+            // Sin enlazar: el costo que el dueño le cargó a esa publicación (una lectura, solo si hay alguna así)
+            const costosPub = filas.some(f => !f.comp) ? ((await tx.get(db.doc(COSTOS_PUBLICACION))).data() || {}) : {};
             const stockNuevo = Object.fromEntries(ids.map((id, k) => [id, Number(snaps[k].data()?.stock) || 0]));
             enlazadas.forEach(f => { stockNuevo[f.comp.prod.id] = Math.max(0, stockNuevo[f.comp.prod.id] - f.l.cantidad * f.comp.unidades); });
             Object.entries(stockNuevo).forEach(([id, stock]) => tx.update(db.doc(`${PRODUCTOS}/${id}`), { stock }));
@@ -144,6 +146,7 @@ export async function procesarOrden(orderId, userId) {
                     ...(comp && (l.comps.length > 1 || u > 1) ? { mlKit: true, mlUnidades: u } : {}),
                     ...(comp ? { productoId: comp.prod.id } : { sinEnlazar: true }),
                     ...(comp && costoDeProducto(comp.prod, l.titulo) != null ? { costoUnit: costoDeProducto(comp.prod, l.titulo) } : {}),
+                    ...(!comp && costosPub[l.itemId] != null ? { costoUnit: Number(costosPub[l.itemId]) } : {}),
                     creadoEn: FieldValue.serverTimestamp()
                 });
             });
