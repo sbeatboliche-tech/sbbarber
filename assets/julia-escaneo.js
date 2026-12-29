@@ -358,7 +358,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         const escrito = hoja.querySelector('[data-h="cp"]')?.value || '';   // si ya lo empezó a escribir, manda lo suyo
         if (escrito) return mostrarHoja({ id, sender, cp: escrito, leyendo: false });
         mostrarHoja({ id, sender, cp: r.cp, pre: r.zona ? { zona: r.zona, ciudad: r.ciudad } : null, aviso: r.aviso,
-            auto: r.auto && sender === JULIA_SENDER,   // solo se guarda solo si la etiqueta es de Julia leyendo: false, fallo: !r.cp && !r.zona });
+            auto: r.auto && sender === JULIA_SENDER, leyendo: false, fallo: !r.cp && !r.zona });   // solo se guarda solo si la etiqueta es de Julia
     }
 
     // Vuelve a leer, ignorando el mismo QR un rato (si sigue en cuadro no lo carga dos veces)
