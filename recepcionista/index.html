@@ -4418,7 +4418,8 @@ window.handleScanGlobal = handleScan;
 // --- Etiquetas Flex de Julia por QR (lector o cámara) ---
 // El QR de la etiqueta Flex de ML es un JSON {"id":"<n° de envío>","t":"lm","sender_id":..,"hash_code":..}: trae el número
 // pero NO la dirección, por eso se pide el código postal (los 4 números grandes de la etiqueta). La zona y la localidad
-// se aprenden por código postal de los envíos ya cargados (CABA = CP 1000-1499 sale sola); la primera vez se eligen.
+// salen solas por código postal: CABA = CP 1000-1499, el conurbano y alrededores por JULIA_CP (armada con la lista de
+// zonas de la logística, la misma de tienda/lib/flexZonas.js) y lo que ya se cargó antes manda sobre la tabla.
 // El lector escribe como teclado y con el teclado en español las comillas y llaves salen cambiadas: se busca por texto.
 const JULIA_SENDER = '136012756';   // cuenta de ML de Julia (GEXXA), sale en sus etiquetas
 function leerEtiquetaFlex(raw) {
@@ -4431,6 +4432,52 @@ function leerEtiquetaFlex(raw) {
     const id = /(?:^|[^a-z_])id[^0-9a-z]{0,6}(\d{9,13})/i.exec(t)?.[1];
     if (!id) return null;
     return { id, sender: /sender[^0-9]{0,8}(\d{4,13})/i.exec(t)?.[1] || null };
+}
+// Código postal → [localidad, zona]. Los CP compartidos por localidades de zonas distintas (ej. 1894 Villa Elisa /
+// Pereyra) no están: esos se eligen a mano y quedan aprendidos.
+const JULIA_CP = (() => {
+    const t = {
+        'Zona 1': '1868 Piñeyro,1869 Gerli,1870 Avellaneda,1871 Dock Sud,1872 Sarandí,1874 Villa Domínico,1875 Wilde,' +
+            '1822 Valentín Alsina,1824 Lanús,1825 Monte Chingolo,1826 Remedios de Escalada,' +
+            '1828 Banfield,1832 Lomas de Zamora,1834 Temperley,1836 Llavallol,' +
+            '1704 Ramos Mejía,1752 Lomas del Mirador,1754 San Justo,1766 La Tablada,1768 Villa Madero,1770 Tapiales,1778 Ciudad Evita,' +
+            '1686 Hurlingham,1688 Villa Tesei,1713 Villa Udaondo,1714 Ituzaingó,1706 Haedo,1708 Morón,1712 Castelar,' +
+            '1644 Victoria,1646 San Fernando,1640 Martínez,1641 Acassuso,1642 San Isidro,1643 Beccar,1607 Villa Adelina,1609 Boulogne,' +
+            '1650 San Martín,1651 San Andrés,1653 Villa Ballester,1655 José León Suárez,1672 Villa Lynch,' +
+            '1674 Sáenz Peña,1675 Villa Raffo,1676 Santos Lugares,1678 Caseros,1682 Martín Coronado,1684 El Palomar,1702 Ciudadela,' +
+            '1602 Florida,1603 Villa Martelli,1604 Florida Oeste,1605 Munro,1636 Olivos,1638 Vicente López',
+        'Zona 2': '1876 Bernal,1878 Quilmes,1879 Quilmes Oeste,1881 San Francisco Solano,1882 Ezpeleta,' +
+            '1845 José Mármol,1846 Adrogué,1847 Rafael Calzada,1849 Claypole,1852 Burzaco,1854 Longchamps,1856 Glew,' +
+            '1884 Berazategui,1885 Hudson,1886 Ranelagh,1888 Florencio Varela,1889 Bosques,1890 Juan María Gutiérrez,' +
+            '1838 Luis Guillón,1839 9 de Abril,1842 Monte Grande,1804 Ezeiza,1806 Tristán Suárez,1812 Carlos Spegazzini,' +
+            '1753 Villa Luzuriaga,1755 Rafael Castillo,1757 Laferrere,1759 González Catán,1761 Pontevedra,1763 Virrey del Pino,1765 Isidro Casanova,1772 Villa Celina,' +
+            '1665 José C. Paz,1612 Ing. Adolfo Sourdeaux,1613 Los Polvorines,1614 Villa de Mayo,1615 Grand Bourg,1667 Tortuguitas,' +
+            '1716 Libertad,1718 San Antonio de Padua,1722 Merlo,1723 Mariano Acosta,1738 La Reja,1742 Paso del Rey,1744 Moreno,1746 Francisco Álvarez,1664 Trujui,' +
+            '1659 Campo de Mayo,1661 Bella Vista,1663 San Miguel,' +
+            '1610 Ricardo Rojas,1611 Don Torcuato,1617 General Pacheco,1618 El Talar,1621 Benavídez,1648 Tigre,1670 Nordelta',
+        'Zona 3': '1619 Garín,1623 Ingeniero Maschwitz,1625 Escobar,1627 Matheu,1629 Pilar,1631 Villa Rosa,1633 Fátima,1635 Presidente Derqui,1669 Del Viso,' +
+            '1748 General Rodríguez,1727 Marcos Paz,6700 Luján,6708 Open Door,2800 Zárate,2804 Campana,2812 Capilla del Señor,' +
+            '1814 Cañuelas,1862 Guernica,1864 Alejandro Korn,1865 San Vicente,1980 Brandsen,' +
+            '1896 City Bell,1897 Gonnet,1900 La Plata,1923 Berisso,1925 Ensenada'
+    };
+    const m = {};
+    Object.entries(t).forEach(([zona, l]) => l.split(',').forEach(x => { const i = x.indexOf(' '); m[x.slice(0, i)] = [x.slice(i + 1), zona]; }));
+    return m;
+})();
+const juliaNorm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+// Zona por CP con los nombres de zona configurados ("Zona 1" puede llamarse "GBA 1"). Lo cargado a mano en Paquetes
+// Flex → Zonas y precios (localidades o CP de cada zona) manda sobre la tabla.
+function juliaZonaPorCP(cp, zonasN, zonaCaba) {
+    const propia = l => flexZonas.find(z => String(z.localidades || '').split(',').map(juliaNorm).includes(l))?.nombre;
+    const porCp = propia(cp);
+    if (porCp) return { zona: porCp, ciudad: JULIA_CP[cp]?.[0] || '' };
+    if (+cp >= 1000 && +cp <= 1499) return { zona: zonaCaba, ciudad: '', caba: true };
+    const fila = JULIA_CP[cp];
+    if (!fila) return null;
+    const [ciudad, base] = fila;
+    const num = base.slice(-1);
+    const zona = propia(juliaNorm(ciudad)) || zonasN.find(n => n === base) || zonasN.find(n => new RegExp('(^|\\D)' + num + '\\s*$').test(n)) || base;
+    return { zona, ciudad };
 }
 const juliaLugar = e => [e?.ciudad, e?.cp ? `CP ${e.cp}` : ''].filter(Boolean).join(' · ');
 let _juliaScan = null;   // el envío que se está cargando (si llega otro escaneo, se avisa)
@@ -4480,7 +4527,7 @@ async function juliaEscaneo({ id, sender }) {
     document.body.appendChild(ov);
     const $ = s => ov.querySelector(s);
     const inCp = $('[data-a="cp"]'), inCiudad = $('[data-a="ciudad"]'), info = $('[data-a="info"]'), nuevo = $('[data-a="nuevo"]'), btnOk = $('[data-a="ok"]');
-    let zona = null, ciudadConocida = '', guardando = false;
+    let zona = null, ciudadConocida = '', guardando = false, porTabla = false;
     const marcar = () => {
         ov.querySelectorAll('[data-z]').forEach(b => { b.style.borderColor = b.dataset.z === zona ? '#ec4899' : 'transparent'; b.style.background = b.dataset.z === zona ? 'rgba(236,72,153,.2)' : '#262626'; });
         btnOk.disabled = !zona; btnOk.style.opacity = zona ? '1' : '.4';
@@ -4501,21 +4548,26 @@ async function juliaEscaneo({ id, sender }) {
     };
     inCp.oninput = () => {
         inCp.value = inCp.value.replace(/\D/g, '').slice(0, 4);
-        zona = null; ciudadConocida = ''; info.textContent = ''; nuevo.style.display = 'none';
+        zona = null; ciudadConocida = ''; porTabla = false; info.textContent = ''; nuevo.style.display = 'none';
         if (inCp.value.length === 4) {
-            const cp = inCp.value, sabido = cps[cp];
+            const cp = inCp.value, sabido = cps[cp], tabla = sabido ? null : juliaZonaPorCP(cp, zonasN, zonaCaba);
             if (sabido) {
                 zona = sabido.zona; ciudadConocida = sabido.ciudad;
                 info.innerHTML = `→ <span style="color:#f472b6">${escHtml(zona)}</span>${ciudadConocida ? ' · ' + escHtml(ciudadConocida) : ''}`;
+            } else if (tabla) {
+                // Sale sola por la tabla: Enter guarda; los botones quedan a mano por si la logística la cobra en otra zona
+                zona = tabla.zona; porTabla = true;
+                nuevo.style.display = 'block'; inCiudad.value = tabla.ciudad;
+                info.innerHTML = `→ <span style="color:#f472b6">${escHtml(zona)}</span>${tabla.ciudad ? ' · ' + escHtml(tabla.ciudad) : ''} · Enter para guardar` +
+                    (tabla.caba ? '<br><span style="color:#737373;font-size:11px;font-weight:400">el barrio es opcional</span>' : '');
             } else {
                 nuevo.style.display = 'block'; inCiudad.value = '';
-                if (+cp >= 1000 && +cp <= 1499) { zona = zonaCaba; info.innerHTML = `→ <span style="color:#f472b6">${escHtml(zonaCaba)}</span> · poné el barrio (opcional) y Enter`; }
-                else info.textContent = 'Código postal nuevo: poné la localidad y elegí la zona';
+                info.textContent = 'Código postal nuevo: poné la localidad y elegí la zona';
             }
         }
         marcar();
     };
-    inCp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (zona && nuevo.style.display === 'none') guardar(); else if (inCp.value.length === 4) inCiudad.focus(); } };
+    inCp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); if (zona && (porTabla || nuevo.style.display === 'none')) guardar(); else if (inCp.value.length === 4) inCiudad.focus(); } };
     inCiudad.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); guardar(); } };
     ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { zona = b.dataset.z; marcar(); if (inCiudad.value.trim()) guardar(); else inCiudad.focus(); });
     btnOk.onclick = guardar;
