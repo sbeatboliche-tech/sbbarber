@@ -6,13 +6,16 @@
    - escanearEtiquetasJulia(db, { email }): (anotar, celu) cámara que lee el QR y, de la misma foto,
      el código postal impreso en la etiqueta (OCR con Tesseract.js, se carga la primera vez). El QR NO
      trae la dirección y ML no deja ver los envíos de otra cuenta (/shipments responde Forbidden), por
-     eso se lee el CP de la etiqueta. Muestra la zona y se guarda con un toque; después sigue con la próxima.
+     eso se lee la etiqueta: el CP y la localidad (lista de tienda/lib/flexZonas.js + barrios de CABA).
+     Si el CP y la localidad dicen la misma zona se guarda solo (1,5 s para cancelar); si no coinciden
+     o falta algo, se muestra la zona propuesta y se guarda con un toque. Después sigue con la próxima.
 
    Datos: flex_julia/{AAAA-MM-DD} = { fecha, envios: {numero: {zona, ciudad, cp, cobrado}}, zonas: {zona: n}, total }
    (lo mismo que escribe recepcionista → Paquetes Flex). Zonas: flex_config/zonas.
    ========================================================= */
 import { doc, collection, query, orderBy, limit, increment, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDocs, getDoc } from "./uso-lecturas.js?v=u2";
+import { TABLA, zonaDe } from "../tienda/lib/flexZonas.js?v=j3";
 
 export const JULIA_SENDER = '136012756';   // cuenta de ML de Julia (GEXXA), sale en sus etiquetas
 
@@ -138,7 +141,8 @@ function enderezar(src, loc) {
 
 // Busca el código postal entre lo que leyó el OCR: 4 números sueltos (o "CP 1640", "B1640ABC"); manda el más grande
 // (en la etiqueta el CP va en letra grande), con puntos extra si dice "CP" antes o si es un CP conocido.
-function elegirCP(words) {
+const elegirCP = words => elegirCPdet(words)?.cp || null;
+function elegirCPdet(words) {
     const cands = [];
     words.forEach((w, i) => {
         if ((String(w.text || '').match(/\d/g) || []).length < 3) return;   // "LOLA" no es 1010
@@ -152,14 +156,104 @@ function elegirCP(words) {
         let p = alto * Math.max(0.3, (w.confidence || 50) / 100);
         if (/C\.?P/.test(t) || /^C\.?P\.?:?$/.test(antes)) p *= 2;
         if (JULIA_CP[cp] || esCabaCP(cp)) p *= 1.6;
-        cands.push({ cp, p });
+        cands.push({ cp, p, w });
     });
     cands.sort((a, b) => b.p - a.p);
-    return cands[0]?.cp || null;
+    return cands[0] ? { ...cands[0], todos: cands } : null;
 }
 
-// Para probar la lectura sin cámara (consola): _prueba.leer(canvas|img)
-export const _prueba = { elegirCP, enderezar, leer: async img => elegirCP((await (await ocr()).recognize(img)).data.words || []) };
+// ---- Localidad impresa en la etiqueta ----
+const CABA_BARRIOS = ['Agronomía', 'Almagro', 'Balvanera', 'Barracas', 'Belgrano', 'Boedo', 'Caballito', 'Chacarita', 'Coghlan', 'Colegiales',
+    'Constitución', 'Flores', 'Floresta', 'La Boca', 'La Paternal', 'Liniers', 'Mataderos', 'Monte Castro', 'Montserrat', 'Monserrat', 'Nueva Pompeya',
+    'Núñez', 'Palermo', 'Parque Avellaneda', 'Parque Chacabuco', 'Parque Chas', 'Parque Patricios', 'Puerto Madero', 'Recoleta', 'Retiro',
+    'Saavedra', 'San Cristóbal', 'San Nicolás', 'San Telmo', 'Vélez Sársfield', 'Versalles', 'Villa Crespo', 'Villa del Parque', 'Villa Devoto',
+    'Villa General Mitre', 'Villa Lugano', 'Villa Luro', 'Villa Ortúzar', 'Villa Pueyrredón', 'Villa Real', 'Villa Riachuelo', 'Villa Santa Rita',
+    'Villa Soldati', 'Villa Urquiza'];
+const CABA_CLAVES = ['capital federal', 'caba', 'ciudad autonoma de buenos aires', 'ciudad autonoma buenos aires', 'ciudad de buenos aires'];
+const titulo = t => t.split(' ').map((p, i) => i && /^(de|del|la|las|los|y)$/.test(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+let LUGARES = null;   // nombre normalizado → { nombre lindo, caba?, clave? }
+function lugares() {
+    if (LUGARES) return LUGARES;
+    const m = new Map(), lindo = {};
+    Object.values(JULIA_CP).forEach(([n]) => { lindo[norm(n)] = n; });
+    Object.values(TABLA).flat().forEach(l => { const k = norm(l); if (k.length >= 4 && !/^\d/.test(k)) m.set(k, { nombre: lindo[k] || titulo(k) }); });
+    CABA_BARRIOS.forEach(b => m.set(norm(b), { nombre: b, caba: true }));
+    CABA_CLAVES.forEach(c => m.set(c, { nombre: '', caba: true, clave: true }));
+    return LUGARES = m;
+}
+function lev(a, b) {
+    const f = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+        let prev = f[0]; f[0] = i;
+        for (let j = 1; j <= b.length; j++) { const t = f[j]; f[j] = Math.min(f[j] + 1, f[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+    }
+    return f[b.length];
+}
+// Todas las localidades/barrios que aparecen en el texto (de 1 a 4 palabras; con 1-2 letras mal leídas en los nombres largos)
+function buscarLugares(words) {
+    const t = [];
+    words.forEach(w => {
+        const b = w.bbox || {}, cx = ((b.x0 || 0) + (b.x1 || 0)) / 2, cy = ((b.y0 || 0) + (b.y1 || 0)) / 2;
+        norm(w.text).split(' ').filter(Boolean).forEach(s => t.push({ s, cx, cy }));
+    });
+    const L = lugares(), porN = {};
+    for (const k of L.keys()) { const n = k.split(' ').length; (porN[n] = porN[n] || []).push(k); }
+    const res = [];
+    for (let i = 0; i < t.length; i++) for (let n = 1; n <= 4 && i + n <= t.length; n++) {
+        const j = t.slice(i, i + n).map(x => x.s).join(' ');
+        let k = L.has(j) ? j : null, d = 0;
+        if (!k && j.length >= 7) for (const c of porN[n] || []) {
+            if (c.length < 7 || Math.abs(c.length - j.length) > 2) continue;
+            const dd = lev(c, j);
+            if (dd <= (c.length >= 11 ? 2 : 1) && (!k || dd < d)) { k = c; d = dd; }
+        }
+        if (k) res.push({ k, ...L.get(k), i, n, d, cx: t[i].cx, cy: t[i].cy });
+    }
+    // "Parque Avellaneda" (CABA) no es también "Avellaneda": se descartan las que quedan adentro de una más larga
+    return res.filter(a => !res.some(b => b !== a && b.k.length > a.k.length && b.i <= a.i && b.i + b.n >= a.i + a.n));
+}
+// CP + localidad → { cp, zona, ciudad, auto, aviso }. auto = el CP y la localidad dicen la misma zona.
+// lugarDe(cp) = lo aprendido de envíos anteriores o la tabla (zonaPorCP).
+function analizarEtiqueta(words, zonas, lugarDe) {
+    const det = elegirCPdet(words);
+    const cp = det?.cp || '';
+    const b = det?.w?.bbox || {}, px = ((b.x0 || 0) + (b.x1 || 0)) / 2, py = ((b.y0 || 0) + (b.y1 || 0)) / 2;
+    const zonaCaba = zonaPorCP('1000', zonas)?.zona || 'CABA';
+    const locs = buscarLugares(words)
+        .map(l => ({ ...l, zona: l.caba ? zonaCaba : zonaDe({ city: { name: l.k } }, zonas), dist: det ? Math.hypot(l.cx - px, l.cy - py) : 0 }))
+        .filter(l => l.zona && l.zona !== 'Sin zona')
+        .sort((a, b) => a.dist - b.dist);
+    const porCp = cp ? lugarDe(cp) : null;
+    // El número más grande no es un CP conocido (ej. la altura de la calle): otro número de 4 cifras de la etiqueta
+    // que sea CP de la misma zona que la localidad leída
+    if (!porCp && det && locs.length) {
+        for (const c of det.todos.slice(1)) {
+            const l = lugarDe(c.cp);
+            const igual = l && locs.find(x => x.zona === l.zona);
+            if (igual) return { cp: c.cp, zona: l.zona, ciudad: igual.clave ? (l.ciudad || 'CABA') : igual.nombre, auto: true, locs };
+        }
+    }
+    if (porCp) {
+        const iguales = locs.filter(l => l.zona === porCp.zona);
+        const deTabla = norm(porCp.ciudad);
+        const mejor = iguales.find(l => !l.clave && l.k === deTabla) || iguales.find(l => !l.clave) || iguales[0];
+        if (mejor) return { cp, zona: porCp.zona, ciudad: mejor.clave ? (porCp.ciudad || 'CABA') : mejor.nombre, auto: true, locs };
+        const otra = locs.find(l => !l.clave);
+        return { cp, zona: porCp.zona, ciudad: porCp.ciudad || '', auto: false, locs,
+            aviso: otra ? `La etiqueta dice ${otra.nombre} (${otra.zona}) y el CP ${cp} es ${porCp.zona}: revisá` : 'No pude leer la localidad: revisá la zona' };
+    }
+    const loc = locs.find(l => !l.clave) || locs[0];
+    if (loc) return { cp, zona: loc.zona, ciudad: loc.nombre || (loc.caba ? 'CABA' : ''), auto: false, locs,
+        aviso: cp ? `CP ${cp} nuevo: la zona sale de la localidad` : 'No pude leer el CP: la zona sale de la localidad' };
+    return { cp, zona: null, ciudad: '', auto: false, locs };
+}
+
+// Para probar la lectura sin cámara (consola): _prueba.leer(canvas|img), _prueba.analizar(words)
+export const _prueba = {
+    elegirCP, enderezar, buscarLugares,
+    analizar: (words, zonas = ZONAS_BASE) => analizarEtiqueta(words, zonas, cp => zonaPorCP(cp, zonas)),
+    leer: async (img, zonas = ZONAS_BASE) => { const w = (await (await ocr()).recognize(img)).data.words || []; return { ...analizarEtiqueta(w, zonas, cp => zonaPorCP(cp, zonas)), texto: w.map(x => x.text).join(' ') }; }
+};
 
 let abierto = false;
 export async function escanearEtiquetasJulia(db, { email = null } = {}) {
@@ -182,13 +276,13 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
     document.body.appendChild(ov);
     const $ = s => ov.querySelector(s);
     const video = $('[data-a="video"]'), estado = $('[data-a="estado"]'), hoja = $('[data-a="hoja"]');
-    let stream = null, timer = null, ocupado = false, cerrado = false, dias = [], zonas = ZONAS_BASE;
+    let stream = null, timer = null, autoTimer = null, ocupado = false, cerrado = false, dias = [], zonas = ZONAS_BASE;
     const fijarEstado = (t, ok = true) => { estado.textContent = t; estado.style.color = ok ? '#e5e5e5' : '#fca5a5'; };
     const cantHoy = () => Number(dias.find(x => x.fecha === hoyISO())?.total) || 0;
     const pintarHoy = () => { $('[data-a="hoy"]').textContent = `Hoy van ${cantHoy()} envío${cantHoy() === 1 ? '' : 's'}`; };
 
     const cerrar = () => {
-        cerrado = true; abierto = false; clearInterval(timer);
+        cerrado = true; abierto = false; clearInterval(timer); clearTimeout(autoTimer);
         stream?.getTracks().forEach(t => t.stop());
         ov.remove();
     };
@@ -251,19 +345,22 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         const ya = dias.find(x => x.envios?.[id]);
         if (ya) { beep(false); fijarEstado(`El envío ${id} ya está cargado (${fmtFecha(ya.fecha)}): no se suma`, false); return seguir(2500, id); }
         mostrarHoja({ id, sender, cp: '', leyendo: true });
-        let cp = null;
+        let r = { cp: '', zona: null, ciudad: '', auto: false };
         try {
             const w = await ocr();
             const { data } = await w.recognize(foto);
-            cp = elegirCP(data.words || []);
+            r = analizarEtiqueta(data.words || [], zonas, lugarDe);
         } catch (e) { console.warn('OCR:', e); }
         if (cerrado || hoja.dataset.id !== id || hoja.dataset.guardando) return;
         const escrito = hoja.querySelector('[data-h="cp"]')?.value || '';   // si ya lo empezó a escribir, manda lo suyo
-        mostrarHoja({ id, sender, cp: escrito || cp || '', leyendo: false, fallo: !escrito && !cp });
+        if (escrito) return mostrarHoja({ id, sender, cp: escrito, leyendo: false });
+        mostrarHoja({ id, sender, cp: r.cp, pre: r.zona ? { zona: r.zona, ciudad: r.ciudad } : null, aviso: r.aviso,
+            auto: r.auto && !(sender && sender !== JULIA_SENDER), leyendo: false, fallo: !r.cp && !r.zona });
     }
 
     // Vuelve a leer, ignorando el mismo QR un rato (si sigue en cuadro no lo carga dos veces)
     function seguir(ms = 0, id = null) {
+        clearTimeout(autoTimer); autoTimer = null;
         hoja.style.display = 'none'; hoja.dataset.id = '';
         if (id) { ignorar = id; setTimeout(() => { if (ignorar === id) ignorar = null; }, 6000); }
         setTimeout(() => { if (!cerrado) { ocupado = false; fijarEstado('Apuntá al QR de la próxima etiqueta'); } }, ms);
@@ -275,7 +372,8 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         return sabido || zonaPorCP(cp, zonas);
     }
 
-    function mostrarHoja({ id, sender, cp, leyendo, fallo }) {
+    function mostrarHoja({ id, sender, cp, leyendo, fallo, pre = null, aviso = '', auto = false }) {
+        clearTimeout(autoTimer); autoTimer = null;
         const zonasN = nombresZonas(zonas);
         const ajena = sender && sender !== JULIA_SENDER;
         hoja.dataset.id = id; delete hoja.dataset.guardando;
@@ -288,6 +386,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
                 <input data-h="cp" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="CP" value="${esc(cp)}" style="width:110px;flex-shrink:0;box-sizing:border-box;background:#0a0a0a;border:1px solid #404040;border-radius:12px;padding:10px;color:#fff;font-size:24px;font-weight:800;text-align:center;letter-spacing:.12em;outline:none">
                 <p data-h="info" style="flex:1;color:#d4d4d4;font-size:14px;font-weight:700;margin:0"></p>
             </div>
+            ${aviso ? `<p style="color:#fbbf24;font-size:12px;font-weight:600;margin:8px 0 0">${esc(aviso)}</p>` : ''}
             <input data-h="ciudad" placeholder="Localidad (se acuerda para la próxima)" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:10px;background:#0a0a0a;border:1px solid #404040;border-radius:10px;padding:10px 12px;color:#fff;font-size:15px;outline:none">
             <div style="display:grid;grid-template-columns:repeat(${Math.max(1, Math.min(4, zonasN.length))},1fr);gap:6px;margin-top:8px">
                 ${zonasN.map(n => `<button type="button" data-z="${esc(n)}" style="padding:12px 4px;border-radius:10px;background:#262626;color:#e5e5e5;font-weight:800;font-size:13px;border:2px solid transparent">${esc(n)}</button>`).join('')}
@@ -302,13 +401,15 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         let zona = null, guardando = false;
         const marcar = () => {
             hoja.querySelectorAll('[data-z]').forEach(b => { const s = b.dataset.z === zona; b.style.borderColor = s ? '#ec4899' : 'transparent'; b.style.background = s ? 'rgba(236,72,153,.2)' : '#262626'; });
-            const listo = zona && inCp.value.length === 4 && !guardando;
+            // Sin CP vale si hay localidad (la etiqueta puede no tenerlo legible)
+            const listo = zona && (inCp.value.length === 4 || (!inCp.value && inCiudad.value.trim())) && !guardando;
             ok.disabled = !listo; ok.style.opacity = listo ? '1' : '.4';
         };
-        const porCp = () => {
+        const porCp = (pre = null) => {
             inCp.value = inCp.value.replace(/\D/g, '').slice(0, 4);
             zona = null;
-            if (inCp.value.length === 4) {
+            if (pre?.zona) { zona = pre.zona; inCiudad.value = pre.ciudad || ''; info.innerHTML = `→ <span style="color:#f472b6">${esc(zona)}</span>${pre.ciudad ? ' · ' + esc(pre.ciudad) : ''}`; }
+            else if (inCp.value.length === 4) {
                 const l = lugarDe(inCp.value);
                 if (l) { zona = l.zona; inCiudad.value = l.ciudad || ''; info.innerHTML = `→ <span style="color:#f472b6">${esc(zona)}</span>${l.ciudad ? ' · ' + esc(l.ciudad) : ''}`; }
                 else { inCiudad.value = ''; info.textContent = 'CP nuevo: poné la localidad y elegí la zona'; }
@@ -316,16 +417,25 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
                 : fallo ? '<span style="color:#fca5a5">No pude leer el código postal: escribí los 4 números grandes</span>' : '';
             marcar();
         };
-        inCp.oninput = porCp;
-        porCp();
-        if (!leyendo) fijarEstado(fallo ? 'Escribí el código postal' : 'Revisá la zona y tocá Guardar');
-        else fijarEstado('Leyendo la etiqueta…');
+        // Guardado solo: cualquier toque en la hoja (salvo Guardar) lo frena para poder corregir
+        const pararAuto = () => { if (!autoTimer) return; clearTimeout(autoTimer); autoTimer = null; ok.textContent = 'Guardar'; fijarEstado('Revisá la zona y tocá Guardar'); };
+        hoja.onpointerdown = e => { if (!e.target.closest('[data-h="ok"]')) pararAuto(); };
+        inCp.oninput = () => { pararAuto(); porCp(); };
+        inCiudad.oninput = () => { pararAuto(); marcar(); };
+        porCp(pre);
+        if (leyendo) fijarEstado('Leyendo la etiqueta…');
+        else if (fallo) fijarEstado('No pude leer la etiqueta: escribí el código postal');
+        else if (auto && !ok.disabled) {
+            ok.textContent = 'Guardando solo…';
+            fijarEstado('CP y localidad coinciden: se guarda solo (tocá la hoja para corregir)');
+            autoTimer = setTimeout(() => { autoTimer = null; ok.onclick(); }, 1500);
+        } else fijarEstado('Revisá la zona y tocá Guardar');
         if (fallo) setTimeout(() => inCp.focus(), 50);
         hoja.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { zona = b.dataset.z; marcar(); });
         h('[data-h="cancelar"]').onclick = () => seguir(300, id);
         ok.onclick = async () => {
             const cpV = inCp.value;
-            if (!zona || guardando || cpV.length !== 4) return;
+            if (cerrado || hoja.dataset.id !== id || ok.disabled || !zona || guardando) return;
             guardando = true; hoja.dataset.guardando = '1'; ok.textContent = 'Guardando…'; marcar();
             const ciudad = inCiudad.value.trim().slice(0, 60), hoy = hoyISO();
             try {
@@ -344,7 +454,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
                 d.envios = { ...(d.envios || {}), [id]: { zona, ciudad, cp: cpV, cobrado: false } };
                 d.total = (Number(d.total) || 0) + 1;
                 beep(true); pintarHoy();
-                fijarEstado(`✓ ${zona}${ciudad ? ' · ' + ciudad : ''} · CP ${cpV}`);
+                fijarEstado(`✓ ${zona}${ciudad ? ' · ' + ciudad : ''}${cpV ? ' · CP ' + cpV : ''}`);
                 seguir(1200, id);
             } catch (e) { guardando = false; delete hoja.dataset.guardando; ok.textContent = 'Guardar'; marcar(); beep(false); fijarEstado('No se pudo guardar: ' + e.message, false); }
         };

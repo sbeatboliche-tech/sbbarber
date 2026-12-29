@@ -8,7 +8,8 @@ export const norm = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, ''
 // Lista DEFINITIVA de la logística (la pasó el dueño el 21/12/2026): CABA = todos los barrios de Capital; el resto,
 // por partido y localidad. Lo que no está en su lista pero es del mismo partido quedó en la zona de ese partido.
 // La Matanza se parte en norte (Zona 1) y sur (Zona 2): por eso "la matanza" sola no está (decide la localidad).
-const TABLA = {
+// (exportada: la usa también assets/julia-escaneo.js para leer la localidad de las etiquetas)
+export const TABLA = {
     'Zona 1': [
         // Avellaneda
         'avellaneda', 'pineyro', 'pineiro', 'gerli', 'dock sud', 'sarandi', 'crucecita', 'villa dominico', 'wilde',
