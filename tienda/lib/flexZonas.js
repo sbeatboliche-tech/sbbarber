@@ -24,8 +24,8 @@ const TABLA = {
         'moron', 'villa sarmiento', 'haedo', 'castelar',
         // San Fernando
         'san fernando', 'victoria',
-        // San Isidro (la localidad San Isidro va en Zona 2: la logística la cobra así, dicho por el dueño el 29/12/2026)
-        'villa adelina', 'boulogne', 'boulogne sur mer', 'martinez', 'acassuso', 'beccar',
+        // San Isidro
+        'san isidro', 'villa adelina', 'boulogne', 'boulogne sur mer', 'martinez', 'acassuso', 'beccar',
         // San Martín
         'general san martin', 'san martin', 'billinghurst', 'loma hermosa', 'villa ballester', 'jose leon suarez', 'villa lynch', 'san andres', 'villa maipu', 'chilavert', 'villa libertad',
         // Tres de Febrero
@@ -62,8 +62,6 @@ const TABLA = {
         'quilmes', 'ezpeleta', 'bernal', 'san francisco solano', 'villa la florida', 'don bosco',
         // San Miguel
         'san miguel', 'campo de mayo', 'bella vista', 'muniz', 'santa maria',
-        // San Isidro (solo la localidad; el resto del partido sigue en Zona 1)
-        'san isidro',
         // Tigre
         'tigre', 'los troncos del talar', 'troncos del talar', 'ricardo rojas', 'don torcuato', 'general pacheco', 'el talar', 'benavidez', 'dique lujan',
         'rincon de milberg', 'virreyes', 'nordelta'
