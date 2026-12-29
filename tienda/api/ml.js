@@ -265,7 +265,7 @@ export default async function handler(req, res) {
                 // (solo dueños) Diagnóstico: GET de solo lectura a la API de ML, solo rutas de publicaciones/visitas/calidad
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 const ruta = String(req.query.path || '');
-                if (!/^\/(items|item|visits|user-products|user-product|products|highlights|trends|advertising|sites\/MLA\/search)[\/?][\w\-\/?=&,.%]*$/.test(ruta) || ruta.includes('..')) return res.status(400).json({ error: 'Ruta no permitida' });
+                if (!/^\/(items|item|visits|user-products|user-product|products|highlights|trends|advertising|shipments|sites\/MLA\/search)[\/?][\w\-\/?=&,.%]*$/.test(ruta) || ruta.includes('..')) return res.status(400).json({ error: 'Ruta no permitida' });
                 return res.json(await mlFetch(ruta, req.query.v ? { headers: { 'api-version': String(Number(req.query.v) || 1) } } : {}).catch(e => ({ error: e.message })));
             }
             case 'item-fotos': {
