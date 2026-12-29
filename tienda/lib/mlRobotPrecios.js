@@ -72,6 +72,7 @@ async function planAutomatico(p, it, nuestras) {
     const c = await competencia(p.itemId);
     if (c.errores.length || !c.status) return { ...base, accion: 'sin datos', errores: c.errores };
     const fila = { ...base, ganamos: c.status === 'winning', estado: c.status, ganador: c.ganadorItem, ganadorPrecio: c.ganadorPrecio, precioParaGanar: c.precioParaGanar, minAuto: auto.min_price, maxAuto: auto.max_price, regla: auto.item_rule };
+    if (c.status === 'listed') return { ...fila, accion: 'no compite (restringido por ML)' };
     const contraOtro = c.status !== 'winning' && !(c.ganadorItem !== p.itemId && nuestras.has(c.ganadorItem));
     if (contraOtro && c.precioParaGanar && it.minAutoEl !== hoyAR()) {
         const nuevo = Math.max(Number(it.pisoAuto), redondear(Number(c.precioParaGanar)));
@@ -105,6 +106,9 @@ export async function revisarPrecios({ aplicar = false } = {}) {
         const base = it.base || p.precio;
         const max = it.max || redondear(base * MAX_DEFECTO);
         const fila = { itemId: p.itemId, titulo: p.title, precio: p.precio, ganamos, estado: c.status, ganador: c.ganadorItem, ganadorPrecio: c.ganadorPrecio, precioParaGanar: c.precioParaGanar, max, min: it.min ?? null };
+        // 'listed' = ML no la deja competir por el primer lugar (ej. "Restringido para ganar" del Programa Despegue,
+        // 29/12/2026 al 3/1/2027): no se toca el precio ni se aprenden topes, porque perder o vender menos no es por el precio.
+        if (c.status === 'listed') { plan.push({ ...fila, accion: 'no compite (restringido por ML)' }); continue; }
         // 0) Desde que empezó a subir se vende mucho menos: volver al precio de antes de las subas.
         if (it.desde && it.base && p.precio > it.base && diasEntre(it.desde, hoy) >= DIAS_VENTAS) {
             const antes = ritmo(ventas[p.itemId], sumarDias(it.desde, -14), it.desde);
