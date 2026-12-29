@@ -435,6 +435,8 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
     }
 
     async function procesar({ id, sender }, foto) {
+        // Solo envíos de Julia: los Flex de nuestra cuenta de ML se cuentan solos (el sistema los lee de ML)
+        if (sender && sender !== JULIA_SENDER) { beep(false); fijarEstado('Esta etiqueta no es de Julia: no se carga (tus envíos Flex de ML se cuentan solos)', false); return seguir(3000, id); }
         beep(true);
         // Sin los envíos anteriores no se sabe si está repetido: no se deja guardar (se reintenta con el próximo escaneo)
         try { await datos; } catch (e) {
@@ -474,13 +476,12 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
     function mostrarHoja({ id, sender, cp, leyendo, fallo, pre = null, aviso = '', auto = false }) {
         clearTimeout(autoTimer); autoTimer = null;
         const zonasN = nombresZonas(zonas);
-        const ajena = sender && sender !== JULIA_SENDER;
         hoja.dataset.id = id; delete hoja.dataset.guardando;
         hoja.style.cssText = 'position:absolute;left:0;right:0;bottom:0;background:#141414;border-top:1px solid #2a2a2a;border-radius:22px 22px 0 0;padding:18px 18px;padding-bottom:max(18px,env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.6)';
         hoja.innerHTML = `
             <p style="color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin:0;text-align:center">Envío</p>
             <p style="color:#fafafa;font-size:22px;font-weight:800;margin:0;text-align:center;font-family:ui-monospace,monospace">${esc(id)}</p>
-            ${ajena ? `<p style="color:#fbbf24;font-size:12px;margin:6px 0 0;text-align:center">Ojo: no es de la cuenta de Julia (remitente #${esc(sender)}). Si es un envío tuyo de ML, se anota solo: cancelá.</p>` : ''}
+            ${!sender ? `<p style="color:#fbbf24;font-size:12px;margin:6px 0 0;text-align:center">Ojo: no se pudo leer el remitente de la etiqueta. Agregalo solo si es un envío de Julia.</p>` : ''}
             <div style="display:flex;gap:10px;align-items:center;margin-top:12px">
                 <input data-h="cp" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="CP" value="${esc(cp)}" style="width:110px;flex-shrink:0;box-sizing:border-box;background:#0a0a0a;border:1px solid #404040;border-radius:12px;padding:10px;color:#fff;font-size:24px;font-weight:800;text-align:center;letter-spacing:.12em;outline:none">
                 <p data-h="info" style="flex:1;color:#d4d4d4;font-size:14px;font-weight:700;margin:0"></p>

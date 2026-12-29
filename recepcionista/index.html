@@ -1866,7 +1866,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { onSnapshot, getDocs, getDoc, iniciarContador, escucharConHistorial } from "../assets/uso-lecturas.js?v=u2"; // mismo ?v en todos los que lo importan (si no, se carga dos veces y no cuenta)
 import { initClientes, pickerCliente, resolverCliente, limpiarCliente, normTelefono, telefonoValido } from "../assets/clientes.js";
 import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../assets/escaner.js";
-import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP, escanearEtiquetasJulia } from "../assets/julia-escaneo.js?v=6"; // etiquetas Flex de Julia: QR y zona por CP
+import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP, escanearEtiquetasJulia } from "../assets/julia-escaneo.js?v=7"; // etiquetas Flex de Julia: QR y zona por CP
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
@@ -4433,6 +4433,8 @@ window.handleScanGlobal = handleScan;
 const juliaLugar = e => [e?.ciudad, e?.cp ? `CP ${e.cp}` : ''].filter(Boolean).join(' · ');
 let _juliaScan = null;   // el envío que se está cargando (si llega otro escaneo, se avisa)
 async function juliaEscaneo({ id, sender }) {
+    // Solo envíos de Julia: los Flex de nuestra cuenta de ML se cuentan solos (el sistema los lee de ML)
+    if (sender && sender !== JULIA_SENDER) { scanBeep(false); return scanToast('Esta etiqueta no es de Julia: no se carga (tus envíos Flex de ML se cuentan solos)', false); }
     if (_juliaScan) {
         if (_juliaScan === id) return;
         scanBeep(false); return scanToast('Terminá el envío anterior: código postal y Enter', false);
@@ -4455,11 +4457,10 @@ async function juliaEscaneo({ id, sender }) {
 
     const ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.65);display:flex;align-items:center;justify-content:center;padding:16px';
-    const ajena = sender && sender !== JULIA_SENDER;
     ov.innerHTML = `<div style="background:#141414;border:1px solid #2a2a2a;border-radius:20px;padding:22px 20px;width:100%;max-width:420px">
         <p style="color:#f472b6;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 4px;text-align:center"><i class="fas fa-box"></i> Envío de Julia · hoy</p>
         <p style="color:#fafafa;font-size:26px;font-weight:800;margin:0;text-align:center;font-family:ui-monospace,monospace">${escHtml(id)}</p>
-        ${ajena ? `<p style="color:#fbbf24;font-size:12px;margin:8px 0 0;text-align:center">Ojo: esta etiqueta no es de la cuenta de Julia (remitente #${escHtml(sender)}). Si es un envío tuyo de ML, se anota solo: cancelá.</p>` : ''}
+        ${!sender ? `<p style="color:#fbbf24;font-size:12px;margin:8px 0 0;text-align:center">Ojo: no se pudo leer el remitente de la etiqueta. Cargalo solo si es un envío de Julia.</p>` : ''}
         <label style="display:block;color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin:16px 0 6px">Código postal (los 4 números grandes)</label>
         <input data-a="cp" inputmode="numeric" maxlength="4" autocomplete="off" style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #404040;border-radius:12px;padding:12px;color:#fff;font-size:28px;font-weight:800;text-align:center;letter-spacing:.2em;outline:none">
         <p data-a="info" style="min-height:20px;color:#d4d4d4;font-size:14px;font-weight:700;margin:10px 0 0;text-align:center"></p>
