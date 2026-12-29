@@ -214,6 +214,11 @@
                 <span class="text-pink-300 text-xs font-bold uppercase tracking-wider flex items-center gap-2"><i class="fas fa-box"></i> Envíos de Julia</span>
                 <i class="fas fa-chevron-right text-xs text-gray-500"></i>
             </button>
+            <!-- Escanear etiquetas de Julia con la cámara: lee el QR y el código postal, assets/julia-escaneo.js -->
+            <button id="julia-scan-card" type="button" onclick="window.escanearJulia()" class="hidden w-full items-center justify-between text-left glass-card rounded-2xl p-5 border border-pink-400/20 bg-pink-400/5 no-select">
+                <span class="text-pink-300 text-xs font-bold uppercase tracking-wider flex items-center gap-2"><i class="fas fa-qrcode"></i> Escanear etiquetas de Julia</span>
+                <i class="fas fa-camera text-xs text-gray-500"></i>
+            </button>
 
             <!-- Desafío semanal: 30 cortes en la semana = $25.000 extra. Se resetea solo porque
                  cuenta cortes desde el lunes de la semana en curso (misma lógica que "semana" en render()). -->
@@ -1182,6 +1187,7 @@ import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../a
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // "Eliminar mi cuenta" (lo pide Apple)
 import { abrirEnviosJulia } from "../assets/envios-julia.js?v=j1"; // envíos de Julia entre dos fechas
+import { escanearEtiquetasJulia } from "../assets/julia-escaneo.js?v=1"; // cargar envíos de Julia con la cámara
 import { revisarSuscripcion } from "../assets/suscripcion.js?v=s4"; // cobro de la app a otras barberías
 import { initGananciasML, abrirGananciasML, gananciaML, alCambiarNetos, gananciaVenta, etiquetaFlex, agruparKitsML, costoDeProductoLocal, notaVentasDia, esperandoGanancia, gananciaLocal } from "../assets/ganancias-ml.js?v=g26"; // facturado vs. lo que queda de cada venta de ML
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
@@ -1390,6 +1396,9 @@ function init() {
                 window.abrirEnviosJulia = () => abrirEnviosJulia(db);
                 document.getElementById('julia-card').classList.remove('hidden');
                 document.getElementById('julia-card').classList.add('flex');
+                window.escanearJulia = () => escanearEtiquetasJulia(db, { email: user.email });
+                document.getElementById('julia-scan-card').classList.remove('hidden');
+                document.getElementById('julia-scan-card').classList.add('flex');
                 document.getElementById('btn-ganancias-ml').classList.remove('hidden');
                 document.getElementById('btn-ganancias-ml').classList.add('flex');
             }
