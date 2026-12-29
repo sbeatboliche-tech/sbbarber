@@ -7,8 +7,10 @@
      el código postal impreso en la etiqueta (OCR con Tesseract.js, se carga la primera vez). El QR NO
      trae la dirección y ML no deja ver los envíos de otra cuenta (/shipments responde Forbidden), por
      eso se lee la etiqueta: el CP y la localidad (lista de tienda/lib/flexZonas.js + barrios de CABA).
-     Si el CP y la localidad dicen la misma zona se guarda solo (1,5 s para cancelar); si no coinciden
-     o falta algo, se muestra la zona propuesta y se guarda con un toque. Después sigue con la próxima.
+     Si el CP y la localidad dicen la misma zona se agrega solo a la lista (1,5 s para corregir); si no
+     coinciden o falta algo, se muestra la zona propuesta y se agrega con un toque. La lista queda en el
+     celu (localStorage) hasta tocar "Guardar", que guarda todo junto y muestra el detalle (paquetes por
+     zona y localidad de cada uno).
 
    Datos: flex_julia/{AAAA-MM-DD} = { fecha, envios: {numero: {zona, ciudad, cp, cobrado}}, zonas: {zona: n}, total }
    (lo mismo que escribe recepcionista → Paquetes Flex). Zonas: flex_config/zonas.
@@ -274,17 +276,43 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
             <video data-a="video" playsinline muted autoplay style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>
             <div style="position:absolute;inset:12% 8%;border:2px solid rgba(255,255,255,.55);border-radius:18px;pointer-events:none"></div>
         </div>
-        <p data-a="estado" style="text-align:center;color:#e5e5e5;font-size:14px;font-weight:600;padding:14px 16px;margin:0;min-height:3.2rem;flex-shrink:0">Abriendo la cámara…</p>
-        <div data-a="hoja" style="display:none"></div>`;
+        <p data-a="estado" style="text-align:center;color:#e5e5e5;font-size:14px;font-weight:600;padding:12px 16px;margin:0;min-height:2.8rem;flex-shrink:0">Abriendo la cámara…</p>
+        <div style="flex-shrink:0;background:#0d0d0d;border-top:1px solid #222;padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom))">
+            <div data-a="lista" style="max-height:24vh;overflow-y:auto"></div>
+            <button data-a="guardar" type="button" style="width:100%;margin-top:8px;padding:15px;border-radius:14px;background:#ec4899;color:#fff;font-weight:800;font-size:16px;border:none">Guardar</button>
+        </div>
+        <div data-a="hoja" style="display:none"></div>
+        <div data-a="detalle" style="display:none"></div>`;
     document.body.appendChild(ov);
     const $ = s => ov.querySelector(s);
     const video = $('[data-a="video"]'), estado = $('[data-a="estado"]'), hoja = $('[data-a="hoja"]');
     let stream = null, timer = null, autoTimer = null, ocupado = false, cerrado = false, dias = [], zonas = ZONAS_BASE;
     const fijarEstado = (t, ok = true) => { estado.textContent = t; estado.style.color = ok ? '#e5e5e5' : '#fca5a5'; };
+    // Lo escaneado y no guardado todavía: queda en el celu (si se cierra la app sigue ahí) hasta tocar Guardar
+    const LOTE_KEY = 'sb_julia_lote';
+    let lote = [];
+    try { lote = (JSON.parse(localStorage.getItem(LOTE_KEY) || '[]') || []).filter(x => x && /^\d{9,13}$/.test(x.id) && x.zona); } catch (_) { lote = []; }
+    const guardarLoteLocal = () => { try { localStorage.setItem(LOTE_KEY, JSON.stringify(lote)); } catch (_) {} };
+    function pintarLote() {
+        const lista = $('[data-a="lista"]'), btn = $('[data-a="guardar"]');
+        lista.innerHTML = lote.length ? lote.map((x, i) => `
+            <div style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #1c1c1c">
+                <span style="color:#737373;font-size:12px;font-weight:700;width:22px;text-align:right">${lote.length - i}</span>
+                <div style="flex:1;min-width:0"><p style="color:#fafafa;font-size:14px;font-weight:700;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.ciudad || 'Sin localidad')} <span style="color:#f472b6">· ${esc(x.zona)}</span></p>
+                <p style="color:#737373;font-size:11px;margin:0;font-family:ui-monospace,monospace">${esc(x.id)}${x.cp ? ' · CP ' + esc(x.cp) : ''}</p></div>
+                <button type="button" data-quitar="${esc(x.id)}" aria-label="Sacar" style="width:30px;height:30px;border-radius:999px;background:#1f1f1f;color:#a3a3a3;border:none;font-size:13px"><i class="fas fa-times"></i></button>
+            </div>`).join('') : '<p style="color:#737373;font-size:13px;margin:4px 0;text-align:center">Escaneá las etiquetas: se van sumando acá</p>';
+        lista.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { lote = lote.filter(x => x.id !== b.dataset.quitar); guardarLoteLocal(); pintarLote(); });
+        btn.textContent = lote.length ? `Guardar ${lote.length} envío${lote.length === 1 ? '' : 's'}` : 'Guardar';
+        btn.disabled = !lote.length; btn.style.opacity = lote.length ? '1' : '.4';
+    }
+    pintarLote();
+    $('[data-a="guardar"]').onclick = () => guardarTodo();   // anda aunque la cámara no abra (lista que quedó de antes)
     const cantHoy = () => Number(dias.find(x => x.fecha === hoyISO())?.total) || 0;
     const pintarHoy = () => { $('[data-a="hoy"]').textContent = `Hoy van ${cantHoy()} envío${cantHoy() === 1 ? '' : 's'}`; };
 
     const cerrar = () => {
+        if (lote.length && !confirm(`Tenés ${lote.length} envío${lote.length === 1 ? '' : 's'} sin guardar. Quedan en la lista para cuando vuelvas a abrir. ¿Cerrar igual?`)) return;
         cerrado = true; abierto = false; clearInterval(timer); clearTimeout(autoTimer);
         stream?.getTracks().forEach(t => t.stop());
         ov.remove();
@@ -339,6 +367,73 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         procesar(flex, enderezar(cuadro, loc));
     }, 250);
 
+    async function guardarTodo() {
+        const btn = $('[data-a="guardar"]');
+        if (!lote.length || btn.dataset.guardando) return;
+        btn.dataset.guardando = '1'; btn.textContent = 'Guardando…'; btn.disabled = true;
+        ocupado = true;
+        try {
+            try { await datos; } catch (_) { await leerDatos(); }
+            const hoy = hoyISO(), ref = doc(db, 'flex_julia', hoy);
+            // Los que ya están en otro día no entran
+            const enOtroDia = lote.filter(x => dias.some(d => d.fecha !== hoy && d.envios?.[x.id]));
+            const candidatos = lote.filter(x => !enOtroDia.includes(x));
+            // En una transacción: lo que ya esté en el día de hoy (otro celu) no se suma otra vez
+            const nuevos = await runTransaction(db, async tx => {
+                const actual = await tx.get(ref);
+                const ya = actual.exists() ? (actual.data().envios || {}) : {};
+                const n = candidatos.filter(x => !ya[x.id]);
+                if (!n.length) return [];
+                const envios = {}, porZona = {};
+                n.forEach(x => { envios[x.id] = { zona: x.zona, ciudad: x.ciudad, cp: x.cp, cobrado: false }; porZona[x.zona] = (porZona[x.zona] || 0) + 1; });
+                tx.set(ref, { fecha: hoy, envios, zonas: Object.fromEntries(Object.entries(porZona).map(([z, c]) => [z, increment(c)])),
+                    total: increment(n.length), userEmail: email, actualizadoEn: serverTimestamp() }, { merge: true });
+                return n;
+            });
+            const repetidos = lote.filter(x => !nuevos.includes(x));
+            let d = dias.find(x => x.fecha === hoy);
+            if (!d) { d = { fecha: hoy, envios: {}, zonas: {}, total: 0 }; dias.unshift(d); }
+            nuevos.forEach(x => { d.envios = { ...(d.envios || {}), [x.id]: { zona: x.zona, ciudad: x.ciudad, cp: x.cp, cobrado: false } }; });
+            d.total = (Number(d.total) || 0) + nuevos.length;
+            lote = []; guardarLoteLocal(); pintarLote(); pintarHoy();
+            beep(true);
+            mostrarDetalle(nuevos, repetidos);
+        } catch (e) {
+            beep(false); fijarEstado('No se pudo guardar: ' + e.message + ' (la lista sigue acá, probá de nuevo)', false);
+            ocupado = false;
+        } finally { delete btn.dataset.guardando; pintarLote(); }
+    }
+
+    function mostrarDetalle(nuevos, repetidos) {
+        const det = $('[data-a="detalle"]');
+        const porZona = {};
+        nuevos.forEach(x => { porZona[x.zona] = (porZona[x.zona] || 0) + 1; });
+        const orden = nombresZonas(zonas).filter(z => porZona[z]).concat(Object.keys(porZona).filter(z => !nombresZonas(zonas).includes(z)));
+        det.style.cssText = 'position:absolute;inset:0;background:#000;overflow-y:auto;padding:18px;padding-top:max(18px,env(safe-area-inset-top));padding-bottom:max(18px,env(safe-area-inset-bottom));z-index:5';
+        det.innerHTML = `
+            <p style="color:#4ade80;font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:.1em;margin:0;text-align:center"><i class="fas fa-check-circle"></i> Guardado</p>
+            <p style="color:#fff;font-size:30px;font-weight:900;margin:4px 0 0;text-align:center">${nuevos.length} paquete${nuevos.length === 1 ? '' : 's'}</p>
+            <p style="color:#a3a3a3;font-size:13px;margin:2px 0 14px;text-align:center">Hoy van ${cantHoy()} en total</p>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px">
+                ${orden.map(z => `<span style="background:rgba(236,72,153,.15);color:#f9a8d4;border:1px solid rgba(236,72,153,.4);border-radius:999px;padding:6px 12px;font-size:14px;font-weight:800">${esc(z)}: ${porZona[z]}</span>`).join('')}
+            </div>
+            ${nuevos.map((x, i) => `
+                <div style="display:flex;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid #1c1c1c">
+                    <span style="color:#737373;font-size:12px;font-weight:700;width:22px;text-align:right">${i + 1}</span>
+                    <div style="flex:1;min-width:0"><p style="color:#fafafa;font-size:15px;font-weight:700;margin:0">${esc(x.ciudad || 'Sin localidad')}</p>
+                    <p style="color:#737373;font-size:12px;margin:0;font-family:ui-monospace,monospace">${esc(x.id)}${x.cp ? ' · CP ' + esc(x.cp) : ''}</p></div>
+                    <span style="color:#f472b6;font-size:13px;font-weight:800">${esc(x.zona)}</span>
+                </div>`).join('')}
+            ${repetidos.length ? `<p style="color:#fbbf24;font-size:13px;margin:12px 0 0">${repetidos.length} ya estaba${repetidos.length === 1 ? '' : 'n'} cargado${repetidos.length === 1 ? '' : 's'} y no se sum${repetidos.length === 1 ? 'ó' : 'aron'}: ${repetidos.map(x => esc(x.id)).join(', ')}</p>` : ''}
+            <div style="display:flex;gap:10px;margin-top:18px">
+                <button type="button" data-d="cerrar" style="flex:1;padding:15px;border-radius:14px;background:#262626;color:#e5e5e5;font-weight:700;font-size:15px;border:none">Cerrar</button>
+                <button type="button" data-d="seguir" style="flex:1.4;padding:15px;border-radius:14px;background:#ec4899;color:#fff;font-weight:800;font-size:15px;border:none">Seguir escaneando</button>
+            </div>`;
+        det.style.display = 'block';
+        det.querySelector('[data-d="cerrar"]').onclick = cerrar;
+        det.querySelector('[data-d="seguir"]').onclick = () => { det.style.display = 'none'; ocupado = false; fijarEstado('Apuntá al QR de la próxima etiqueta'); };
+    }
+
     async function procesar({ id, sender }, foto) {
         beep(true);
         // Sin los envíos anteriores no se sabe si está repetido: no se deja guardar (se reintenta con el próximo escaneo)
@@ -347,6 +442,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         }
         const ya = dias.find(x => x.envios?.[id]);
         if (ya) { beep(false); fijarEstado(`El envío ${id} ya está cargado (${fmtFecha(ya.fecha)}): no se suma`, false); return seguir(2500, id); }
+        if (lote.some(x => x.id === id)) { beep(false); fijarEstado(`El envío ${id} ya está en la lista`, false); return seguir(2500, id); }
         mostrarHoja({ id, sender, cp: '', leyendo: true });
         let r = { cp: '', zona: null, ciudad: '', auto: false };
         try {
@@ -396,7 +492,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
             </div>
             <div style="display:flex;gap:10px;margin-top:14px">
                 <button type="button" data-h="cancelar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:15px;border:none">Cancelar</button>
-                <button type="button" data-h="ok" style="flex:1.5;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:800;font-size:15px;border:none">Guardar</button>
+                <button type="button" data-h="ok" style="flex:1.5;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:800;font-size:15px;border:none">Agregar</button>
             </div>`;
         hoja.style.display = 'block';
         const h = s => hoja.querySelector(s);
@@ -421,7 +517,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
             marcar();
         };
         // Guardado solo: cualquier toque en la hoja (salvo Guardar) lo frena para poder corregir
-        const pararAuto = () => { if (!autoTimer) return; clearTimeout(autoTimer); autoTimer = null; ok.textContent = 'Guardar'; fijarEstado('Revisá la zona y tocá Guardar'); };
+        const pararAuto = () => { if (!autoTimer) return; clearTimeout(autoTimer); autoTimer = null; ok.textContent = 'Agregar'; fijarEstado('Revisá la zona y tocá Agregar'); };
         hoja.onpointerdown = e => { if (!e.target.closest('[data-h="ok"]')) pararAuto(); };
         inCp.oninput = () => { pararAuto(); porCp(); };
         inCiudad.oninput = () => { pararAuto(); marcar(); };
@@ -429,37 +525,22 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         if (leyendo) fijarEstado('Leyendo la etiqueta…');
         else if (fallo) fijarEstado('No pude leer la etiqueta: escribí el código postal');
         else if (auto && !ok.disabled) {
-            ok.textContent = 'Guardando solo…';
-            fijarEstado('CP y localidad coinciden: se guarda solo (tocá la hoja para corregir)');
+            ok.textContent = 'Se agrega solo…';
+            fijarEstado('CP y localidad coinciden: se agrega solo (tocá la hoja para corregir)');
             autoTimer = setTimeout(() => { autoTimer = null; ok.onclick(); }, 1500);
-        } else fijarEstado('Revisá la zona y tocá Guardar');
+        } else fijarEstado('Revisá la zona y tocá Agregar');
         if (fallo) setTimeout(() => inCp.focus(), 50);
         hoja.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { zona = b.dataset.z; marcar(); });
         h('[data-h="cancelar"]').onclick = () => seguir(300, id);
-        ok.onclick = async () => {
+        ok.onclick = () => {
             const cpV = inCp.value;
             if (cerrado || hoja.dataset.id !== id || ok.disabled || !zona || guardando) return;
-            guardando = true; hoja.dataset.guardando = '1'; ok.textContent = 'Guardando…'; marcar();
-            const ciudad = inCiudad.value.trim().slice(0, 60), hoy = hoyISO();
-            try {
-                // En una transacción: si el envío ya está en el día (otro celu, doble toque) no se suma otra vez
-                const ref = doc(db, 'flex_julia', hoy);
-                const repetido = await runTransaction(db, async tx => {
-                    const actual = await tx.get(ref);
-                    if (actual.exists() && actual.data().envios?.[id]) return true;
-                    tx.set(ref, { fecha: hoy, envios: { [id]: { zona, ciudad, cp: cpV, cobrado: false } }, zonas: { [zona]: increment(1) }, total: increment(1),
-                        userEmail: email, actualizadoEn: serverTimestamp() }, { merge: true });
-                    return false;
-                });
-                if (repetido) { beep(false); fijarEstado(`El envío ${id} ya estaba cargado hoy: no se suma`, false); return seguir(2500, id); }
-                let d = dias.find(x => x.fecha === hoy);
-                if (!d) { d = { fecha: hoy, envios: {}, zonas: {}, total: 0 }; dias.unshift(d); }
-                d.envios = { ...(d.envios || {}), [id]: { zona, ciudad, cp: cpV, cobrado: false } };
-                d.total = (Number(d.total) || 0) + 1;
-                beep(true); pintarHoy();
-                fijarEstado(`✓ ${zona}${ciudad ? ' · ' + ciudad : ''}${cpV ? ' · CP ' + cpV : ''}`);
-                seguir(1200, id);
-            } catch (e) { guardando = false; delete hoja.dataset.guardando; ok.textContent = 'Guardar'; marcar(); beep(false); fijarEstado('No se pudo guardar: ' + e.message, false); }
+            if (lote.some(x => x.id === id)) return seguir(300, id);
+            const ciudad = inCiudad.value.trim().slice(0, 60);
+            lote.unshift({ id, zona, ciudad, cp: cpV });
+            guardarLoteLocal(); pintarLote(); beep(true);
+            fijarEstado(`+ ${ciudad || 'Sin localidad'} · ${zona} (falta tocar Guardar)`);
+            seguir(1000, id);
         };
     }
 }
