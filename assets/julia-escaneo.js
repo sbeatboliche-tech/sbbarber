@@ -24,7 +24,10 @@ export function leerEtiquetaFlex(raw) {
     const t = String(raw || '');
     try {
         const j = JSON.parse(t);
-        if (j && j.id && (j.sender_id || j.hash_code)) return { id: String(j.id).replace(/\D/g, ''), sender: j.sender_id != null ? String(j.sender_id) : null };
+        if (j && j.id && (j.sender_id || j.hash_code)) {
+            const id = String(j.id).replace(/\D/g, '');
+            return /^\d{9,13}$/.test(id) ? { id, sender: j.sender_id != null ? String(j.sender_id) : null } : null;
+        }
     } catch (_) { /* no es JSON limpio */ }
     if (!/sender/i.test(t) || !/hash/i.test(t)) return null;
     const id = /(?:^|[^a-z_])id[^0-9a-z]{0,6}(\d{9,13})/i.exec(t)?.[1];
@@ -355,7 +358,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         const escrito = hoja.querySelector('[data-h="cp"]')?.value || '';   // si ya lo empezó a escribir, manda lo suyo
         if (escrito) return mostrarHoja({ id, sender, cp: escrito, leyendo: false });
         mostrarHoja({ id, sender, cp: r.cp, pre: r.zona ? { zona: r.zona, ciudad: r.ciudad } : null, aviso: r.aviso,
-            auto: r.auto && !(sender && sender !== JULIA_SENDER), leyendo: false, fallo: !r.cp && !r.zona });
+            auto: r.auto && sender === JULIA_SENDER,   // solo se guarda solo si la etiqueta es de Julia leyendo: false, fallo: !r.cp && !r.zona });
     }
 
     // Vuelve a leer, ignorando el mismo QR un rato (si sigue en cuadro no lo carga dos veces)
