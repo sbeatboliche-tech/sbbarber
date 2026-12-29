@@ -256,6 +256,9 @@
                         <button id="btn-flex-menu" data-modulo="mercadolibre" type="button" onclick="window.closeMasMenu(); window.openFlexPanel()" class="flex md:hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-truck-fast w-4 text-center text-gray-400"></i> Paquetes Flex
                         </button>
+                        <button id="btn-julia-scan-menu" data-modulo="mercadolibre" data-solo-sb type="button" onclick="window.closeMasMenu(); window.escanearJulia()" class="flex md:hidden items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-pink-300 hover:bg-white/10 active:bg-white/15 transition text-left">
+                            <i class="fas fa-camera w-4 text-center text-pink-400"></i> Escanear etiquetas de Julia
+                        </button>
                         <button type="button" data-solo-sb onclick="window.closeMasMenu(); window.openMenuEditor()" class="flex items-center gap-3 w-full px-3 py-3 rounded-xl text-sm font-bold text-gray-200 hover:bg-white/10 active:bg-white/15 transition text-left">
                             <i class="fas fa-list-ul w-4 text-center text-gray-400"></i> Modificar menú
                         </button>
@@ -1096,7 +1099,8 @@
                         <button type="button" onclick="window.juliaAgregarEnvio()" class="w-9 rounded-lg bg-pink-500 text-white hover:bg-pink-400 transition active:scale-95"><i class="fas fa-plus text-xs"></i></button>
                     </div>
                     <p class="text-[11px] text-gray-500 mt-3"><i class="fas fa-qrcode text-pink-400 mr-1"></i> Con la app abierta, pasá el lector por el QR de la etiqueta: se carga solo en el día de hoy (escribís el código postal y Enter).</p>
-                    <button type="button" onclick="window.abrirCamaraScan(c => window.handleScanGlobal(c))" class="w-full mt-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 font-bold py-2.5 rounded-xl text-xs transition"><i class="fas fa-camera mr-1"></i> Escanear etiqueta con la cámara</button>
+                    <!-- Cámara (celu): lee el QR y el código postal de la etiqueta y saca la zona sola (assets/julia-escaneo.js) -->
+                    <button type="button" onclick="window.escanearJulia()" class="w-full mt-2 bg-pink-500/15 border border-pink-400/40 hover:bg-pink-500/25 text-pink-200 font-bold py-3 rounded-xl text-sm transition"><i class="fas fa-camera mr-1"></i> Escanear etiquetas con la cámara</button>
                     <button onclick="window.guardarJuliaDia()" id="btn-save-julia" class="w-full mt-3 bg-pink-500 hover:bg-pink-400 text-white font-bold py-3 rounded-xl text-sm transition">Guardar</button>
                     <button onclick="window.cobrarJulia()" id="btn-cobrar-julia" class="w-full mt-2 bg-transparent border border-pink-400/50 hover:bg-pink-500/10 text-pink-300 font-bold py-3 rounded-xl text-sm transition flex items-center justify-center gap-2"><i class="fas fa-hand-holding-usd"></i> <span id="julia-cobrar-label">Cobrar</span></button>
                     <button type="button" onclick="window.abrirEnviosJulia()" class="w-full mt-2 bg-white/5 border border-white/10 hover:bg-white/10 text-gray-200 font-bold py-3 rounded-xl text-sm transition"><i class="fas fa-calendar-days text-pink-400 mr-1"></i> Ver envíos entre dos fechas</button>
@@ -1858,7 +1862,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { onSnapshot, getDocs, getDoc, iniciarContador, escucharConHistorial } from "../assets/uso-lecturas.js?v=u2"; // mismo ?v en todos los que lo importan (si no, se carga dos veces y no cuenta)
 import { initClientes, pickerCliente, resolverCliente, limpiarCliente, normTelefono, telefonoValido } from "../assets/clientes.js";
 import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../assets/escaner.js";
-import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP } from "../assets/julia-escaneo.js?v=2"; // etiquetas Flex de Julia: QR y zona por CP
+import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP, escanearEtiquetasJulia } from "../assets/julia-escaneo.js?v=2"; // etiquetas Flex de Julia: QR y zona por CP
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
@@ -7022,6 +7026,7 @@ window.editarFlexDia = (fecha) => {
 // así si se agregan paquetes a un día ya cobrado solo se cobra la diferencia. Precio = lo que cobra la logística en esa zona.
 const PATH_JULIA = 'flex_julia';
 window.abrirEnviosJulia = () => abrirEnviosJulia(db);   // assets/envios-julia.js
+window.escanearJulia = () => escanearEtiquetasJulia(db, { email: currentUser?.email || null });   // cámara: QR + código postal
 let juliaDias = [], juliaCarga = {}, juliaEnvios = {}, juliaEditado = false;
 function normJuliaDia(x) {
     const d = normFlexDia(x);
