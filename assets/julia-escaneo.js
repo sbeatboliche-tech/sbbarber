@@ -11,7 +11,7 @@
    Datos: flex_julia/{AAAA-MM-DD} = { fecha, envios: {numero: {zona, ciudad, cp, cobrado}}, zonas: {zona: n}, total }
    (lo mismo que escribe recepcionista → Paquetes Flex). Zonas: flex_config/zonas.
    ========================================================= */
-import { doc, setDoc, collection, query, orderBy, limit, increment, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { doc, collection, query, orderBy, limit, increment, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getDocs, getDoc } from "./uso-lecturas.js?v=u2";
 
 export const JULIA_SENDER = '136012756';   // cuenta de ML de Julia (GEXXA), sale en sus etiquetas
@@ -195,7 +195,8 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
     $('[data-a="cerrar"]').onclick = cerrar;
 
     // Datos: últimos 90 días (duplicados y CP ya aprendidos) y nombres de zona. Una sola vez por apertura.
-    const datos = (async () => {
+    let datos;
+    const leerDatos = () => datos = (async () => {
         const [snap, cfg] = await Promise.all([
             getDocs(query(collection(db, 'flex_julia'), orderBy('fecha', 'desc'), limit(90))),
             getDoc(doc(db, 'flex_config', 'zonas')).catch(() => null)
@@ -205,7 +206,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         if (Array.isArray(z) && z.length) zonas = z.map(x => ({ nombre: String(x.nombre || ''), localidades: String(x.localidades || '') }));
         pintarHoy();
     })();
-    datos.catch(e => fijarEstado('No se pudieron leer los envíos: ' + e.message, false));
+    leerDatos().catch(e => fijarEstado('No se pudieron leer los envíos: ' + e.message, false));
     // El OCR se va cargando mientras se apunta (la primera vez baja unos MB)
     ocr().catch(() => {});
 
@@ -243,7 +244,10 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
 
     async function procesar({ id, sender }, foto) {
         beep(true);
-        try { await datos; } catch (_) {}
+        // Sin los envíos anteriores no se sabe si está repetido: no se deja guardar (se reintenta con el próximo escaneo)
+        try { await datos; } catch (e) {
+            try { await leerDatos(); } catch (e2) { beep(false); fijarEstado('No se pudieron leer los envíos (' + e2.message + '): probá de nuevo', false); return seguir(2500, id); }
+        }
         const ya = dias.find(x => x.envios?.[id]);
         if (ya) { beep(false); fijarEstado(`El envío ${id} ya está cargado (${fmtFecha(ya.fecha)}): no se suma`, false); return seguir(2500, id); }
         mostrarHoja({ id, sender, cp: '', leyendo: true });
@@ -253,7 +257,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
             const { data } = await w.recognize(foto);
             cp = elegirCP(data.words || []);
         } catch (e) { console.warn('OCR:', e); }
-        if (cerrado || hoja.dataset.id !== id) return;
+        if (cerrado || hoja.dataset.id !== id || hoja.dataset.guardando) return;
         const escrito = hoja.querySelector('[data-h="cp"]')?.value || '';   // si ya lo empezó a escribir, manda lo suyo
         mostrarHoja({ id, sender, cp: escrito || cp || '', leyendo: false, fallo: !escrito && !cp });
     }
@@ -274,7 +278,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
     function mostrarHoja({ id, sender, cp, leyendo, fallo }) {
         const zonasN = nombresZonas(zonas);
         const ajena = sender && sender !== JULIA_SENDER;
-        hoja.dataset.id = id;
+        hoja.dataset.id = id; delete hoja.dataset.guardando;
         hoja.style.cssText = 'position:absolute;left:0;right:0;bottom:0;background:#141414;border-top:1px solid #2a2a2a;border-radius:22px 22px 0 0;padding:18px 18px;padding-bottom:max(18px,env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.6)';
         hoja.innerHTML = `
             <p style="color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.1em;margin:0;text-align:center">Envío</p>
@@ -322,11 +326,19 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
         ok.onclick = async () => {
             const cpV = inCp.value;
             if (!zona || guardando || cpV.length !== 4) return;
-            guardando = true; ok.textContent = 'Guardando…'; marcar();
+            guardando = true; hoja.dataset.guardando = '1'; ok.textContent = 'Guardando…'; marcar();
             const ciudad = inCiudad.value.trim().slice(0, 60), hoy = hoyISO();
             try {
-                await setDoc(doc(db, 'flex_julia', hoy), { fecha: hoy, envios: { [id]: { zona, ciudad, cp: cpV, cobrado: false } }, zonas: { [zona]: increment(1) }, total: increment(1),
-                    userEmail: email, actualizadoEn: serverTimestamp() }, { merge: true });
+                // En una transacción: si el envío ya está en el día (otro celu, doble toque) no se suma otra vez
+                const ref = doc(db, 'flex_julia', hoy);
+                const repetido = await runTransaction(db, async tx => {
+                    const actual = await tx.get(ref);
+                    if (actual.exists() && actual.data().envios?.[id]) return true;
+                    tx.set(ref, { fecha: hoy, envios: { [id]: { zona, ciudad, cp: cpV, cobrado: false } }, zonas: { [zona]: increment(1) }, total: increment(1),
+                        userEmail: email, actualizadoEn: serverTimestamp() }, { merge: true });
+                    return false;
+                });
+                if (repetido) { beep(false); fijarEstado(`El envío ${id} ya estaba cargado hoy: no se suma`, false); return seguir(2500, id); }
                 let d = dias.find(x => x.fecha === hoy);
                 if (!d) { d = { fecha: hoy, envios: {}, zonas: {}, total: 0 }; dias.unshift(d); }
                 d.envios = { ...(d.envios || {}), [id]: { zona, ciudad, cp: cpV, cobrado: false } };
@@ -334,7 +346,7 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
                 beep(true); pintarHoy();
                 fijarEstado(`✓ ${zona}${ciudad ? ' · ' + ciudad : ''} · CP ${cpV}`);
                 seguir(1200, id);
-            } catch (e) { guardando = false; ok.textContent = 'Guardar'; marcar(); beep(false); fijarEstado('No se pudo guardar: ' + e.message, false); }
+            } catch (e) { guardando = false; delete hoja.dataset.guardando; ok.textContent = 'Guardar'; marcar(); beep(false); fijarEstado('No se pudo guardar: ' + e.message, false); }
         };
     }
 }
