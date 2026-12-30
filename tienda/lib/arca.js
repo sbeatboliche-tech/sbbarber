@@ -341,15 +341,33 @@ export async function anularFacturaML(orderId) {
         return { omitida: 'Otro punto de venta' };
     }
     try {
+        // Se cortó una vez después de numerar la NC: si ARCA ya la autorizó, se usa esa y no se emite otra.
+        // Si no se puede consultar, no se arriesga una NC doble: queda el error y se reintenta después.
+        const n = tomada.nc?.nroIntento;
+        if (n) {
+            const c = await consultar(TIPO_NC_C, n);
+            if (c?.cae) {
+                const otra = (await db.collection(FACTURAS).where('nc.nro', '==', n).where('ptoVta', '==', tomada.ptoVta).limit(1).get()).docs.some(x => x.id !== ref.id);
+                if (!otra && Math.abs(c.total - tomada.total) < 0.01 && String(c.docNro) === String(tomada.receptor?.docNro ?? '')) {
+                    const fecha = `${c.fecha.slice(0, 4)}-${c.fecha.slice(4, 6)}-${c.fecha.slice(6, 8)}`;
+                    const r = { nro: n, cae: c.cae, caeVto: c.caeVto, fecha };
+                    await ref.set({ estado: 'anulada', nc: { tipo: TIPO_NC_C, ...r, nroIntento: FieldValue.delete(), error: FieldValue.delete() } }, { merge: true });
+                    await sumarAlMes(fecha, -tomada.total);
+                    return { anulada: true, recuperada: true, ...r };
+                }
+            }
+        }
         const r = await solicitarCAE({
             tipo: TIPO_NC_C, total: tomada.total, receptor: tomada.receptor,
             asociado: { tipo: TIPO_FACTURA_C, ptoVta: tomada.ptoVta, nro: tomada.nro, fecha: tomada.fecha }
-        });
-        await ref.set({ estado: 'anulada', nc: { tipo: TIPO_NC_C, ...r } }, { merge: true });
+        }, nro => ref.set({ nc: { nroIntento: nro } }, { merge: true }));
+        await ref.set({ estado: 'anulada', nc: { tipo: TIPO_NC_C, ...r, nroIntento: FieldValue.delete(), error: FieldValue.delete() } }, { merge: true });
         await sumarAlMes(r.fecha, -tomada.total);
         return { anulada: true, ...r };
     } catch (e) {
-        await ref.set({ nc: { error: String(e.message).slice(0, 500) } }, { merge: true });
+        // Solo un rechazo explícito de ARCA libera el número; si se cortó la conexión se consulta en el reintento
+        const rechazo = /^ARCA rechazó/.test(e.message);
+        await ref.set({ nc: { error: String(e.message).slice(0, 500), ...(rechazo ? { nroIntento: FieldValue.delete() } : {}) } }, { merge: true });
         throw e;
     }
 }
