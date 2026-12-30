@@ -211,7 +211,7 @@ async function seguirRestriccion(plan, hoy, enviarPush) {
         await ref.set({ restriccion: { activa: false, fin: hoy } }, { merge: true });
         await enviarPush({ admins: true }, {
             titulo: '✅ ML: tus publicaciones vuelven a competir',
-            cuerpo: 'Se levantó la restricción para ganar. La publicidad de SB Rentable vuelve a gastar sola (no hay que tocar nada). Si pausaste otra campaña, reactivala.',
+            cuerpo: 'Se levantó la restricción para ganar. SB Rentable vuelve a gastar sola. Reactivá la campaña de seguidores (Publicidad → Atraer seguidores, pausada el 30/12).',
             datos: { tipo: 'ml-restriccion' }
         }).catch(e => console.error('push restriccion:', e));
     }
