@@ -281,6 +281,22 @@ export default async function handler(req, res) {
                 const r = await mlFetch(`/items/${itemId}`, { method: 'PUT', body: { pictures } });
                 return res.json({ ok: true, fotos: (r.pictures || []).map(x => x.id) });
             }
+            case 'item-descripcion': {
+                // (solo dueños) POST {itemId, buscar, reemplazar} → cambia ese texto en la descripción de la publicación
+                // (el resto queda igual). Para sacar palabras que ML revisa, ej. "Desinfecta" en los kits del Everest.
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const { itemId, buscar, reemplazar } = req.body || {};
+                if (!/^MLA\d+$/.test(itemId || '') || typeof buscar !== 'string' || !buscar || buscar.length > 200
+                    || typeof reemplazar !== 'string' || reemplazar.length > 200) return res.status(400).json({ error: 'Datos inválidos' });
+                const actual = (await mlFetch(`/items/${itemId}/description`)).plain_text || '';
+                const veces = actual.split(buscar).length - 1;
+                if (!veces) return res.json({ ok: false, error: 'No está ese texto en la descripción', veces: 0 });
+                const plain_text = actual.split(buscar).join(reemplazar);
+                await mlFetch(`/items/${itemId}/description?api_version=2`, { method: 'PUT', body: { plain_text } });
+                const nueva = (await mlFetch(`/items/${itemId}/description`)).plain_text || '';
+                return res.json({ ok: nueva === plain_text, veces });
+            }
             case 'vistas': {
                 // (solo dueños) Visitas de los últimos `dias` (30) y calidad de cada publicación activa, para el plan de vistas
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
