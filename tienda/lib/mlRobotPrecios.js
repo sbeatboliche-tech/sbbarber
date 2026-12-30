@@ -194,5 +194,25 @@ export async function cronPrecios(enviarPush) {
     const r = await revisarPrecios({ aplicar: true });
     const msg = resumen(r.cambios || []);
     if (msg) await enviarPush({ admins: true }, { ...msg, datos: { tipo: 'ml-precios' } }).catch(e => console.error('push precios:', e));
+    await seguirRestriccion(r.plan || [], hoy, enviarPush).catch(e => console.error('restriccion ML:', e));
     return r;
+}
+
+// "Restringido para ganar" (ej. Programa Despegue): se anota cuándo empieza y cuándo termina, y al terminar
+// sale un push. La regla semanal de publicidad (lib/mlAds.js) no sugiere cambios con la semana restringida.
+async function seguirRestriccion(plan, hoy, enviarPush) {
+    const leidas = plan.filter(f => !['sin datos', 'excluido', 'automático apagado'].includes(f.accion));
+    if (leidas.length < 3) return;   // sin datos suficientes no se cambia nada
+    const restringidas = leidas.filter(f => f.accion === 'no compite (restringido por ML)').length;
+    const ref = barberDb().doc(CONFIG);
+    const prev = (await ref.get()).data()?.restriccion || {};
+    if (restringidas && !prev.activa) await ref.set({ restriccion: { activa: true, desde: hoy, fin: null } }, { merge: true });
+    if (!restringidas && prev.activa) {
+        await ref.set({ restriccion: { activa: false, fin: hoy } }, { merge: true });
+        await enviarPush({ admins: true }, {
+            titulo: '✅ ML: tus publicaciones vuelven a competir',
+            cuerpo: 'Se levantó la restricción para ganar. La publicidad de SB Rentable vuelve a gastar sola (no hay que tocar nada). Si pausaste otra campaña, reactivala.',
+            datos: { tipo: 'ml-restriccion' }
+        }).catch(e => console.error('push restriccion:', e));
+    }
 }

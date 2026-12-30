@@ -95,6 +95,9 @@ async function reglaSemanal(hoy, esLunes) {
         await ref.set({ visto: { presupuesto: c.presupuesto ?? null, roasObjetivo: c.roasObjetivo ?? null, estado: c.estado ?? null, desde: hoy } }, { merge: true });
         return null;
     }
+    // Semana con las publicaciones restringidas para ganar (lib/mlRobotPrecios.js): gastó poco por eso, no por la campaña
+    const rs = esLunes && (await db.doc('ml_config/precios').get()).data()?.restriccion;
+    if (rs && (rs.activa || (rs.fin && rs.fin > masDias(hoy, -7)))) return null;
     const d = esLunes && decidirPresupuesto(c, diasEntre(visto.desde, hoy));
     if (!d) return null;
     const sube = d.budget > c.presupuesto;
