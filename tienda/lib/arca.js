@@ -182,8 +182,14 @@ async function ultimoAutorizado(tipo) {
 async function consultar(tipo, nro) {
     const xml = await wsfe('FECompConsultar', `<ar:FeCompConsReq><ar:CbteTipo>${tipo}</ar:CbteTipo><ar:CbteNro>${nro}</ar:CbteNro><ar:PtoVta>${emisor().ptoVta}</ar:PtoVta></ar:FeCompConsReq>`);
     const r = tag(xml, 'ResultGet');
-    if (!r) return null;
-    return { cae: tag(r, 'CodAutorizacion'), caeVto: tag(r, 'FchVto'), total: Number(tag(r, 'ImpTotal')), docNro: tag(r, 'DocNro'), fecha: tag(r, 'CbteFch') };
+    if (!r) {
+        // 602 = ese número no existe en ARCA. Cualquier otra respuesta es dudosa: se tira error para no emitir otro encima
+        const errs = erroresDe(xml);
+        if (errs.length && errs.every(e => e.code === 602)) return null;
+        throw err(`ARCA: no se pudo consultar el comprobante ${nro}: ${errs.map(e => `${e.code} ${e.msg}`).join('; ') || 'respuesta vacía'}`);
+    }
+    const asociados = tags(tag(r, 'CbtesAsoc') || '', 'CbteAsoc').map(a => ({ tipo: Number(tag(a, 'Tipo')), ptoVta: Number(tag(a, 'PtoVta')), nro: Number(tag(a, 'Nro')) }));
+    return { cae: tag(r, 'CodAutorizacion'), caeVto: tag(r, 'FchVto'), total: Number(tag(r, 'ImpTotal')), docNro: tag(r, 'DocNro'), fecha: tag(r, 'CbteFch'), asociados };
 }
 
 const hoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }); // YYYY-MM-DD
@@ -215,7 +221,8 @@ async function solicitarCAE({ tipo, total, receptor, asociado }, alNumerar) {
             return { nro, cae: tag(detResp, 'CAE'), caeVto: tag(detResp, 'CAEFchVto'), fecha };
         }
         const motivos = [...errs, ...obsDe(detResp)].map(x => `${x.code} ${x.msg}`).join('; ');
-        throw err(`ARCA rechazó el comprobante: ${motivos || 'sin motivo'}`);
+        // rechazo: true solo si ARCA dijo que no (Resultado R); si la respuesta es rara puede haberlo autorizado igual
+        throw err(`ARCA rechazó el comprobante: ${motivos || 'sin motivo'}`, { rechazo: tag(detResp, 'Resultado') === 'R' });
     }
     throw err('ARCA: no se pudo numerar el comprobante');
 }
@@ -348,7 +355,8 @@ export async function anularFacturaML(orderId) {
             const c = await consultar(TIPO_NC_C, n);
             if (c?.cae) {
                 const otra = (await db.collection(FACTURAS).where('nc.nro', '==', n).where('ptoVta', '==', tomada.ptoVta).limit(1).get()).docs.some(x => x.id !== ref.id);
-                if (!otra && Math.abs(c.total - tomada.total) < 0.01 && String(c.docNro) === String(tomada.receptor?.docNro ?? '')) {
+                const deEsta = c.asociados.some(a => a.tipo === TIPO_FACTURA_C && a.ptoVta === Number(tomada.ptoVta) && a.nro === Number(tomada.nro));
+                if (!otra && deEsta && Math.abs(c.total - tomada.total) < 0.01 && String(c.docNro) === String(tomada.receptor?.docNro ?? '')) {
                     const fecha = `${c.fecha.slice(0, 4)}-${c.fecha.slice(4, 6)}-${c.fecha.slice(6, 8)}`;
                     const r = { nro: n, cae: c.cae, caeVto: c.caeVto, fecha };
                     await ref.set({ estado: 'anulada', nc: { tipo: TIPO_NC_C, ...r, nroIntento: FieldValue.delete(), error: FieldValue.delete() } }, { merge: true });
@@ -366,7 +374,7 @@ export async function anularFacturaML(orderId) {
         return { anulada: true, ...r };
     } catch (e) {
         // Solo un rechazo explícito de ARCA libera el número; si se cortó la conexión se consulta en el reintento
-        const rechazo = /^ARCA rechazó/.test(e.message);
+        const rechazo = e.rechazo === true;
         await ref.set({ nc: { error: String(e.message).slice(0, 500), ...(rechazo ? { nroIntento: FieldValue.delete() } : {}) } }, { merge: true });
         throw e;
     }
