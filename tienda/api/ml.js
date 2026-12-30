@@ -20,7 +20,7 @@
 import crypto from 'node:crypto';
 import { barberDb, verifyBarberUser, OWNERS } from '../lib/barberAdmin.js';
 import { revisarFlex } from '../lib/mlFlex.js';
-import { arcaConfigurada, produccion, FACTURAS } from '../lib/arca.js';
+import { arcaConfigurada, produccion, FACTURAS, anularFacturaML } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML, subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
 import { procesarOrden } from './ml-webhook.js';
@@ -118,9 +118,9 @@ export default async function handler(req, res) {
                         const f = d.data();
                         return {
                             id: d.id, orderId: f.orderId, estado: f.estado, error: f.error || null, fecha: f.fecha || f.fechaVenta, total: f.total,
-                            ptoVta: f.ptoVta, nro: f.nro || null, receptor: f.receptor?.nombre || null, items: f.items || [],
+                            ptoVta: f.ptoVta, nro: f.nro || null, cae: f.cae || null, receptor: f.receptor?.nombre || null, items: f.items || [],
                             homologacion: !!f.homologacion, mlSubida: f.mlSubida || null,
-                            nc: f.nc ? { nro: f.nc.nro || null, error: f.nc.error || null } : null, creadoEn: ms(f.creadoEn)
+                            nc: f.nc ? { nro: f.nc.nro || null, cae: f.nc.cae || null, error: f.nc.error || null } : null, creadoEn: ms(f.creadoEn)
                         };
                     })
                 });
@@ -160,6 +160,16 @@ export default async function handler(req, res) {
                 if (!orderId) return res.status(400).json({ error: 'Falta el número de venta' });
                 const order = await mlFetch(`/orders/${orderId}`);
                 return res.json(await facturarVentaML(order, { forzar: true }));
+            }
+            case 'nota-credito': {
+                // (solo dueños) POST {orderId, confirmar: true} → Nota de Crédito C por el total de la factura de esa venta,
+                // aunque la venta no esté cancelada en ML (ej. devolución arreglada por fuera). Una sola por factura:
+                // anularFacturaML no hace nada si ya tiene NC o no está emitida.
+                if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                const orderId = String(req.body?.orderId || '').replace(/\D/g, '').slice(0, 20);
+                if (!orderId || req.body?.confirmar !== true) return res.status(400).json({ error: 'Falta el número de venta o la confirmación' });
+                return res.json(await anularFacturaML(orderId));
             }
             case 'convenio': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
