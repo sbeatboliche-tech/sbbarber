@@ -106,8 +106,17 @@ export default async function handler(req, res) {
             case 'facturas': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
                 const db = barberDb();
+                // ?cae= busca una factura (o su NC) por el CAE, sin traer la lista entera
+                const cae = String(req.query.cae || '').replace(/\D/g, '');
+                const porCae = async () => {
+                    const [a, b] = await Promise.all([
+                        db.collection(FACTURAS).where('cae', '==', cae).limit(5).get(),
+                        db.collection(FACTURAS).where('nc.cae', '==', cae).limit(5).get()
+                    ]);
+                    return { docs: [...a.docs, ...b.docs] };
+                };
                 const [lista, tot] = await Promise.all([
-                    db.collection(FACTURAS).orderBy('creadoEn', 'desc').limit(Math.min(300, parseInt(req.query.limite) || 60)).get(),
+                    cae ? porCae() : db.collection(FACTURAS).orderBy('creadoEn', 'desc').limit(Math.min(300, parseInt(req.query.limite) || 60)).get(),
                     db.doc('arca_config/totales').get()
                 ]);
                 const ms = v => v?.toMillis?.() ?? null;
