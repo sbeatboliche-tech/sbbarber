@@ -23,6 +23,7 @@ import { revisarFlex } from '../lib/mlFlex.js';
 import { arcaConfigurada, produccion, FACTURAS, anularFacturaML } from '../lib/arca.js';
 import { facturaPdf, facturarVentaML, subirFacturasPendientes } from '../lib/facturaPdf.js';
 import { reporteConvenio, historialConvenio, diagnosticoVenta } from '../lib/convenio.js';
+import { reporteDevoluciones } from '../lib/devoluciones.js';
 import { procesarOrden } from './ml-webhook.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { reporteGanancias, guardarCosto, guardarCostoPublicacion, guardarNetoOrden } from '../lib/gananciasML.js';
@@ -179,6 +180,11 @@ export default async function handler(req, res) {
                 const orderId = String(req.body?.orderId || '').replace(/\D/g, '').slice(0, 20);
                 if (!orderId || req.body?.confirmar !== true) return res.status(400).json({ error: 'Falta el número de venta o la confirmación' });
                 return res.json(await anularFacturaML(orderId));
+            }
+            case 'devoluciones': {
+                // (solo dueños, solo lectura) Pagos de MP con devolución o contracargo y cuánto se perdió en cada uno
+                if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
+                return res.json(await reporteDevoluciones(Math.min(365, Math.max(1, parseInt(req.query.dias) || 90))));
             }
             case 'convenio': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
