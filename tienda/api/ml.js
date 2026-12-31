@@ -210,15 +210,24 @@ export default async function handler(req, res) {
                 const cuenta = await getCuenta();
                 let sh;
                 try { sh = await mlFetch(`/shipments/${id}`); }
-                catch (e) { return res.json({ id, ajeno: /forbidden|403|not_found|404/i.test(e.message), error: e.message.slice(0, 120) }); }
+                catch (e) {
+                    // Envío de otra cuenta (ej. Julia): ML responde Forbidden/No encontrado. Cualquier otro error = no verificado (nunca verde)
+                    if (/forbidden|403|not_found|404/i.test(e.message)) return res.json({ id, ajeno: true });
+                    return res.status(502).json({ error: 'ML no respondió: ' + e.message.slice(0, 100) });
+                }
                 if (String(sh.sender_id) !== String(cuenta?.userId)) return res.json({ id, ajeno: true });
-                const o = sh.order_id ? await mlFetch(`/orders/${sh.order_id}`).catch(() => null) : null;
+                let o = null;
+                if (sh.status !== 'cancelled') {
+                    if (!sh.order_id) return res.status(502).json({ error: 'El envío no trae la venta' });
+                    try { o = await mlFetch(`/orders/${sh.order_id}`); }
+                    catch (e) { return res.status(502).json({ error: 'No se pudo leer la venta: ' + e.message.slice(0, 100) }); }
+                }
                 return res.json({
+                    verificado: true,
                     id, orden: sh.order_id || null, estado: sh.status, sub: sh.substatus || null, tipo: sh.logistic_type || null,
                     cancelada: sh.status === 'cancelled' || o?.status === 'cancelled',
                     yaSalio: !!sh.status_history?.date_shipped, entregado: !!sh.status_history?.date_delivered,
-                    items: (o?.order_items || []).map(x => `${x.quantity > 1 ? x.quantity + '× ' : ''}${x.item?.title || ''}`).join(', ').slice(0, 160),
-                    comprador: o?.buyer?.nickname || null
+                    items: (o?.order_items || []).map(x => `${x.quantity > 1 ? x.quantity + '× ' : ''}${x.item?.title || ''}`).join(', ').slice(0, 160)
                 });
             }
             case 'envio': {

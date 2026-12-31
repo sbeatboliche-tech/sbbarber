@@ -139,9 +139,11 @@ export async function controlarEnvioPropio(id, getToken) {
     const r = await fetch(`${ML_API}?action=control-envio&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    if (!j.ajeno && j.verificado !== true) throw new Error(j.error || 'Respuesta sin verificar');
     return j;
 }
 export function textoControl(r) {
+    if (r?.verificado !== true) return { ok: false, aviso: true, titulo: 'NO SE PUDO VERIFICAR', bajada: 'Fijate la venta en la app de ML antes de entregarlo.' };
     if (r.cancelada) return { ok: false, titulo: 'VENTA CANCELADA', bajada: 'NO lo entregues. Guardalo: el stock ya volvió solo.' };
     if (r.entregado) return { ok: false, titulo: 'YA ENTREGADO', bajada: 'Este envío figura entregado: no lo despaches de nuevo.' };
     if (r.yaSalio) return { ok: true, aviso: true, titulo: 'YA ESCANEADO', bajada: 'La logística ya lo levantó. La venta sigue en pie.' };
@@ -156,7 +158,7 @@ export function mostrarControlEnvio(r, error = null) {
         <i class="fas ${t.ok ? (t.aviso ? 'fa-truck' : 'fa-check-circle') : 'fa-ban'}" style="font-size:76px;margin-bottom:18px"></i>
         <p style="font-size:34px;font-weight:900;letter-spacing:.02em;margin:0;line-height:1.1">${esc(t.titulo)}</p>
         <p style="font-size:17px;font-weight:600;margin:14px 0 0;max-width:520px">${esc(t.bajada)}</p>
-        ${r?.items ? `<p style="font-size:15px;margin:18px 0 0;opacity:.92;max-width:520px">${esc(r.items)}${r.comprador ? ` · ${esc(r.comprador)}` : ''}</p>` : ''}
+        ${r?.items ? `<p style="font-size:15px;margin:18px 0 0;opacity:.92;max-width:520px">${esc(r.items)}</p>` : ''}
         ${r?.id ? `<p style="font-size:12px;margin:8px 0 0;opacity:.75">Envío ${esc(r.id)}</p>` : ''}
         <button type="button" style="margin-top:28px;padding:15px 38px;border-radius:14px;background:rgba(0,0,0,.28);color:#fff;font-weight:800;font-size:16px;border:none">Listo</button>`;
     const cerrar = () => { ov.remove(); document.removeEventListener('keydown', tecla, true); };
