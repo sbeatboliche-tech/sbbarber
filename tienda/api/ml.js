@@ -222,6 +222,8 @@ export default async function handler(req, res) {
                     try { o = await mlFetch(`/orders/${sh.order_id}`); }
                     catch (e) { return res.status(502).json({ error: 'No se pudo leer la venta: ' + e.message.slice(0, 100) }); }
                 }
+                // Cancelado: la venta se lee solo para mostrar qué producto era (si falla igual es rojo)
+                else if (sh.order_id) o = await mlFetch(`/orders/${sh.order_id}`).catch(() => null);
                 return res.json({
                     verificado: true,
                     id, orden: sh.order_id || null, estado: sh.status, sub: sh.substatus || null, tipo: sh.logistic_type || null,
