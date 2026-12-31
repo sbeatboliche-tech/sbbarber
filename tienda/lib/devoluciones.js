@@ -44,14 +44,18 @@ export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {})
             const noDevuelto = (Number(c.amounts?.original) || 0) - (Number(c.amounts?.refunded) || 0);
             if (noDevuelto) cargos[columna(c)] += noDevuelto;
         }
-        const cobrado = Number(p.transaction_amount) || 0;
+        // Lo que pagó el comprador incluye el envío si lo pagó él (Flex): MP le devuelve todo junto
+        const cobrado = Number(p.transaction_details?.total_paid_amount ?? p.transaction_amount) || 0;
         const devuelto = p.status === 'charged_back' ? cobrado : Number(p.transaction_amount_refunded) || 0;
+        // Quién puso la plata de la devolución: 'collector' = nosotros; bpp/mediación = ML (Compra Protegida)
+        const refunds = (p.refunds || []).map(r => ({ monto: Number(r.amount) || 0, fuente: r.source?.type || r.source?.name || null, modo: r.funding_mode || null, fecha: (r.date_created || '').slice(0, 10) }));
         const cargosNoDevueltos = Object.values(cargos).reduce((a, b) => a + b, 0);
         const quedo = Math.round((cobrado - cargosNoDevueltos - devuelto) * 100) / 100;
         return {
             pago: p.id, orden: p.order?.id || null, fecha: (p.date_created || '').slice(0, 10), estado: p.status, detalle: p.status_detail,
             origen: p.order?.type === 'mercadolibre' ? 'ml' : (p.external_reference || '').startsWith('SB') || /tienda/i.test(p.description || '') ? 'tienda' : (p.order?.type || 'otro'),
             descripcion: String(p.description || p.additional_info?.items?.[0]?.title || '').slice(0, 80),
+            envio: Number(p.shipping_amount) || 0, neto: Number(p.transaction_details?.net_received_amount) || 0, refunds,
             cobrado, devuelto, parcial: devuelto > 0 && devuelto < cobrado, cargos, cargosNoDevueltos: Math.round(cargosNoDevueltos * 100) / 100, quedo
         };
     });
