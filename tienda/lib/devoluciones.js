@@ -4,6 +4,7 @@
 // y lo que quedó = cobrado − cargos no devueltos − devuelto. Negativo = plata perdida (sin contar el producto,
 // que puede haber vuelto o no, ni lo que se le pagó a la logística Flex por el envío de ida).
 import { getAccessToken, mlFetch } from './ml.js';
+import { barberDb } from './barberAdmin.js';
 
 const columna = c => {
     const t = `${c.type || ''} ${c.name || ''}`.toLowerCase();
@@ -20,7 +21,9 @@ async function mp(path, token) {
     return j;
 }
 
-export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {}) {
+// rango: 'date_created' (ventas de esos días) o 'date_last_updated' (pagos tocados esos días: agarra la devolución
+// de una venta vieja, ej. devuelta después de entregada). reclamos: false saltea la API de reclamos (hoy da error).
+export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000, rango = 'date_created', reclamos = true } = {}) {
     const t0 = Date.now();
     const { token, userId } = await getAccessToken();
     const desde = new Date(Date.now() - dias * 864e5).toISOString();
@@ -29,7 +32,7 @@ export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {})
     let offset = 0, total = Infinity, cortado = false;
     while (offset < total && offset < 5000) {
         if (Date.now() - t0 > tiempoMax) { cortado = true; break; }
-        const j = await mp(`/v1/payments/search?sort=date_created&criteria=desc&range=date_created&begin_date=${desde}&end_date=${hasta}&limit=100&offset=${offset}`, token);
+        const j = await mp(`/v1/payments/search?sort=date_created&criteria=desc&range=${rango}&begin_date=${desde}&end_date=${hasta}&limit=100&offset=${offset}`, token);
         total = j.paging?.total ?? 0;
         pagos.push(...(j.results || []));
         if (!(j.results || []).length) break;
@@ -71,6 +74,7 @@ export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {})
                     const sh = await mlFetch(`/shipments/${o.shipping.id}`).catch(() => null);
                     if (sh) f.envioML = { estado: sh.status, sub: sh.substatus, tipo: sh.logistic_type, despachado: !!(sh.status_history?.date_shipped), entregado: !!(sh.status_history?.date_delivered), devuelto: sh.status === 'returned' || /return/.test(sh.substatus || '') };
                 }
+                if (!reclamos) return;
                 const cl = await mlFetch(`/post-purchase/v1/claims/search?resource=order&resource_id=${f.orden}`).catch(e => ({ error: e.message.slice(0, 80) }));
                 f.reclamo = cl.error ? { error: cl.error } : (cl.data || []).map(c => ({ id: c.id, tipo: c.type, estado: c.status, motivo: c.reason_id, etapa: c.stage, resolucion: c.resolution?.reason || null, beneficiado: c.resolution?.benefited || null }));
             } catch (e) { f.venta = { error: e.message.slice(0, 100) }; }
@@ -90,4 +94,53 @@ export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {})
         },
         filas: filas.sort((a, b) => a.quedo - b.quedo)
     };
+}
+
+// ---- Aviso de devoluciones (cron diario de /api/uso, 7:00 AR) ----
+// Las cancelaciones de ML ya avisan en el momento desde api/ml-webhook.js (marcan `ml-{orden}` en el mismo doc);
+// esto agarra lo demás: devoluciones de la tienda web, de ventas ya entregadas y contracargos. Un aviso por pago.
+export const AVISOS_DEVOLUCION = 'ml_config/devoluciones';
+const pesos = n => '$' + Math.round(Math.abs(n)).toLocaleString('es-AR');
+
+export function estadoEnvioTexto(envio) {
+    if (!envio) return '';
+    if (envio.devuelto) return 'el producto está volviendo/volvió';
+    if (envio.entregado) return 'ya se había entregado: el producto tiene que volver';
+    if (envio.despachado) return 'ya se había despachado: fijate que vuelva el producto';
+    return 'no se había despachado: no perdiste nada';
+}
+
+export function textoDevolucion(f) {
+    const que = f.venta?.titulo || f.descripcion || (f.origen === 'tienda' ? 'Pedido de la tienda web' : 'Venta');
+    const partes = [`${que} · ${f.estado === 'charged_back' ? 'contracargo' : 'devolvieron'} ${pesos(f.devuelto)}`];
+    const bpp = f.refunds?.length && f.refunds.every(r => /bpp|admin/.test(r.fuente || ''));
+    if (bpp) partes.push('la puso ML (Compra Protegida)');
+    const env = estadoEnvioTexto(f.envioML);
+    if (env) partes.push(env);
+    if (f.quedo < -1 && !bpp) partes.push(`perdiste ${pesos(f.quedo)} en comisiones/envío`);
+    return partes.join(' · ');
+}
+
+export async function cronDevoluciones(enviarPush) {
+    const r = await reporteDevoluciones(3, { tiempoMax: 25000, rango: 'date_last_updated', reclamos: false });
+    const db = barberDb();
+    const ref = db.doc(AVISOS_DEVOLUCION);
+    const avisados = (await ref.get()).data()?.avisados || {};
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
+    // Solo ventas nuestras (no compras ni las bonificaciones/envíos que ML nos paga y después revierte)
+    const nuevas = r.filas.filter(f => f.nuestro && !f.compraNuestra
+        && (f.estado === 'charged_back' || (f.origen === 'ml' && f.orden) || f.origen === 'tienda')
+        && !avisados[f.orden ? `ml-${f.orden}` : `mp-${f.pago}`] && !avisados[`mp-${f.pago}`]);
+    if (nuevas.length) {
+        const aviso = nuevas.length === 1
+            ? { titulo: nuevas[0].estado === 'charged_back' ? '⚠️ Contracargo en Mercado Pago' : '↩️ Devolución', cuerpo: textoDevolucion(nuevas[0]) }
+            : { titulo: `↩️ ${nuevas.length} devoluciones`, cuerpo: nuevas.map(textoDevolucion).join('\n') };
+        await enviarPush({ admins: true }, { ...aviso, datos: { tipo: 'devolucion' } });
+        nuevas.forEach(f => { avisados[f.orden ? `ml-${f.orden}` : `mp-${f.pago}`] = hoy; avisados[`mp-${f.pago}`] = hoy; });
+    }
+    // Se guardan 60 días (las devoluciones de más atrás ya no entran en el rango de 3 días)
+    const limite = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+    const quedan = Object.fromEntries(Object.entries(avisados).filter(([, f]) => f >= limite));
+    await ref.set({ avisados: quedan, revisado: hoy }, { mergeFields: ['avisados', 'revisado'] });
+    return { leidos: r.pagosLeidos, conDevolucion: r.conDevolucion, avisadas: nuevas.length };
 }

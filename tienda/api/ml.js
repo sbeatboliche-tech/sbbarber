@@ -184,7 +184,7 @@ export default async function handler(req, res) {
             case 'devoluciones': {
                 // (solo dueños, solo lectura) Pagos de MP con devolución o contracargo y cuánto se perdió en cada uno
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });
-                return res.json(await reporteDevoluciones(Math.min(365, Math.max(1, parseInt(req.query.dias) || 90))));
+                return res.json(await reporteDevoluciones(Math.min(365, Math.max(1, parseInt(req.query.dias) || 90)), { rango: req.query.rango === 'actualizado' ? 'date_last_updated' : 'date_created' }));
             }
             case 'convenio': {
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });

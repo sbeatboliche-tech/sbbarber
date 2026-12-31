@@ -36,6 +36,7 @@ import { facturarVentaML } from '../lib/facturaPdf.js';
 import { auditarVentasML } from '../lib/mlAuditoria.js';
 import { revisarGasto } from '../lib/gasto.js';
 import { guardarNetoOrden, costoDeProducto, COSTOS_PUBLICACION } from '../lib/gananciasML.js';
+import { AVISOS_DEVOLUCION, estadoEnvioTexto } from '../lib/devoluciones.js';
 
 const PATH_VENTAS = 'ventas_productos';
 
@@ -54,6 +55,8 @@ export default async function handler(req, res) {
     if (itemId) waitUntil(procesarItem(itemId, user_id).catch(e => console.error('ML webhook publicación:', itemId, e)));
     res.status(200).end();
 }
+
+const fechaHoyAR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 
 export async function procesarOrden(orderId, userId) {
     const cuenta = await getCuenta();
@@ -93,10 +96,10 @@ export async function procesarOrden(orderId, userId) {
     const fechaAR = new Date(order.date_closed || order.date_created || Date.now())
         .toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
 
-    let ventaNueva = false;
+    let ventaNueva = false, cancelNueva = false;
     let tocados = [];
     await db.runTransaction(async tx => {
-        ventaNueva = false; tocados = []; // la transacción se puede reintentar: vale lo de la última pasada
+        ventaNueva = false; cancelNueva = false; tocados = []; // la transacción se puede reintentar: vale lo de la última pasada
         const marca = await tx.get(marcaRef);
         const estado = marca.exists ? marca.data().estado : null;
 
@@ -167,6 +170,7 @@ export async function procesarOrden(orderId, userId) {
             (m.ventas || lineasMarca.map(l => l.i)).forEach(i => tx.delete(db.doc(`${PATH_VENTAS}/ml-${orderId}-${i}`)));
             tocados = [...new Set(lineasMarca.map(l => l.productoId))];
             tx.update(marcaRef, { estado: 'devuelto', devueltoEn: FieldValue.serverTimestamp() });
+            cancelNueva = true;
         }
     });
 
@@ -180,6 +184,19 @@ export async function procesarOrden(orderId, userId) {
             + ` · $${total.toLocaleString('es-AR')}`;
         await enviarPush({ admins: true }, { titulo: '🛒 Venta en MercadoLibre', cuerpo, datos: { tipo: 'ml', orderId } })
             .catch(e => console.error('ML webhook push:', orderId, e));
+    }
+    // Venta cancelada (una sola vez, la transacción que la pasó a 'devuelto'): aviso con si ya se había despachado.
+    // Queda anotada en ml_config/devoluciones para que el cron diario de devoluciones no la avise de nuevo.
+    if (cancelNueva) {
+        try {
+            const sh = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
+            const envio = sh && { despachado: !!sh.status_history?.date_shipped, entregado: !!sh.status_history?.date_delivered, devuelto: sh.status === 'returned' || /return/.test(sh.substatus || '') };
+            const total = lineas.reduce((t, l) => t + l.precio * l.cantidad, 0);
+            const cuerpo = lineas.map(l => `${l.cantidad > 1 ? l.cantidad + '× ' : ''}${l.titulo}`).join(', ')
+                + ` · $${total.toLocaleString('es-AR')}` + (envio ? ` · ${estadoEnvioTexto(envio)}` : '') + '. El stock ya se devolvió.';
+            await enviarPush({ admins: true }, { titulo: '↩️ Se canceló una venta de MercadoLibre', cuerpo, datos: { tipo: 'devolucion', orderId } });
+            await db.doc(AVISOS_DEVOLUCION).set({ avisados: { [`ml-${orderId}`]: fechaHoyAR() } }, { merge: true });
+        } catch (e) { console.error('ML webhook aviso cancelación:', orderId, e); }
     }
     // Neto de MercadoPago para Ganancias ML (cada notificación lo reintenta hasta que quede)
     if (pagada) {
