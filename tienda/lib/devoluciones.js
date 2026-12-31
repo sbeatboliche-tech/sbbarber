@@ -3,7 +3,7 @@
 // Por cada pago con algo devuelto: cobrado, devuelto, cargos que MP/ML NO devolvieron (comisión, envío, impuestos)
 // y lo que quedó = cobrado − cargos no devueltos − devuelto. Negativo = plata perdida (sin contar el producto,
 // que puede haber vuelto o no, ni lo que se le pagó a la logística Flex por el envío de ida).
-import { getAccessToken } from './ml.js';
+import { getAccessToken, mlFetch } from './ml.js';
 
 const columna = c => {
     const t = `${c.type || ''} ${c.name || ''}`.toLowerCase();
@@ -22,7 +22,7 @@ async function mp(path, token) {
 
 export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {}) {
     const t0 = Date.now();
-    const { token } = await getAccessToken();
+    const { token, userId } = await getAccessToken();
     const desde = new Date(Date.now() - dias * 864e5).toISOString();
     const hasta = new Date().toISOString();
     const pagos = [];
@@ -52,13 +52,30 @@ export async function reporteDevoluciones(dias = 90, { tiempoMax = 45000 } = {})
         const cargosNoDevueltos = Object.values(cargos).reduce((a, b) => a + b, 0);
         const quedo = Math.round((cobrado - cargosNoDevueltos - devuelto) * 100) / 100;
         return {
-            pago: p.id, orden: p.order?.id || null, fecha: (p.date_created || '').slice(0, 10), estado: p.status, detalle: p.status_detail,
+            pago: p.id, orden: p.order?.id || null, nuestro: String(p.collector_id ?? '') === String(userId), compraNuestra: String(p.payer?.id ?? '') === String(userId), fecha: (p.date_created || '').slice(0, 10), estado: p.status, detalle: p.status_detail,
             origen: p.order?.type === 'mercadolibre' ? 'ml' : (p.external_reference || '').startsWith('SB') || /tienda/i.test(p.description || '') ? 'tienda' : (p.order?.type || 'otro'),
             descripcion: String(p.description || p.additional_info?.items?.[0]?.title || '').slice(0, 80),
             envio: Number(p.shipping_amount) || 0, neto: Number(p.transaction_details?.net_received_amount) || 0, refunds,
             cobrado, devuelto, parcial: devuelto > 0 && devuelto < cobrado, cargos, cargosNoDevueltos: Math.round(cargosNoDevueltos * 100) / 100, quedo
         };
     });
+    // Venta de ML: ¿se despachó? ¿volvió el producto? ¿hubo reclamo? (para saber si además se perdió el producto o el envío)
+    const conOrden = filas.filter(f => f.origen === 'ml' && f.orden && f.nuestro);
+    for (let i = 0; i < conOrden.length; i += 6) {
+        if (Date.now() - t0 > tiempoMax + 8000) break;
+        await Promise.all(conOrden.slice(i, i + 6).map(async f => {
+            try {
+                const o = await mlFetch(`/orders/${f.orden}`);
+                f.venta = { estado: o.status, motivo: o.cancel_detail?.description || o.cancel_detail?.code || null, tags: o.tags || [], cantidad: (o.order_items || []).reduce((a, x) => a + (Number(x.quantity) || 0), 0), titulo: o.order_items?.[0]?.item?.title?.slice(0, 60) || null };
+                if (o.shipping?.id) {
+                    const sh = await mlFetch(`/shipments/${o.shipping.id}`).catch(() => null);
+                    if (sh) f.envioML = { estado: sh.status, sub: sh.substatus, tipo: sh.logistic_type, despachado: !!(sh.status_history?.date_shipped), entregado: !!(sh.status_history?.date_delivered), devuelto: sh.status === 'returned' || /return/.test(sh.substatus || '') };
+                }
+                const cl = await mlFetch(`/post-purchase/v1/claims/search?resource=order&resource_id=${f.orden}`).catch(e => ({ error: e.message.slice(0, 80) }));
+                f.reclamo = cl.error ? { error: cl.error } : (cl.data || []).map(c => ({ id: c.id, tipo: c.type, estado: c.status, motivo: c.reason_id, etapa: c.stage, resolucion: c.resolution?.reason || null, beneficiado: c.resolution?.benefited || null }));
+            } catch (e) { f.venta = { error: e.message.slice(0, 100) }; }
+        }));
+    }
     const suma = k => Math.round(filas.reduce((a, f) => a + (typeof k === 'function' ? k(f) : f[k]), 0) * 100) / 100;
     const aprobados = pagos.filter(p => ['approved', 'refunded', 'charged_back'].includes(p.status) || Number(p.transaction_amount_refunded) > 0);
     return {
