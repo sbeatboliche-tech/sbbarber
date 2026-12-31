@@ -106,8 +106,12 @@ export function estadoEnvioTexto(envio) {
     if (!envio) return '';
     if (envio.devuelto) return 'el producto está volviendo/volvió';
     if (envio.entregado) return 'ya se había entregado: el producto tiene que volver';
-    if (envio.despachado) return 'ya se había despachado: fijate que vuelva el producto';
-    return 'no se había despachado: no perdiste nada';
+    if (envio.despachado) return envio.tipo === 'self_service'
+        ? 'el de Flex ya lo había escaneado: pedile a la logística que te lo devuelva'
+        : 'ya se había despachado: fijate que vuelva el producto';
+    // En Flex ML no se entera de que salió hasta que el repartidor escanea: puede estar en la moto igual
+    if (envio.tipo === 'self_service') return 'Flex sin escanear: si ya se lo diste al de la moto, que te lo devuelva; si no, no lo despaches';
+    return 'no se había despachado: no lo despaches';
 }
 
 export function textoDevolucion(f) {

@@ -190,7 +190,7 @@ export async function procesarOrden(orderId, userId) {
     if (cancelNueva) {
         try {
             const sh = order.shipping?.id ? await mlFetch(`/shipments/${order.shipping.id}`).catch(() => null) : null;
-            const envio = sh && { despachado: !!sh.status_history?.date_shipped, entregado: !!sh.status_history?.date_delivered, devuelto: sh.status === 'returned' || /return/.test(sh.substatus || '') };
+            const envio = sh && { tipo: sh.logistic_type, despachado: !!sh.status_history?.date_shipped, entregado: !!sh.status_history?.date_delivered, devuelto: sh.status === 'returned' || /return/.test(sh.substatus || '') };
             const total = lineas.reduce((t, l) => t + l.precio * l.cantidad, 0);
             const cuerpo = lineas.map(l => `${l.cantidad > 1 ? l.cantidad + '× ' : ''}${l.titulo}`).join(', ')
                 + ` · $${total.toLocaleString('es-AR')}` + (envio ? ` · ${estadoEnvioTexto(envio)}` : '') + '. El stock ya se devolvió.';
