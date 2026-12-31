@@ -125,22 +125,26 @@ export async function cronDevoluciones(enviarPush) {
     const r = await reporteDevoluciones(3, { tiempoMax: 25000, rango: 'date_last_updated', reclamos: false });
     const db = barberDb();
     const ref = db.doc(AVISOS_DEVOLUCION);
-    const avisados = (await ref.get()).data()?.avisados || {};
+    const previo = (await ref.get()).data() || {};
+    const avisados = previo.avisados || {};
+    const primeraVez = !previo.revisado; // la primera vez solo marca las que ya había (no manda un aviso con las viejas)
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' });
     // Solo ventas nuestras (no compras ni las bonificaciones/envíos que ML nos paga y después revierte)
     const nuevas = r.filas.filter(f => f.nuestro && !f.compraNuestra
         && (f.estado === 'charged_back' || (f.origen === 'ml' && f.orden) || f.origen === 'tienda')
         && !avisados[f.orden ? `ml-${f.orden}` : `mp-${f.pago}`] && !avisados[`mp-${f.pago}`]);
-    if (nuevas.length) {
+    if (nuevas.length && !primeraVez) {
         const aviso = nuevas.length === 1
             ? { titulo: nuevas[0].estado === 'charged_back' ? '⚠️ Contracargo en Mercado Pago' : '↩️ Devolución', cuerpo: textoDevolucion(nuevas[0]) }
             : { titulo: `↩️ ${nuevas.length} devoluciones`, cuerpo: nuevas.map(textoDevolucion).join('\n') };
         await enviarPush({ admins: true }, { ...aviso, datos: { tipo: 'devolucion' } });
+    }
+    if (nuevas.length) {
         nuevas.forEach(f => { avisados[f.orden ? `ml-${f.orden}` : `mp-${f.pago}`] = hoy; avisados[`mp-${f.pago}`] = hoy; });
     }
     // Se guardan 60 días (las devoluciones de más atrás ya no entran en el rango de 3 días)
     const limite = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
     const quedan = Object.fromEntries(Object.entries(avisados).filter(([, f]) => f >= limite));
     await ref.set({ avisados: quedan, revisado: hoy }, { mergeFields: ['avisados', 'revisado'] });
-    return { leidos: r.pagosLeidos, conDevolucion: r.conDevolucion, avisadas: nuevas.length };
+    return { leidos: r.pagosLeidos, conDevolucion: r.conDevolucion, avisadas: primeraVez ? 0 : nuevas.length, primeraVez };
 }
