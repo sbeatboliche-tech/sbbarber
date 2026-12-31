@@ -7043,37 +7043,72 @@ let juliaDias = [], juliaCarga = {}, juliaEnvios = {}, juliaEditado = false;
 function normJuliaDia(x) {
     const d = normFlexDia(x);
     if (!d) return null;
-    const cobradoZonas = {};
-    Object.entries(x.cobradoZonas && typeof x.cobradoZonas === 'object' ? x.cobradoZonas : {}).forEach(([k, v]) => { const n = flexCant(v); if (n) cobradoZonas[String(k)] = n; });
-    // envios = { numeroDeEnvio: { zona, ciudad, cobrado } } (opcional: los días cargados solo con cantidades no tienen)
+    const cuenta = o => { const r = {}; Object.entries(o && typeof o === 'object' ? o : {}).forEach(([k, v]) => { const n = flexCant(v); if (n) r[String(k)] = n; }); return r; };
+    const fechaDe = t => t?.toDate ? t.toDate() : null;
+    // envios = { numeroDeEnvio: { zona, ciudad, cp, cobrado, pedido } } (opcional: los días cargados solo con cantidades no tienen)
+    // pedido = ya salió en un detalle que se le mandó a Julia y falta que pague
     const envios = {};
-    Object.entries(d.envios).forEach(([id, e]) => { envios[id] = { zona: e.zona, ciudad: e.ciudad, cp: e.cp, cobrado: !!x.envios?.[id]?.cobrado }; });
-    return { ...d, envios, cobradoZonas, cobradoEn: x.cobradoEn?.toDate ? x.cobradoEn.toDate() : null };
+    Object.entries(d.envios).forEach(([id, e]) => { envios[id] = { zona: e.zona, ciudad: e.ciudad, cp: e.cp, cobrado: !!x.envios?.[id]?.cobrado, pedido: !!x.envios?.[id]?.pedido }; });
+    return { ...d, envios, cobradoZonas: cuenta(x.cobradoZonas), pedidoZonas: cuenta(x.pedidoZonas), cobradoEn: fechaDe(x.cobradoEn), pedidoEn: fechaDe(x.pedidoEn) };
 }
 const juliaPrecio = z => flexZonas.find(x => x.nombre === z)?.precio || 0;
-// Paquetes sin cobrar de un día, por zona
-const juliaPendDia = x => Object.fromEntries(Object.entries(x.zonas).map(([z, n]) => [z, Math.max(0, n - (x.cobradoZonas[z] || 0))]).filter(([, n]) => n > 0));
-function juliaPendiente() {
+const juliaRestar = (a, b) => Object.fromEntries(Object.entries(a).map(([z, n]) => [z, Math.max(0, n - (b[z] || 0))]).filter(([, n]) => n > 0));
+const juliaMax = (a, b) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map(z => [z, Math.max(a[z] || 0, b[z] || 0)]));
+// Por día y zona: sin pagar (todo lo no cobrado), esperando el pago (salió en el detalle que se le mandó) y sin mandar todavía
+const juliaSinPagarDia = x => juliaRestar(x.zonas, x.cobradoZonas);
+const juliaEsperaDia = x => juliaRestar(juliaMax(x.pedidoZonas, x.cobradoZonas), x.cobradoZonas);
+const juliaPendDia = x => juliaRestar(x.zonas, juliaMax(x.cobradoZonas, x.pedidoZonas));
+function juliaResumen(porDia, envioDe) {
     const zonas = {}, dias = [];
     juliaDias.forEach(x => {
-        const p = juliaPendDia(x);
+        const p = porDia(x);
         if (!Object.keys(p).length) return;
         dias.push(x);
         Object.entries(p).forEach(([z, n]) => { zonas[z] = (zonas[z] || 0) + n; });
     });
     const paquetes = Object.values(zonas).reduce((a, b) => a + b, 0);
     const plata = Object.entries(zonas).reduce((s, [z, n]) => s + n * juliaPrecio(z), 0);
-    return { zonas, dias: dias.sort((a, b) => a.fecha.localeCompare(b.fecha)), paquetes, plata };
+    return { zonas, dias: dias.sort((a, b) => a.fecha.localeCompare(b.fecha)), paquetes, plata, porDia, envioDe };
+}
+// Lo nuevo, que todavía no salió en ningún detalle
+const juliaPendiente = () => juliaResumen(juliaPendDia, e => !e.cobrado && !e.pedido);
+// Lo que ya se le mandó (tocando Cobrar) y falta que pague
+function juliaEspera() {
+    const r = juliaResumen(juliaEsperaDia, e => e.pedido && !e.cobrado);
+    r.enviadoEn = r.dias.map(x => x.pedidoEn).filter(Boolean).sort((a, b) => b - a)[0] || null;
+    return r;
 }
 function renderJuliaCobrar() {
     const lbl = document.getElementById('julia-cobrar-label');
     if (!lbl) return;
-    const p = juliaPendiente();
-    lbl.textContent = p.paquetes ? `Cobrar · ${flexPlata(p.plata)}` : 'Cobrar';
+    const e = juliaEspera(), n = juliaPendiente();
+    lbl.textContent = e.paquetes ? `Esperando que Julia pague · ${flexPlata(e.plata)}${n.paquetes ? ` (+${n.paquetes} nuevo${n.paquetes === 1 ? '' : 's'})` : ''}`
+        : n.paquetes ? `Cobrar · ${flexPlata(n.plata)}` : 'Cobrar';
+    const btn = document.getElementById('btn-cobrar-julia');
+    if (btn) { btn.classList.toggle('border-amber-400/60', !!e.paquetes); btn.classList.toggle('text-amber-300', !!e.paquetes); btn.classList.toggle('text-pink-300', !e.paquetes); }
 }
-window.cobrarJulia = () => {
-    const p = juliaPendiente();
+// Tocar Cobrar = mandarle el detalle: lo nuevo queda "esperando el pago" (pedidoZonas) hasta tocar "Pagó"
+async function juliaMarcarPedido(r) {
+    const batch = writeBatch(db);
+    r.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { pedidoZonas: juliaMax(x.zonas, x.cobradoZonas), pedidoEn: serverTimestamp(),
+        envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, e.cobrado ? e : { ...e, pedido: true }])) }));
+    await batch.commit();
+    // El listener ya trae lo escrito; por las dudas se espera un toque a que llegue
+    for (let i = 0; i < 20 && juliaPendiente().paquetes && r.dias.some(x => Object.keys(juliaPendDia(juliaDias.find(d => d.fecha === x.fecha) || { zonas: {}, cobradoZonas: {}, pedidoZonas: {} })).length); i++) await new Promise(ok => setTimeout(ok, 100));
+}
+window.cobrarJulia = async () => {
+    // Nada mandado y hay paquetes: se manda el detalle ahora (foto + mensaje) y queda esperando el pago
+    let mandar = false;
+    if (!juliaEspera().paquetes && juliaPendiente().paquetes) {
+        try { await juliaMarcarPedido(juliaPendiente()); mandar = true; }
+        catch (e) { return alert('No se pudo anotar el detalle: ' + e.message); }
+    }
+    juliaHojaCobro(mandar);
+};
+function juliaHojaCobro(mandar) {
+    const p = juliaEspera(), nuevo = juliaPendiente();
     const ultimo = juliaDias.map(x => x.cobradoEn).filter(Boolean).sort((a, b) => b - a)[0];
+    const fCorta = d => d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
     const ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.6);display:flex;align-items:flex-end;justify-content:center;padding-bottom:env(safe-area-inset-bottom,16px)';
     const filas = Object.entries(p.zonas).sort((a, b) => b[1] - a[1]).map(([z, n]) => {
@@ -7084,20 +7119,31 @@ window.cobrarJulia = () => {
     }).join('');
     const sinPrecio = Object.keys(p.zonas).some(z => !juliaPrecio(z));
     ov.innerHTML = `<div style="background:#141414;border:1px solid #2a2a2a;border-radius:20px 20px 0 0;padding:24px 20px;width:100%;max-width:480px;max-height:85vh;overflow:auto">
-        <p style="color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 6px;text-align:center">A cobrarle a Julia</p>
+        ${p.paquetes ? `
+        <p style="color:#fbbf24;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 6px;text-align:center"><i class="fas fa-hourglass-half" style="margin-right:4px"></i>Esperando que Julia pague</p>
         <p style="color:#f472b6;font-size:34px;font-weight:800;margin:0;text-align:center;font-variant-numeric:tabular-nums">${flexPlata(p.plata)}</p>
-        <p style="color:#737373;font-size:12px;margin:4px 0 16px;text-align:center">${p.paquetes ? `${p.paquetes} paquete${p.paquetes === 1 ? '' : 's'} sin cobrar` : 'No tiene nada pendiente'}${ultimo ? ` · último cobro ${ultimo.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}` : ''}</p>
+        <p style="color:#737373;font-size:12px;margin:4px 0 16px;text-align:center">${p.paquetes} paquete${p.paquetes === 1 ? '' : 's'} · detalle mandado ${p.enviadoEn ? 'el ' + fCorta(p.enviadoEn) : 'hoy'}${ultimo ? ` · último pago ${fCorta(ultimo)}` : ''}</p>
         ${filas}
         ${sinPrecio ? '<p style="color:#f87171;font-size:11px;margin:8px 0 0">Hay zonas sin precio: cargalo en "Zonas y precios".</p>' : ''}
-        ${p.dias.length ? `<p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaPendDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>` : ''}
-        ${p.paquetes ? `<p style="color:#737373;font-size:11px;margin:16px 0 6px">Mensaje para Julia <span data-a="copiado" style="color:#4ade80"></span></p>
+        <p style="color:#737373;font-size:11px;margin:14px 0 6px">Días incluidos</p><div style="display:flex;flex-wrap:wrap;gap:6px">${p.dias.map(x => `<span style="font-size:11px;padding:3px 8px;border-radius:6px;background:#1f1f1f;border:1px solid #2a2a2a;color:#d4d4d4;text-transform:capitalize">${flexFmtFecha(x.fecha)} · ${Object.values(juliaEsperaDia(x)).reduce((a, b) => a + b, 0)}</span>`).join('')}</div>
+        <p style="color:#737373;font-size:11px;margin:16px 0 6px">Mensaje para Julia <span data-a="copiado" style="color:#4ade80"></span></p>
         <div style="white-space:pre-wrap;font-size:12px;line-height:1.5;color:#e5e5e5;background:#1f1f1f;border:1px solid #2a2a2a;border-radius:10px;padding:10px 12px">${escHtml(juliaMensaje(p))}</div>
         <button data-a="copiar" style="width:100%;margin-top:8px;padding:12px;border-radius:12px;background:transparent;color:#d4d4d4;font-weight:700;font-size:13px;border:1px solid #404040"><i class="fas fa-copy" style="margin-right:6px"></i>Copiar mensaje</button>
-        <button data-a="imagen" style="width:100%;margin-top:10px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Descargar la foto del detalle de nuevo</button>` : ''}
-        <div style="display:flex;gap:10px;margin-top:10px">
+        <button data-a="imagen" style="width:100%;margin-top:10px;padding:14px;border-radius:12px;background:transparent;color:#f9a8d4;font-weight:700;font-size:14px;border:1px solid rgba(244,114,182,.5)"><i class="fas fa-image" style="margin-right:6px"></i>Descargar la foto del detalle de nuevo</button>
+        ${nuevo.paquetes ? `<div style="margin-top:14px;padding:12px;border-radius:12px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.35)">
+            <p style="color:#fcd34d;font-size:12px;font-weight:700;margin:0">Cargados después del detalle: ${nuevo.paquetes} paquete${nuevo.paquetes === 1 ? '' : 's'} · ${flexPlata(nuevo.plata)}</p>
+            <p style="color:#a3a3a3;font-size:11px;margin:4px 0 0">No están en lo que le mandaste. Quedan para el próximo cobro, o sumalos ahora y mandale el detalle de nuevo.</p>
+            <button data-a="sumar" style="width:100%;margin-top:8px;padding:10px;border-radius:10px;background:transparent;color:#fcd34d;font-weight:700;font-size:12px;border:1px solid rgba(251,191,36,.5)">Sumarlos y mandar el detalle de nuevo</button></div>` : ''}
+        ` : `
+        <p style="color:#a3a3a3;font-size:11px;text-transform:uppercase;letter-spacing:.12em;margin:0 0 6px;text-align:center">A cobrarle a Julia</p>
+        <p style="color:#f472b6;font-size:34px;font-weight:800;margin:0;text-align:center">$0</p>
+        <p style="color:#737373;font-size:12px;margin:4px 0 8px;text-align:center">No tiene nada pendiente${ultimo ? ` · último pago ${fCorta(ultimo)}` : ''}</p>`}
+        <div style="display:flex;gap:10px;margin-top:12px">
             <button data-a="cerrar" style="flex:1;padding:14px;border-radius:12px;background:#262626;color:#d4d4d4;font-weight:700;font-size:14px;border:none">Volver</button>
-            ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Pagado</button>` : ''}
-        </div></div>`;
+            ${p.paquetes ? `<button data-a="pago" style="flex:1.4;padding:14px;border-radius:12px;background:#ec4899;color:#fff;font-weight:700;font-size:14px;border:none">Pagó ${flexPlata(p.plata)}</button>` : ''}
+        </div>
+        ${p.paquetes ? `<button data-a="anular" style="width:100%;margin-top:10px;padding:8px;background:transparent;color:#737373;font-size:11px;border:none;text-decoration:underline">No se lo mandé: anular este detalle</button>` : ''}
+        </div>`;
     const cerrar = () => ov.remove();
     ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
     ov.querySelector('[data-a="cerrar"]').onclick = cerrar;
@@ -7116,24 +7162,41 @@ window.cobrarJulia = () => {
     };
     const btnCopiar = ov.querySelector('[data-a="copiar"]');
     if (btnCopiar) btnCopiar.onclick = copiarMensaje;
+    const btnSumar = ov.querySelector('[data-a="sumar"]');
+    if (btnSumar) btnSumar.onclick = async () => {
+        btnSumar.disabled = true; btnSumar.textContent = 'Guardando…';
+        try { await juliaMarcarPedido(juliaPendiente()); cerrar(); juliaHojaCobro(true); }
+        catch (e) { alert('Error: ' + e.message); btnSumar.disabled = false; btnSumar.textContent = 'Sumarlos y mandar el detalle de nuevo'; }
+    };
     const btnPago = ov.querySelector('[data-a="pago"]');
     if (btnPago) btnPago.onclick = async () => {
+        if (!await customConfirm(`¿Julia te pagó ${flexPlata(p.plata)} (${p.paquetes} paquetes)?`, 'Sí, pagó')) return;
         btnPago.disabled = true; btnPago.textContent = 'Guardando…';
         try {
-            // Marca como cobrado todo lo que estaba pendiente (cobradoZonas = zonas de cada día incluido)
+            // Queda cobrado solo lo que estaba en el detalle; lo cargado después sigue pendiente
             const batch = writeBatch(db);
-            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: { ...x.zonas }, cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null,
-                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, { ...e, cobrado: true }])) }));
+            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { cobradoZonas: juliaMax(x.cobradoZonas, x.pedidoZonas), cobradoEn: serverTimestamp(), cobradoPor: currentUser?.email || null,
+                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, e.pedido && !e.cobrado ? { ...e, cobrado: true } : e])) }));
             await batch.commit();
             cerrar();
-        } catch (e) { alert('Error al guardar el cobro: ' + e.message); btnPago.disabled = false; btnPago.textContent = 'Pagado'; }
+        } catch (e) { alert('Error al guardar el pago: ' + e.message); btnPago.disabled = false; btnPago.textContent = `Pagó ${flexPlata(p.plata)}`; }
+    };
+    const btnAnular = ov.querySelector('[data-a="anular"]');
+    if (btnAnular) btnAnular.onclick = async () => {
+        if (!await customConfirm('¿Anular el detalle? Los paquetes vuelven a quedar sin mandar (no se borra ningún envío).', 'Anular')) return;
+        try {
+            const batch = writeBatch(db);
+            p.dias.forEach(x => batch.update(doc(db, PATH_JULIA, x.fecha), { pedidoZonas: { ...x.cobradoZonas },
+                envios: Object.fromEntries(Object.entries(x.envios || {}).map(([id, e]) => [id, e.pedido && !e.cobrado ? { ...e, pedido: false } : e])) }));
+            await batch.commit();
+            cerrar();
+        } catch (e) { alert('Error: ' + e.message); }
     };
     document.body.appendChild(ov);
-    // Al tocar Cobrar la foto con el detalle (cada paquete con su zona, cuántos por zona y el total) sale sola:
-    // en la compu se descarga y en el celu abre compartir. No marca nada como cobrado (eso es "Pagado").
-    // El mensaje queda copiado para pegarlo en WhatsApp (en el celu también va junto con la foto al compartir).
-    if (btnImg) { copiarMensaje(); bajarFoto(); }
-};
+    // Recién mandado: la foto con el detalle sale sola (en la compu se descarga, en el celu abre compartir) y el mensaje
+    // queda copiado para pegarlo en WhatsApp. Queda "esperando el pago" hasta tocar "Pagó".
+    if (mandar && btnImg) { copiarMensaje(); bajarFoto(); }
+}
 // Texto para mandarle a Julia con la foto (el que pidió el dueño): "te mando el detalle de envíos Flex del X al Y".
 function juliaMensaje(p) {
     const dm = f => `${f.slice(8, 10)}/${f.slice(5, 7)}`;
@@ -7146,8 +7209,8 @@ function juliaMensaje(p) {
 const JULIA_COLOR_ZONA = { caba: '#2563eb', n1: '#16a34a', n2: '#d97706', n3: '#dc2626' };
 async function juliaDescargarDetalle(p) {
     const dias = p.dias.map(x => {
-        const pend = juliaPendDia(x);
-        const envios = Object.entries(x.envios || {}).filter(([, e]) => !e.cobrado && pend[e.zona]);
+        const pend = p.porDia(x);
+        const envios = Object.entries(x.envios || {}).filter(([, e]) => p.envioDe(e) && pend[e.zona]);
         const usados = {};
         envios.forEach(([, e]) => { usados[e.zona] = (usados[e.zona] || 0) + 1; });
         const sueltos = Object.entries(pend).map(([z, n]) => [z, n - (usados[z] || 0)]).filter(([, n]) => n > 0);
@@ -7178,7 +7241,7 @@ async function juliaDescargarDetalle(p) {
     let y = 250, n = 0;
     const X_LUGAR = PAD + 300, X_PRECIO = W - PAD, X_ZONA = W - PAD - 170;
     dias.forEach(d => {
-        const cant = Object.values(juliaPendDia(d.x)).reduce((a, b) => a + b, 0);
+        const cant = Object.values(p.porDia(d.x)).reduce((a, b) => a + b, 0);
         g.fillStyle = '#f3f4f6'; g.fillRect(PAD - 16, y, W - 2 * PAD + 32, 60);
         g.fillStyle = '#111827'; g.font = F(800, 30);
         const fd = flexFmtFecha(d.x.fecha); g.fillText(fd.charAt(0).toUpperCase() + fd.slice(1), PAD, y + 41);
@@ -7291,10 +7354,12 @@ function renderJuliaCarga() {
 }
 window.juliaSumar = (n, d) => { juliaEditado = true; juliaCarga[n] = Math.max(0, (Number(juliaCarga[n]) || 0) + d); renderJuliaCarga(); };
 window.juliaSetear = (n, v) => { juliaEditado = true; juliaCarga[n] = Math.max(0, parseInt(v) || 0); document.getElementById('julia-dia-total').textContent = juliaTotal(); };
-// Al guardar un día se conserva lo que ya estaba cobrado (setDoc pisa el doc entero)
+// Al guardar un día se conserva lo que ya estaba cobrado y lo mandado en un detalle (setDoc pisa el doc entero)
 const juliaCobroDe = fecha => {
     const x = juliaDias.find(d => d.fecha === fecha);
-    return x && Object.keys(x.cobradoZonas).length ? { cobradoZonas: x.cobradoZonas, ...(x.cobradoEn ? { cobradoEn: x.cobradoEn } : {}) } : {};
+    if (!x) return {};
+    return { ...(Object.keys(x.cobradoZonas).length ? { cobradoZonas: x.cobradoZonas, ...(x.cobradoEn ? { cobradoEn: x.cobradoEn } : {}) } : {}),
+        ...(Object.keys(x.pedidoZonas).length ? { pedidoZonas: x.pedidoZonas, ...(x.pedidoEn ? { pedidoEn: x.pedidoEn } : {}) } : {}) };
 };
 window.guardarJuliaDia = async () => {
     const fecha = document.getElementById('julia-fecha-input').value;
@@ -7337,8 +7402,8 @@ function renderJuliaSemanas() {
         dias.forEach(x => Object.entries(x.zonas).forEach(([z, n]) => { zonas[z] = (zonas[z] || 0) + n; }));
         const total = dias.reduce((s, x) => s + x.total, 0);
         const plata = Object.entries(zonas).reduce((s, [z, n]) => s + n * precio(z), 0);
-        const falta = dias.reduce((s, x) => s + Object.entries(juliaPendDia(x)).reduce((a, [z, n]) => a + n * precio(z), 0), 0);
-        const sinCobrar = dias.some(x => Object.keys(juliaPendDia(x)).length);
+        const falta = dias.reduce((s, x) => s + Object.entries(juliaSinPagarDia(x)).reduce((a, [z, n]) => a + n * precio(z), 0), 0);
+        const sinCobrar = dias.some(x => Object.keys(juliaSinPagarDia(x)).length);
         const estado = !sinCobrar ? '<span class="text-[10px] font-bold text-green-400 ml-2"><i class="fas fa-check"></i> cobrado</span>'
             : falta < plata ? `<span class="text-[10px] font-bold text-amber-400 ml-2">falta ${flexPlata(falta)}</span>` : '';
         const dom = new Date(lunes + 'T12:00:00'); dom.setDate(dom.getDate() + 6);
