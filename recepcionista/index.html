@@ -1866,7 +1866,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { onSnapshot, getDocs, getDoc, iniciarContador, escucharConHistorial } from "../assets/uso-lecturas.js?v=u2"; // mismo ?v en todos los que lo importan (si no, se carga dos veces y no cuenta)
 import { initClientes, pickerCliente, resolverCliente, limpiarCliente, normTelefono, telefonoValido } from "../assets/clientes.js";
 import { abrirCamara, cerrarCamara, scanBeep, scanToast, normCodigo } from "../assets/escaner.js";
-import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP, escanearEtiquetasJulia } from "../assets/julia-escaneo.js?v=7"; // etiquetas Flex de Julia: QR y zona por CP
+import { JULIA_SENDER, leerEtiquetaFlex, zonaPorCP, escanearEtiquetasJulia, controlarEnvioPropio, mostrarControlEnvio } from "../assets/julia-escaneo.js?v=8"; // etiquetas Flex de Julia: QR y zona por CP
 import { initRetirosSocios, pedirClaveRetiros, pedirClaveSocios } from "../assets/retiros-socios.js?v=e5";
 import { registrarPush, avisarTurnoNuevo } from "../assets/push.js";
 import { initEquipo, abrirEquipo, eliminarMiCuenta } from "../assets/equipo.js?v=e6"; // equipo de cada barbería (alta de barberos/admins)
@@ -4434,7 +4434,14 @@ const juliaLugar = e => [e?.ciudad, e?.cp ? `CP ${e.cp}` : ''].filter(Boolean).j
 let _juliaScan = null;   // el envío que se está cargando (si llega otro escaneo, se avisa)
 async function juliaEscaneo({ id, sender }) {
     // Solo envíos de Julia: los Flex de nuestra cuenta de ML se cuentan solos (el sistema los lee de ML)
-    if (sender && sender !== JULIA_SENDER) { scanBeep(false); return scanToast('Esta etiqueta no es de Julia: no se carga (tus envíos Flex de ML se cuentan solos)', false); }
+    // Etiqueta de nuestra cuenta de ML: control antes de dársela al de Flex (¿la cancelaron?). Pantalla verde o roja.
+    if (sender && sender !== JULIA_SENDER && moduloActivo(CFG, 'mercadolibre') && auth.currentUser) {
+        scanToast('Verificando la venta en ML…', true);
+        let r = null, err = null;
+        try { r = await controlarEnvioPropio(id, () => auth.currentUser.getIdToken()); } catch (e) { err = e.message; }
+        if (!r?.ajeno) return mostrarControlEnvio(r || { id }, err);
+    }
+    if (sender && sender !== JULIA_SENDER) { scanBeep(false); return scanToast('Esta etiqueta no es de Julia ni de tu cuenta de ML: no se carga', false); }
     if (_juliaScan) {
         if (_juliaScan === id) return;
         scanBeep(false); return scanToast('Terminá el envío anterior: código postal y Enter', false);
@@ -7031,7 +7038,7 @@ window.editarFlexDia = (fecha) => {
 // así si se agregan paquetes a un día ya cobrado solo se cobra la diferencia. Precio = lo que cobra la logística en esa zona.
 const PATH_JULIA = 'flex_julia';
 window.abrirEnviosJulia = () => abrirEnviosJulia(db);   // assets/envios-julia.js
-window.escanearJulia = () => escanearEtiquetasJulia(db, { email: currentUser?.email || null });   // cámara: QR + código postal
+window.escanearJulia = () => escanearEtiquetasJulia(db, { email: currentUser?.email || null, getToken: () => auth.currentUser.getIdToken() });   // cámara: QR + código postal
 let juliaDias = [], juliaCarga = {}, juliaEnvios = {}, juliaEditado = false;
 function normJuliaDia(x) {
     const d = normFlexDia(x);

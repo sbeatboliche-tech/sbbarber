@@ -201,6 +201,26 @@ export default async function handler(req, res) {
                 // {productoId, costo} = producto del local; {itemId, costo} = publicación de ML sin enlazar
                 if (req.body?.itemId && !req.body?.productoId) return res.json(await guardarCostoPublicacion(req.body.itemId, req.body.costo));
                 return res.json(await guardarCosto(req.body?.productoId, req.body?.costo));
+            case 'control-envio': {
+                // Antes de darle el paquete al de Flex: ¿la venta sigue en pie? (lector o cámara sobre el QR de la etiqueta)
+                // Recepción (sesión anónima del local) o dueños. Solo envíos de nuestra cuenta.
+                if (!OWNERS.includes(user.email) && user.firebase?.sign_in_provider !== 'anonymous') return res.status(403).json({ error: 'Solo recepción o los dueños' });
+                const id = String(req.query.id || '').replace(/\D/g, '');
+                if (!id) return res.status(400).json({ error: 'Falta el número de envío' });
+                const cuenta = await getCuenta();
+                let sh;
+                try { sh = await mlFetch(`/shipments/${id}`); }
+                catch (e) { return res.json({ id, ajeno: /forbidden|403|not_found|404/i.test(e.message), error: e.message.slice(0, 120) }); }
+                if (String(sh.sender_id) !== String(cuenta?.userId)) return res.json({ id, ajeno: true });
+                const o = sh.order_id ? await mlFetch(`/orders/${sh.order_id}`).catch(() => null) : null;
+                return res.json({
+                    id, orden: sh.order_id || null, estado: sh.status, sub: sh.substatus || null, tipo: sh.logistic_type || null,
+                    cancelada: sh.status === 'cancelled' || o?.status === 'cancelled',
+                    yaSalio: !!sh.status_history?.date_shipped, entregado: !!sh.status_history?.date_delivered,
+                    items: (o?.order_items || []).map(x => `${x.quantity > 1 ? x.quantity + '× ' : ''}${x.item?.title || ''}`).join(', ').slice(0, 160),
+                    comprador: o?.buyer?.nickname || null
+                });
+            }
             case 'envio': {
                 // Diagnóstico (solo dueños): el envío de una orden tal como lo devuelve ML, con sus costos
                 if (!OWNERS.includes(user.email)) return res.status(403).json({ error: 'Solo dueños' });

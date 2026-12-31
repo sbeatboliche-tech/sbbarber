@@ -130,6 +130,47 @@ function beep(ok = true) {
     try { navigator.vibrate?.(ok ? 40 : [80, 60, 80]); } catch (_) {}
 }
 
+// ---- Control antes de despachar (etiquetas Flex de NUESTRA cuenta de ML) ----
+// Escanear la etiqueta justo antes de dársela al de la moto: ML dice si la venta sigue en pie o ya la cancelaron
+// (/api/ml?action=control-envio). Pantalla completa verde o roja, que no se pase por alto. ajeno = no es de nuestra cuenta.
+const ML_API = 'https://tienda.sbbarber.com.ar/api/ml';
+export async function controlarEnvioPropio(id, getToken) {
+    const token = await getToken();
+    const r = await fetch(`${ML_API}?action=control-envio&id=${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `Error ${r.status}`);
+    return j;
+}
+export function textoControl(r) {
+    if (r.cancelada) return { ok: false, titulo: 'VENTA CANCELADA', bajada: 'NO lo entregues. Guardalo: el stock ya volvió solo.' };
+    if (r.entregado) return { ok: false, titulo: 'YA ENTREGADO', bajada: 'Este envío figura entregado: no lo despaches de nuevo.' };
+    if (r.yaSalio) return { ok: true, aviso: true, titulo: 'YA ESCANEADO', bajada: 'La logística ya lo levantó. La venta sigue en pie.' };
+    return { ok: true, titulo: 'ENTREGALO', bajada: 'La venta sigue en pie. Que el de la moto lo escanee ahora.' };
+}
+export function mostrarControlEnvio(r, error = null) {
+    const t = error ? { ok: false, aviso: true, titulo: 'NO SE PUDO VERIFICAR', bajada: `${error}. Fijate la venta en la app de ML antes de entregarlo.` } : textoControl(r);
+    const color = t.ok ? (t.aviso ? '#ca8a04' : '#16a34a') : (t.aviso ? '#ca8a04' : '#dc2626');
+    const ov = document.createElement('div');
+    ov.style.cssText = `position:fixed;inset:0;z-index:10001;background:${color};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;font-family:inherit`;
+    ov.innerHTML = `
+        <i class="fas ${t.ok ? (t.aviso ? 'fa-truck' : 'fa-check-circle') : 'fa-ban'}" style="font-size:76px;margin-bottom:18px"></i>
+        <p style="font-size:34px;font-weight:900;letter-spacing:.02em;margin:0;line-height:1.1">${esc(t.titulo)}</p>
+        <p style="font-size:17px;font-weight:600;margin:14px 0 0;max-width:520px">${esc(t.bajada)}</p>
+        ${r?.items ? `<p style="font-size:15px;margin:18px 0 0;opacity:.92;max-width:520px">${esc(r.items)}${r.comprador ? ` · ${esc(r.comprador)}` : ''}</p>` : ''}
+        ${r?.id ? `<p style="font-size:12px;margin:8px 0 0;opacity:.75">Envío ${esc(r.id)}</p>` : ''}
+        <button type="button" style="margin-top:28px;padding:15px 38px;border-radius:14px;background:rgba(0,0,0,.28);color:#fff;font-weight:800;font-size:16px;border:none">Listo</button>`;
+    const cerrar = () => { ov.remove(); document.removeEventListener('keydown', tecla, true); };
+    const tecla = e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); } };
+    ov.querySelector('button').onclick = cerrar;
+    ov.addEventListener('click', e => { if (e.target === ov) cerrar(); });
+    document.body.appendChild(ov);
+    // En verde se va sola a los 4 s (para seguir escaneando); en rojo/amarillo queda hasta tocar Listo
+    if (t.ok && !t.aviso) setTimeout(cerrar, 4000);
+    else setTimeout(() => document.addEventListener('keydown', tecla, true), 400);
+    beep(t.ok && !t.aviso);
+    if (!t.ok) setTimeout(() => beep(false), 350);
+}
+
 // Gira el cuadro para que el QR quede derecho (el texto de la etiqueta está impreso en el mismo sentido) y lo achica.
 function enderezar(src, loc) {
     const ang = Math.atan2(loc.topRightCorner.y - loc.topLeftCorner.y, loc.topRightCorner.x - loc.topLeftCorner.x);
@@ -261,7 +302,8 @@ export const _prueba = {
 };
 
 let abierto = false;
-export async function escanearEtiquetasJulia(db, { email = null } = {}) {
+// getToken: si viene, una etiqueta de nuestra cuenta de ML hace el control antes de despachar (verde/rojo)
+export async function escanearEtiquetasJulia(db, { email = null, getToken = null } = {}) {
     if (abierto) return;
     abierto = true;
     const ov = document.createElement('div');
@@ -436,7 +478,15 @@ export async function escanearEtiquetasJulia(db, { email = null } = {}) {
 
     async function procesar({ id, sender }, foto) {
         // Solo envíos de Julia: los Flex de nuestra cuenta de ML se cuentan solos (el sistema los lee de ML)
-        if (sender && sender !== JULIA_SENDER) { beep(false); fijarEstado('Esta etiqueta no es de Julia: no se carga (tus envíos Flex de ML se cuentan solos)', false); return seguir(3000, id); }
+        if (sender && sender !== JULIA_SENDER) {
+            if (getToken) {
+                fijarEstado('Etiqueta de tu cuenta de ML: verificando la venta…');
+                let r = null, err = null;
+                try { r = await controlarEnvioPropio(id, getToken); } catch (e) { err = e.message; }
+                if (!r?.ajeno) { mostrarControlEnvio(r || { id }, err); fijarEstado('Apuntá al QR de la próxima etiqueta'); return seguir(2500, id); }
+            }
+            beep(false); fijarEstado('Esta etiqueta no es de Julia: no se carga (tus envíos Flex de ML se cuentan solos)', false); return seguir(3000, id);
+        }
         beep(true);
         // Sin los envíos anteriores no se sabe si está repetido: no se deja guardar (se reintenta con el próximo escaneo)
         try { await datos; } catch (e) {
