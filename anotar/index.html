@@ -2602,7 +2602,8 @@ function startDualSync() {
     const hoy0=new Date(); hoy0.setHours(0,0,0,0);
     const lunes=new Date(hoy0); lunes.setDate(hoy0.getDate()-((hoy0.getDay()||7)-1));
     const desde=new Date(Math.min(lunes, new Date(hoy0.getFullYear(),hoy0.getMonth(),1))); desde.setDate(desde.getDate()-1);
-    onSnapshot(query(collection(db,PATH_MAIN),where('createdAt','>=',desde),orderBy('createdAt','desc'),limit(500)),s=>{ d1=s.docs.map(d=>({...d.data(),id:d.id,_ref:d.ref.path})); upd(); });
+    // Sin tope chico: con limit(500) en diciembre 2026 (554 cortes) el MES perdía del 1 al 3 y mostraba menos que el cierre de caja
+    onSnapshot(query(collection(db,PATH_MAIN),where('createdAt','>=',desde),orderBy('createdAt','desc'),limit(2000)),s=>{ d1=s.docs.map(d=>({...d.data(),id:d.id,_ref:d.ref.path})); upd(); });
     if(ES_SB) onSnapshot(query(collection(db,PATH_LEGACY),where('createdAt','>=',desde),orderBy('createdAt','desc'),limit(500)),s=>{ d2=s.docs.map(d=>({...d.data(),id:d.id,_ref:d.ref.path})); upd(); });
 }
 
